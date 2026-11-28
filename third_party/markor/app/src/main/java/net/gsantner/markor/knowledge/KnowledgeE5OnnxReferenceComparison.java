@@ -15,7 +15,9 @@ import java.util.Set;
  * independent host ORT metadata-only result. Never stores trust or readiness.
  */
 final class KnowledgeE5OnnxReferenceComparison {
-    enum Verdict { MATCH, DIFFERENT_WEIGHTS, DIFFERENT_DESCRIPTOR, DIFFERENT_COUNTS }
+    enum Verdict {
+        MATCH, DIFFERENT_WEIGHTS, DIFFERENT_DESCRIPTOR, DIFFERENT_COUNTS, DIFFERENT_MANIFEST
+    }
 
     static final int MAX_HOST_JSON_CHARS = 2048;
     private static final String HOST_SCHEMA = "dpks-e5-io-reference-v1";
@@ -147,17 +149,20 @@ final class KnowledgeE5OnnxReferenceComparison {
     }
 
     /** Host evidence is user-supplied; match does not certify provenance or readiness. */
-    static Verdict compareHostMetadata(final String localWeightsSha,
+    static Verdict compareHostMetadata(final String localManifestSha,
+                                       final String localWeightsSha,
                                        final String localDescriptorSha,
                                        final int localInputs, final int localOutputs,
                                        final HostMetadata host) {
-        if (host == null || localInputs < 2 || localInputs > 3
+        if (host == null || !validSha256(localManifestSha)
+                || localInputs < 2 || localInputs > 3
                 || localOutputs < 1 || localOutputs > 2) {
             throw new IllegalArgumentException("Missing local E5 graph report");
         }
         final Verdict hashes = compare(localWeightsSha, localDescriptorSha,
                 host.weightsSha256, host.descriptorSha256);
         if (hashes != Verdict.MATCH) return hashes;
+        if (!localManifestSha.equals(host.manifestSha256)) return Verdict.DIFFERENT_MANIFEST;
         return host.inputs == localInputs && host.outputs == localOutputs
                 ? Verdict.MATCH : Verdict.DIFFERENT_COUNTS;
     }

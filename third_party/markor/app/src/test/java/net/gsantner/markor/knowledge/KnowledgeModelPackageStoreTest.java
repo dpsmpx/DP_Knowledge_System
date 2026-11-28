@@ -382,10 +382,19 @@ public final class KnowledgeModelPackageStoreTest {
                     "sentencepiece.bpe.model", tokenizer, "config.json", modelConfig),
                     StandardCharsets.UTF_8));
             manifest.put("source_id", "intfloat/multilingual-e5-small");
-            packages.install(manifest.toString().getBytes(StandardCharsets.UTF_8),
+            final byte[] pinnedManifest = manifest.toString().getBytes(StandardCharsets.UTF_8);
+            packages.install(pinnedManifest,
                     companions("sentencepiece.bpe.model", tokenizer, "config.json", modelConfig),
                     entry);
             final KnowledgeE5OnnxMetadataProbe.Report report = packages.e5OnnxMetadata(entry);
+            final KnowledgeModelPackageStore.E5AuditedMetadata evidence =
+                    packages.e5OnnxEvidence(entry);
+            assertEquals("Audited manifest must retain its exact installed bytes",
+                    sha256(pinnedManifest), evidence.manifestSha256);
+            assertEquals("Manual JSON copy must preserve exact pinned manifest bytes",
+                    new String(pinnedManifest, StandardCharsets.UTF_8),
+                    packages.e5PinnedManifestJson(entry, evidence.manifestSha256));
+            assertEquals(report.descriptorSha256, evidence.graph.descriptorSha256);
             assertEquals(2, report.inputs);
             assertEquals(1, report.outputs);
             assertEquals(graph.length, report.modelBytes);
@@ -398,6 +407,24 @@ public final class KnowledgeModelPackageStoreTest {
                     graph, quarantined.toByteArray());
             assertFalse(KnowledgeModelPackageContract.inspect(entry,
                     packages.installed(entry)).runnable());
+
+            // Even a harmless whitespace edit changes the identity bound to
+            // the metadata proof. No stale installed-manifest pin is reused.
+            final File packageManifest = new File(new File(directory,
+                    "package-" + entry.sha256 + "-EMBEDDING"),
+                    KnowledgeModelPackageManifest.FILENAME);
+            final byte[] spaced = Arrays.copyOf(pinnedManifest, pinnedManifest.length + 1);
+            spaced[spaced.length - 1] = ' ';
+            Files.write(packageManifest.toPath(), spaced);
+            try {
+                packages.e5PinnedManifestJson(entry, evidence.manifestSha256);
+                fail("Stale manifest JSON copied after the installed bytes changed");
+            } catch (IOException expected) { }
+            final KnowledgeModelPackageStore.E5AuditedMetadata changedManifest =
+                    packages.e5OnnxEvidence(entry);
+            assertNotEquals(evidence.manifestSha256, changedManifest.manifestSha256);
+            assertEquals(report.descriptorSha256, changedManifest.graph.descriptorSha256);
+            Files.write(packageManifest.toPath(), pinnedManifest);
 
             final File file = new File(directory, entry.sha256 + ".onnx");
             final byte[] changed = Arrays.copyOf(graph, graph.length);
