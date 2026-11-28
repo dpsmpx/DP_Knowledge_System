@@ -9,12 +9,14 @@ package net.gsantner.markor;
 
 import android.app.Application;
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.webkit.WebView;
 
 import net.gsantner.markor.activity.AppLockManager;
+import net.gsantner.markor.activity.AppLockActivity;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.knowledge.KnowledgeOnnxProcessIdentity;
 
@@ -63,6 +65,16 @@ public class ApplicationObject extends Application {
                 @Override public void onActivityStarted(Activity activity) {
                     main.removeCallbacks(lockAfterBackground);
                     started++;
+                    if (!(activity instanceof AppLockActivity)
+                            && AppLockManager.needsAuthentication(activity)
+                            && !AppLockManager.isCredentialFlowInProgress()
+                            && !activity.isFinishing()) {
+                        // This full-window activity covers even retained
+                        // AlertDialogs that could sit above a content shield.
+                        activity.startActivity(new Intent(activity, AppLockActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                        | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    }
                 }
                 @Override public void onActivityResumed(Activity activity) { }
                 @Override public void onActivityPaused(Activity activity) { }

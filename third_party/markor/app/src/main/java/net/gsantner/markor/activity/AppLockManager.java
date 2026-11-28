@@ -16,6 +16,7 @@ public final class AppLockManager {
     private static final String LOCK_ENABLED = "device_lock_enabled";
     private static final String SETUP_OFFERED = "setup_offered";
     private static final AppLockSession SESSION = new AppLockSession();
+    private static boolean credentialFlowInProgress;
 
     private AppLockManager() { }
 
@@ -57,6 +58,20 @@ public final class AppLockManager {
 
     public static void authenticate() {
         SESSION.authenticated();
+    }
+
+    public static synchronized boolean beginCredentialFlow() {
+        if (credentialFlowInProgress) return false;
+        credentialFlowInProgress = true;
+        return true;
+    }
+
+    public static synchronized boolean isCredentialFlowInProgress() {
+        return credentialFlowInProgress;
+    }
+
+    public static synchronized void endCredentialFlow() {
+        credentialFlowInProgress = false;
     }
 
     /** Invoked when all app activities have stopped, not on in-app navigation. */

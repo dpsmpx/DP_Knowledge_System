@@ -49,6 +49,13 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
                 credentialSuccess = null;
                 credentialFailure = null;
                 awaitingRestoredCredential = false;
+                AppLockManager.endCredentialFlow();
+                if (result.getResultCode() != Activity.RESULT_OK) {
+                    // The system credential activity itself may have sent our
+                    // task to background. Do not immediately re-prompt after
+                    // Cancel; the explicit Unlock button remains available.
+                    lastAutomaticChallengeEpoch = AppLockManager.challengeEpoch();
+                }
                 if (success != null && result.getResultCode() == Activity.RESULT_OK
                         && AppLockManager.isDeviceSecure(this)) {
                     success.run();
@@ -63,6 +70,12 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
                     failure.run();
                 }
                 refreshAppLockShield();
+                if (isAppAccessLocked() && !(this instanceof AppLockActivity)
+                        && !isFinishing() && !isDestroyed()) {
+                    startActivity(new Intent(this, AppLockActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                    | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                }
             });
 
     @Override
@@ -94,6 +107,14 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
     }
 
     @Override
+    protected void onDestroy() {
+        if (isFinishing() && credentialSuccess != null) {
+            AppLockManager.endCredentialFlow();
+        }
+        super.onDestroy();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         applyActivityBarBackgroundColors();
@@ -112,7 +133,10 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
     @Override
     public void onWindowFocusChanged(final boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus) getWindow().getDecorView().post(this::maybeShowFirstRunSetup);
+        if (hasFocus) getWindow().getDecorView().post(() -> {
+            promptForAppUnlock();
+            maybeShowFirstRunSetup();
+        });
     }
 
     protected boolean isAppAccessLocked() {
@@ -154,6 +178,7 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
             if (onFailure != null) onFailure.run();
             return false;
         }
+        if (!AppLockManager.beginCredentialFlow()) return false;
         credentialSuccess = onSuccess;
         credentialFailure = onFailure;
         try {
@@ -162,13 +187,15 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
         } catch (RuntimeException unavailable) {
             credentialSuccess = null;
             credentialFailure = null;
+            AppLockManager.endCredentialFlow();
             if (onFailure != null) onFailure.run();
             return false;
         }
     }
 
     private void promptForAppUnlock() {
-        if (!isAppAccessLocked() || isFinishing() || isDestroyed()
+        if (!(this instanceof AppLockActivity) || !isAppAccessLocked()
+                || isFinishing() || isDestroyed() || !hasWindowFocus()
                 || credentialSuccess != null || awaitingRestoredCredential) return;
         final int epoch = AppLockManager.challengeEpoch();
         if (lastAutomaticChallengeEpoch == epoch) return;

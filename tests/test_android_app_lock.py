@@ -38,11 +38,15 @@ class AppLockWiringTests(unittest.TestCase):
         self.assertIn('epoch++;', state)
         self.assertIn('registerActivityLifecycleCallbacks(', app)
         self.assertIn('if (started == 0) main.postDelayed(', app)
+        self.assertIn('new Intent(activity, AppLockActivity.class)', app)
+        self.assertIn('!AppLockManager.isCredentialFlowInProgress()', app)
         self.assertIn('KnowledgeOnnxProcessIdentity.isWorker()', app)
         self.assertNotIn('onAppBackgrounded();\n        _app', app)
 
     def test_all_sensitive_activities_share_opaque_gate_and_secure_window(self):
         base = source("activity/MarkorBaseActivity.java")
+        top = source("activity/AppLockActivity.java")
+        manifest = (ROOT / 'src/main/AndroidManifest.xml').read_text()
         self.assertIn('onContentChanged()', base)
         self.assertIn('new FrameLayout(this)', base)
         self.assertIn('shield.setClickable(true)', base)
@@ -50,6 +54,10 @@ class AppLockWiringTests(unittest.TestCase):
         self.assertIn('IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS', base)
         self.assertIn('getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE)', base)
         self.assertIn('AppLockManager.isEnabled(this) || _appSettings.isDisallowScreenshots()', base)
+        self.assertIn('extends MarkorBaseActivity', top)
+        self.assertIn('finishAffinity()', top)
+        self.assertIn('android:name=".activity.AppLockActivity"', manifest)
+        self.assertIn('android:exported="false"', manifest)
         self.assertIn('class MainActivity extends MarkorBaseActivity',
                       source('activity/MainActivity.java'))
         self.assertIn('class DocumentActivity extends MarkorBaseActivity',
@@ -84,6 +92,7 @@ class AppLockWiringTests(unittest.TestCase):
         self.assertIn('pref_key__dpks_app_setup', xml)
         self.assertIn('AppSetupDialog.show(this, false)', hub)
         self.assertIn('knowledge_open_privacy_setup', hub_layout)
+        ET.parse(ROOT / 'src/main/res/layout/knowledge__activity.xml')
 
     def test_lock_masks_both_widget_contents_and_rebuilds_remote_views(self):
         todo = source('widget/TodoWidgetRemoteViewsFactory.java')

@@ -2419,6 +2419,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
     }
 
