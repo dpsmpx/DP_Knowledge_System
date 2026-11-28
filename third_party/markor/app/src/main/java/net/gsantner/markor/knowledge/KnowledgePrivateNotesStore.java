@@ -26,7 +26,11 @@ public final class KnowledgePrivateNotesStore {
     }
 
     public boolean exists() {
-        return storage.getBaseFile().isFile();
+        // AtomicFile may need to recover a prior interrupted write. A .bak or
+        // .new artifact must never be mistaken for an unconfigured vault.
+        final File base = storage.getBaseFile();
+        return base.isFile() || new File(base.getPath() + ".bak").isFile()
+                || new File(base.getPath() + ".new").isFile();
     }
 
     public synchronized Map<String, byte[]> read(final char[] password)

@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.provider.Settings;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.Button;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -15,6 +16,7 @@ import androidx.appcompat.widget.SwitchCompat;
 import net.gsantner.markor.R;
 import net.gsantner.markor.knowledge.KnowledgeNotesMode;
 import net.gsantner.markor.knowledge.KnowledgePrivateNotesActivity;
+import net.gsantner.markor.knowledge.KnowledgeSettingsTransferActivity;
 import net.gsantner.markor.model.AppSettings;
 
 /**
@@ -69,6 +71,12 @@ public final class AppSetupDialog {
         screenshotExplanation.setText(R.string.app_setup_screenshots_detail);
         contents.addView(screenshotExplanation);
 
+        final Button transfer = new Button(activity);
+        transfer.setText(R.string.private_settings_transfer_title);
+        transfer.setOnClickListener(view -> activity.startActivity(new Intent(activity,
+                KnowledgeSettingsTransferActivity.class)));
+        contents.addView(transfer);
+
         final ScrollView scroll = new ScrollView(activity);
         scroll.addView(contents);
         final AlertDialog dialog = new AlertDialog.Builder(activity)
@@ -105,6 +113,10 @@ public final class AppSetupDialog {
                         if (privateNotes.isChecked() && !privateBefore) {
                             activity.startActivity(new Intent(activity,
                                     KnowledgePrivateNotesActivity.class).addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                        } else if (!privateNotes.isChecked() && privateBefore) {
+                            activity.startActivity(new Intent(activity,
+                                    MainActivity.class).addFlags(
                                     Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
                         }
                     };

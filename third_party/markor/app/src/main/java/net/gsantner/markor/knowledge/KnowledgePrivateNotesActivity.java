@@ -26,6 +26,7 @@ import androidx.appcompat.app.AlertDialog;
 import net.gsantner.markor.R;
 import net.gsantner.markor.activity.MarkorBaseActivity;
 import net.gsantner.markor.activity.MainActivity;
+import net.gsantner.markor.activity.AppSetupDialog;
 import net.gsantner.markor.model.AppSettings;
 
 import java.io.IOException;
@@ -58,10 +59,12 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     private ArrayAdapter<String> adapter;
     private TextView status;
     private char[] sessionPassword;
+    private char[] pendingPassword;
     private Uri queuedUri;
     private int queuedAction;
     private boolean promptShowing;
     private boolean busy;
+    private volatile boolean foreground;
 
     @Override
     protected void onCreate(@Nullable final Bundle savedInstanceState) {
@@ -104,6 +107,10 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                 + "В этом режиме доступны текстовые заметки; интеграция с индексом знаний "
                 + "не включена, чтобы он не хранил открытый текст.");
         page.addView(privacy);
+        final Button settings = new Button(this);
+        settings.setText("Настройки хранения и защиты");
+        settings.setOnClickListener(view -> AppSetupDialog.show(this, false));
+        page.addView(settings);
         final Button close = new Button(this);
         close.setText("Переключиться на общую папку (Obsidian)");
         close.setOnClickListener(view -> new AlertDialog.Builder(this)
@@ -133,6 +140,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     @Override
     protected void onStart() {
         super.onStart();
+        foreground = true;
         if (!isAppAccessLocked() && sessionPassword == null) {
             getWindow().getDecorView().post(this::promptPassword);
         }
@@ -152,11 +160,21 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         final EditText input = new EditText(this);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         input.setHint(creating ? "Новый пароль (от 5 символов)" : "Пароль хранилища");
+        final LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.addView(input);
+        final EditText confirmation = new EditText(this);
+        if (creating) {
+            confirmation.setInputType(InputType.TYPE_CLASS_TEXT
+                    | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            confirmation.setHint("Повторите новый пароль");
+            fields.addView(confirmation);
+        }
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(creating ? "Создать приватное хранилище" : "Открыть заметки")
                 .setMessage(creating ? "Рекомендуется длинная уникальная парольная фраза. "
                         + "Потерянный пароль восстановить нельзя." : "Введите пароль от заметок.")
-                .setView(input)
+                .setView(fields)
                 .setCancelable(false)
                 .setNegativeButton(android.R.string.cancel, (d, w) -> finish())
                 .setPositiveButton(creating ? "Создать" : "Открыть", null)
@@ -167,12 +185,25 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                     final char[] entered = new char[input.length()];
                     input.getText().getChars(0, input.length(), entered, 0);
                     input.getText().clear();
+                    if (creating) {
+                        final char[] again = new char[confirmation.length()];
+                        confirmation.getText().getChars(0, confirmation.length(), again, 0);
+                        confirmation.getText().clear();
+                        final boolean same = Arrays.equals(entered, again);
+                        Arrays.fill(again, '\0');
+                        if (!same) {
+                            Arrays.fill(entered, '\0');
+                            message("Пароли не совпадают");
+                            return;
+                        }
+                    }
                     if (entered.length < 5) {
                         Arrays.fill(entered, '\0');
                         message("Пароль должен содержать не менее 5 символов");
                         return;
                     }
                     dialog.dismiss();
+                    pendingPassword = entered;
                     execute("Проверка пароля…", () -> {
                         if (creating) {
                             // Atomic encrypted empty ZIP. Never make an empty plaintext file.
@@ -180,6 +211,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                         }
                         return store.read(entered);
                     }, result -> {
+                        pendingPassword = null;
                         sessionPassword = entered;
                         notes.putAll(result);
                         refreshList();
@@ -202,6 +234,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                                     .show();
                         }
                     }, failure -> {
+                        pendingPassword = null;
                         Arrays.fill(entered, '\0');
                         message("Неверный пароль или ошибка зашифрованного хранилища");
                         promptPassword();
@@ -439,11 +472,25 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
             final Exception finalError = error;
             runOnUiThread(() -> {
                 busy = false;
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed() || !foreground) {
+                    discardResult(finalValue);
+                    return;
+                }
                 if (finalError == null) done.run(finalValue);
                 else failed.run(finalError);
+                if (sessionPassword == null && !promptShowing) promptPassword();
             });
         });
+    }
+
+    private static void discardResult(final Object result) {
+        if (result instanceof ImportResult) {
+            discardResult(((ImportResult) result).notes);
+        } else if (result instanceof Map) {
+            for (final Object value : ((Map<?, ?>) result).values()) {
+                if (value instanceof byte[]) Arrays.fill((byte[]) value, (byte) 0);
+            }
+        }
     }
 
     private void clearNotes() {
@@ -456,10 +503,13 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     @Override
     protected void onStop() {
         super.onStop();
+        foreground = false;
         // Do not leave unlocked text/password in an Activity while in background.
         clearNotes();
         if (sessionPassword != null) Arrays.fill(sessionPassword, '\0');
         sessionPassword = null;
+        if (pendingPassword != null) Arrays.fill(pendingPassword, '\0');
+        pendingPassword = null;
         status.setText("Хранилище закрыто");
     }
 
