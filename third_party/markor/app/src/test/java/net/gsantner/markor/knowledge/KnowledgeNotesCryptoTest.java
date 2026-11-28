@@ -47,6 +47,10 @@ public class KnowledgeNotesCryptoTest {
             KnowledgeNotesCrypto.encrypt(archive, "abcd".toCharArray());
             fail("password shorter than 5 accepted");
         } catch (GeneralSecurityException expected) { /* policy */ }
+        try {
+            KnowledgeNotesCrypto.encrypt(archive, "😀😀😀".toCharArray());
+            fail("three Unicode characters accepted as six UTF-16 units");
+        } catch (GeneralSecurityException expected) { /* policy */ }
         final byte[] encrypted = KnowledgeNotesCrypto.encrypt(archive, "abcde".toCharArray());
         expectCryptoFailure(encrypted, "other".toCharArray());
         assertEquals(0, KnowledgeNotesArchive.decode(

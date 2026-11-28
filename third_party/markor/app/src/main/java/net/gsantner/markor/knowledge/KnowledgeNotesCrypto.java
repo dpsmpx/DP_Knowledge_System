@@ -95,7 +95,7 @@ public final class KnowledgeNotesCrypto {
     }
 
     private static void checkPassword(final char[] password) throws GeneralSecurityException {
-        if (password == null || password.length < 5) {
+        if (password == null || Character.codePointCount(password, 0, password.length) < 5) {
             throw new GeneralSecurityException("Password requires at least five characters");
         }
     }

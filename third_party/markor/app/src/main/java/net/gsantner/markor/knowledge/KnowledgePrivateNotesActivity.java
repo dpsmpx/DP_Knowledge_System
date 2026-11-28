@@ -206,7 +206,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                             return;
                         }
                     }
-                    if (entered.length < 5) {
+                    if (Character.codePointCount(entered, 0, entered.length) < 5) {
                         Arrays.fill(entered, '\0');
                         message("Пароль должен содержать не менее 5 символов");
                         return;
