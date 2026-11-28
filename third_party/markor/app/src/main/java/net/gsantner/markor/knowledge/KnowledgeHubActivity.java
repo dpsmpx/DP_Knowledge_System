@@ -4805,6 +4805,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             }
                             final boolean partial = KnowledgeEmbeddingChunks.coverageTruncated(
                                     source.text, chunks);
+                            if (Thread.currentThread().isInterrupted()
+                                    || scanGeneration.get() != scan
+                                    || embeddingGeneration.get() != operation) return;
                             final int from = index.beginEmbedding(note.relativePath,
                                     note.modifiedAtMillis, note.sizeBytes, expectedKey,
                                     chunks.size(), partial, sourceSha);
@@ -4824,10 +4827,18 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                             tokenSession.encode(KnowledgeE5Text.Purpose.PASSAGE,
                                                     chunks.get(j).text);
                                     vectors[j - position] = client.embed(tokens);
+                                    // Cancellation can arrive during a slow native inference.
+                                    // Do not start another inference or save that unfinished batch.
+                                    if (Thread.currentThread().isInterrupted()
+                                            || scanGeneration.get() != scan
+                                            || embeddingGeneration.get() != operation) return;
                                 }
                                 if (!embeddingSourceUnchanged(note, sourceSha)) {
                                     throw new IOException("Source changed before checkpoint");
                                 }
+                                if (Thread.currentThread().isInterrupted()
+                                        || scanGeneration.get() != scan
+                                        || embeddingGeneration.get() != operation) return;
                                 index.appendEmbeddingBatch(note.relativePath, note.modifiedAtMillis,
                                         note.sizeBytes, expectedKey, chunks, position, vectors,
                                         sourceSha);

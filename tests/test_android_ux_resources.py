@@ -56,6 +56,35 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertIn(marker, fixture)
         self.assertNotIn('KnowledgeEmbeddingClient.embed', fixture)
 
+    def test_local_e5_manual_cancel_checks_before_checkpoint_and_resume_is_device_tested(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        activity = (folder / "KnowledgeHubActivity.java").read_text()
+        local_start = activity.index("private void startLocalEmbeddingBuild(")
+        local_end = activity.index("\n    private void cancelEmbeddingBuild()", local_start)
+        local = activity[local_start:local_end]
+        embed = local.index("vectors[j - position] = client.embed(tokens);")
+        checkpoint = local.index("index.appendEmbeddingBatch(", embed)
+        between = local[embed:checkpoint]
+        self.assertIn("Thread.currentThread().isInterrupted()", between)
+        self.assertIn("embeddingGeneration.get() != operation", between)
+        self.assertIn("embeddingSourceUnchanged(note, sourceSha)", between)
+
+        qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
+        self.assertIn('step("EMBED-RESUME-M3", this::checkSyntheticEmbeddingResume)', qa)
+        start = qa.index("private String checkSyntheticEmbeddingResume()")
+        end = qa.index("\n    private ", start + 1)
+        fixture = qa[start:end]
+        for marker in ('qa-resume.sqlite', 'previewEmbeddingResumeOffset(',
+                       'testIndex.beginEmbedding("resume.md",',
+                       'testIndex.appendEmbeddingBatch("resume.md",',
+                       'testIndex.semanticSearch(model, first, 8).isEmpty()',
+                       'staleOffsetRejected', 'staleSourceRejected',
+                       'sameSizeRevisionStartsAtZero=true',
+                       'noModelCall=true', 'removeSandbox(sandbox)'):
+            self.assertIn(marker, fixture)
+        self.assertNotIn('KnowledgeE5LocalClient', fixture)
+        self.assertNotIn('KnowledgeEmbeddingClient.embed', fixture)
+
     def test_semantic_cap_uses_fast_path_until_exact_lsh_priority_is_necessary(self):
         index = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeLocalIndex.java").read_text()
         for marker in ('SELECT COUNT(*) FROM embedding_chunks',
