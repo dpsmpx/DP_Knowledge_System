@@ -128,6 +128,11 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             if (requestCode == EXPORT_URI) clearExportKey();
             return;
         }
+        if (isAppAccessLocked()) {
+            clearExportKey();
+            noticeFailure("Сначала разблокируйте DPKS, затем повторите миграцию");
+            return;
+        }
         final Uri uri = data.getData();
         if (requestCode == EXPORT_URI) {
             final char[] key = pendingExportKey;

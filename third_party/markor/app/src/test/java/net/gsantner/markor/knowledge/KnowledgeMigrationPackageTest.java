@@ -108,6 +108,7 @@ public class KnowledgeMigrationPackageTest {
         assertFalse(KnowledgeMigrationPackage.validPath("notebook/../outside.md"));
         assertFalse(KnowledgeMigrationPackage.validPath("/absolute.md"));
         assertFalse(KnowledgeMigrationPackage.validPath("files\\escape.md"));
+        assertFalse(KnowledgeMigrationPackage.validPath("notebook/fake\nname.md"));
         assertFalse(KnowledgeMigrationPackage.validPath("models/weights.gguf"));
         assertFalse(KnowledgeMigrationPackage.validPath("files/dpks-models-v1/a.gguf"));
         assertFalse(KnowledgeMigrationPackage.validPath("files/chaquopy/injected.py"));

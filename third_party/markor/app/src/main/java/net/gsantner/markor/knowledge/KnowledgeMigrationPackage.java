@@ -106,6 +106,12 @@ public final class KnowledgeMigrationPackage {
                 || path.indexOf('\\') >= 0 || path.indexOf('\0') >= 0
                 || path.startsWith("/") || path.contains(":")
                 || path.getBytes(StandardCharsets.UTF_8).length > MAX_PATH_BYTES) return false;
+        for (int i = 0; i < path.length(); i++) {
+            final char ch = path.charAt(i);
+            if (Character.isISOControl(ch) || Character.getType(ch) == Character.FORMAT
+                    || Character.getType(ch) == Character.LINE_SEPARATOR
+                    || Character.getType(ch) == Character.PARAGRAPH_SEPARATOR) return false;
+        }
         for (final String segment : path.split("/", -1)) {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
         }
