@@ -65,6 +65,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     private boolean promptShowing;
     private boolean busy;
     private volatile boolean foreground;
+    private volatile int sessionEpoch;
 
     @Override
     protected void onCreate(@Nullable final Bundle savedInstanceState) {
@@ -212,12 +213,17 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                     }
                     dialog.dismiss();
                     pendingPassword = entered;
+                    final char[] workPassword = entered.clone();
                     execute("Проверка пароля…", () -> {
-                        if (creating) {
-                            // Atomic encrypted empty ZIP. Never make an empty plaintext file.
-                            store.write(new LinkedHashMap<>(), entered);
+                        try {
+                            if (creating) {
+                                // Atomic encrypted empty ZIP. Never write plaintext to disk.
+                                store.write(new LinkedHashMap<>(), workPassword);
+                            }
+                            return store.read(workPassword);
+                        } finally {
+                            Arrays.fill(workPassword, '\0');
                         }
-                        return store.read(entered);
                     }, result -> {
                         pendingPassword = null;
                         sessionPassword = entered;
@@ -324,10 +330,21 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
 
     private void saveNext(final Map<String, byte[]> next) {
         if (sessionPassword == null) return;
-        final char[] key = sessionPassword;
+        // UI note buffers are scrubbed onStop. Never let a background save
+        // observe those mutations or the session key being cleared mid-KDF.
+        final Map<String, byte[]> prepared = new LinkedHashMap<>();
+        for (final Map.Entry<String, byte[]> entry : next.entrySet()) {
+            prepared.put(entry.getKey(), entry.getValue().clone());
+        }
+        final char[] key = sessionPassword.clone();
         execute("Шифрование и сохранение…", () -> {
-            store.write(next, key);
-            return store.read(key);
+            try {
+                store.write(prepared, key);
+                return store.read(key);
+            } finally {
+                discardResult(prepared);
+                Arrays.fill(key, '\0');
+            }
         }, result -> {
             clearNotes();
             notes.putAll(result);
@@ -364,11 +381,15 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
 
     private void importCurrentNotebook() {
         if (sessionPassword == null) return;
-        final char[] key = sessionPassword;
+        final char[] key = sessionPassword.clone();
         execute("Перенос из общей папки…", () -> {
-            final Map<String, byte[]> incoming = KnowledgeNotesSaf.readLocalFolder(
-                    AppSettings.get(this).getNotebookDirectory());
-            return mergeAndSave(incoming, key);
+            try {
+                final Map<String, byte[]> incoming = KnowledgeNotesSaf.readLocalFolder(
+                        AppSettings.get(this).getNotebookDirectory());
+                return mergeAndSave(incoming, key);
+            } finally {
+                Arrays.fill(key, '\0');
+            }
         }, this::showImported, failure ->
                 message("Не удалось импортировать общую папку — исходники не изменены"));
     }
@@ -398,16 +419,20 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
 
     private void consumeSelection(final int requestCode, final Uri uri) {
         if (sessionPassword == null) return;
-        final char[] key = sessionPassword;
+        final char[] key = sessionPassword.clone();
         if (requestCode == EXPORT_ENCRYPTED) {
             execute("Экспорт зашифрованного архива…", () -> {
-                final byte[] encrypted = store.encryptedSnapshot(key);
-                try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
-                    if (output == null) throw new IOException("SAF output unavailable");
-                    output.write(encrypted);
-                    output.flush();
+                try {
+                    final byte[] encrypted = store.encryptedSnapshot(key);
+                    try (OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
+                        if (output == null) throw new IOException("SAF output unavailable");
+                        output.write(encrypted);
+                        output.flush();
+                    } finally {
+                        Arrays.fill(encrypted, (byte) 0);
+                    }
                 } finally {
-                    Arrays.fill(encrypted, (byte) 0);
+                    Arrays.fill(key, '\0');
                 }
                 return 0;
             }, count -> message("Зашифрованный архив экспортирован"),
@@ -415,18 +440,22 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
             return;
         }
         execute("Чтение и проверка источника…", () -> {
-            final Map<String, byte[]> incoming;
-            if (requestCode == PICK_FOLDER) {
-                incoming = KnowledgeNotesSaf.readTree(this, uri);
-            } else {
-                try (InputStream input = getContentResolver().openInputStream(uri)) {
-                    if (input == null) throw new IOException("SAF input unavailable");
-                    incoming = requestCode == PICK_ZIP
-                            ? KnowledgeNotesSaf.readZip(input)
-                            : KnowledgeNotesSaf.readEncrypted(input, key);
+            try {
+                final Map<String, byte[]> incoming;
+                if (requestCode == PICK_FOLDER) {
+                    incoming = KnowledgeNotesSaf.readTree(this, uri);
+                } else {
+                    try (InputStream input = getContentResolver().openInputStream(uri)) {
+                        if (input == null) throw new IOException("SAF input unavailable");
+                        incoming = requestCode == PICK_ZIP
+                                ? KnowledgeNotesSaf.readZip(input)
+                                : KnowledgeNotesSaf.readEncrypted(input, key);
+                    }
                 }
+                return mergeAndSave(incoming, key);
+            } finally {
+                Arrays.fill(key, '\0');
             }
-            return mergeAndSave(incoming, key);
         }, this::showImported, failure ->
                 message("Импорт отклонён: неверный пароль, повреждённый или опасный архив"));
     }
@@ -467,6 +496,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                              final Done<T> done, final Failure failed) {
         if (busy) return;
         busy = true;
+        final int epoch = sessionEpoch;
         status.setText(progress);
         io.submit(() -> {
             T value = null;
@@ -480,8 +510,9 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
             final Exception finalError = error;
             runOnUiThread(() -> {
                 busy = false;
-                if (isFinishing() || isDestroyed() || !foreground) {
+                if (isFinishing() || isDestroyed() || !foreground || epoch != sessionEpoch) {
                     discardResult(finalValue);
+                    if (foreground && sessionPassword == null) promptPassword();
                     return;
                 }
                 if (finalError == null) done.run(finalValue);
@@ -512,6 +543,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     protected void onStop() {
         super.onStop();
         foreground = false;
+        sessionEpoch++;
         // Do not leave unlocked text/password in an Activity while in background.
         clearNotes();
         if (sessionPassword != null) Arrays.fill(sessionPassword, '\0');
