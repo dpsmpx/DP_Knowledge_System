@@ -1003,8 +1003,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         runningModelImport = modelWorker.submit(() -> {
             try {
                 final long started = System.nanoTime();
-                final KnowledgeE5OnnxMetadataProbe.Report result =
-                        modelPackages.e5OnnxMetadata(entry);
+                final KnowledgeModelPackageStore.E5AuditedMetadata evidence =
+                        modelPackages.e5OnnxEvidence(entry);
+                final KnowledgeE5OnnxMetadataProbe.Report result = evidence.graph;
                 final long millis = Math.max(0L, (System.nanoTime() - started) / 1_000_000L);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
@@ -1019,7 +1020,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                     result.descriptorSha256))
                             .setNegativeButton(R.string.knowledge_models_e5_graph_compare,
                                     (dialog, button) -> showE5OnnxReferenceComparison(
-                                            entry.sha256, result.descriptorSha256,
+                                            entry, evidence.manifestSha256, entry.sha256,
+                                            result.descriptorSha256,
                                             result.inputs, result.outputs))
                             .setNeutralButton(R.string.knowledge_models_e5_qa_copy,
                                     (dialog, button) -> {
@@ -1044,8 +1046,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    /** No persistence or inference: both hashes must come from the same ONNX weight file. */
-    private void showE5OnnxReferenceComparison(final String localWeightSha,
+    /** No persistence or inference: all identifiers must describe this installed package. */
+    private void showE5OnnxReferenceComparison(final KnowledgeModelFiles.Entry entry,
+                                                final String localManifestSha,
+                                                final String localWeightSha,
                                                 final String localDescriptorSha,
                                                 final int localInputs, final int localOutputs) {
         if (isFinishing() || isDestroyed()) return;
@@ -1087,6 +1091,25 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_models_e5_graph_compare)
                 .setView(scroll)
                 .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_models_e5_graph_copy_manifest,
+                        (dialog, button) -> {
+                            try {
+                                final String exactManifest = modelPackages.e5PinnedManifestJson(
+                                        entry, localManifestSha);
+                                final ClipboardManager clipboard = (ClipboardManager)
+                                        getSystemService(Context.CLIPBOARD_SERVICE);
+                                if (clipboard == null) throw new IOException("No clipboard");
+                                clipboard.setPrimaryClip(ClipData.newPlainText(
+                                        "DPKS E5 package manifest JSON", exactManifest));
+                                if (!isFinishing() && !isDestroyed()) {
+                                    modelStatus.setText(R.string.knowledge_models_e5_graph_manifest_copied);
+                                }
+                            } catch (IOException invalid) {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    modelStatus.setText(R.string.knowledge_models_e5_graph_failed);
+                                }
+                            }
+                        })
                 .setPositiveButton(R.string.knowledge_models_e5_qa_compare_action, null)
                 .create();
         comparison.setOnShowListener(ignored -> comparison.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -1098,7 +1121,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             final KnowledgeE5OnnxReferenceComparison.HostMetadata host =
                                     KnowledgeE5OnnxReferenceComparison.parseHostMetadata(pastedJson);
                             verdict = KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
-                                    localWeightSha, localDescriptorSha,
+                                    localManifestSha, localWeightSha, localDescriptorSha,
                                     localInputs, localOutputs, host);
                         } catch (IOException | IllegalArgumentException invalid) {
                             hostJson.setError(getString(
@@ -1122,9 +1145,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 localDescriptorSha, referenceWeights, referenceDescriptor);
                     }
                     final int messageId = verdict == KnowledgeE5OnnxReferenceComparison.Verdict.MATCH
+                            ? (pastedJson.isEmpty()
                             ? R.string.knowledge_models_e5_graph_reference_match
+                            : R.string.knowledge_models_e5_graph_reference_match_json)
                             : verdict == KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_WEIGHTS
                             ? R.string.knowledge_models_e5_graph_reference_different_weights
+                            : verdict == KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_MANIFEST
+                            ? R.string.knowledge_models_e5_graph_reference_different_manifest
                             : verdict == KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_COUNTS
                             ? R.string.knowledge_models_e5_graph_reference_different_counts
                             : R.string.knowledge_models_e5_graph_reference_different_descriptor;

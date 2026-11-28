@@ -30,6 +30,10 @@ class E5ReferenceUiContract(unittest.TestCase):
             "knowledge_models_e5_graph_host_json_hint",
             "knowledge_models_e5_graph_host_json_invalid",
             "knowledge_models_e5_graph_reference_different_counts",
+            "knowledge_models_e5_graph_reference_different_manifest",
+            "knowledge_models_e5_graph_reference_match_json",
+            "knowledge_models_e5_graph_copy_manifest",
+            "knowledge_models_e5_graph_manifest_copied",
         }
         for locale in ("values", "values-ru"):
             strings = ET.parse(ROOT / f"res/{locale}/knowledge_strings.xml").getroot()
@@ -45,6 +49,11 @@ class E5ReferenceUiContract(unittest.TestCase):
         self.assertIn("compareHostMetadata(", helper)
         self.assertIn("hostJson.getText().toString().trim()", activity)
         self.assertIn("KnowledgeE5OnnxReferenceComparison.parseHostMetadata(", activity)
+        self.assertIn("modelPackages.e5OnnxEvidence(entry)", activity)
+        self.assertIn("evidence.manifestSha256", activity)
+        self.assertIn("modelPackages.e5PinnedManifestJson(", activity)
+        self.assertIn("R.string.knowledge_models_e5_graph_copy_manifest", activity)
+        self.assertIn('"DPKS E5 package manifest JSON", exactManifest', activity)
         self.assertIn("new InputFilter.LengthFilter(", activity)
         self.assertNotIn("runnable", helper)
 

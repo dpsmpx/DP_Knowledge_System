@@ -113,6 +113,18 @@ final class KnowledgeModelPackageStore {
         }
     }
 
+    /** One transient, read-only binding of local package and ONNX metadata. */
+    static final class E5AuditedMetadata {
+        final KnowledgeE5OnnxMetadataProbe.Report graph;
+        final String manifestSha256;
+
+        private E5AuditedMetadata(final KnowledgeE5OnnxMetadataProbe.Report metadata,
+                                  final String manifestDigest) {
+            graph = metadata;
+            manifestSha256 = manifestDigest;
+        }
+    }
+
     /**
      * One explicitly prepared, transient ONNX directory. No inference engine
      * is started. Call close() even if a future runtime rejects the model.
@@ -289,6 +301,58 @@ final class KnowledgeModelPackageStore {
             throw new IOException("E5 graph I/O counts disagree between metadata readers");
         }
         return signature;
+    }
+
+    /**
+     * Bind the independently hashed local manifest to the whole-package E5
+     * audit and GraphProto metadata scan. Read it both before and after the
+     * expensive scan; a changed manifest cannot silently inherit the result.
+     * This is diagnostic evidence only, never a runtime authorization.
+     */
+    synchronized E5AuditedMetadata e5OnnxEvidence(
+            final KnowledgeModelFiles.Entry entry) throws IOException {
+        final String before = installedManifestSha256(entry);
+        final KnowledgeE5OnnxMetadataProbe.Report graph = e5OnnxMetadata(entry);
+        final String after = installedManifestSha256(entry);
+        if (!before.equals(after)) throw new IOException("E5 package manifest changed during audit");
+        return new E5AuditedMetadata(graph, after);
+    }
+
+    private String installedManifestSha256(final KnowledgeModelFiles.Entry entry)
+            throws IOException {
+        return hex(newDigest().digest(installedManifestBytes(entry)));
+    }
+
+    /** Explicit QA-only copy of the exact previously audited manifest bytes. */
+    synchronized String e5PinnedManifestJson(final KnowledgeModelFiles.Entry entry,
+                                             final String expectedSha256) throws IOException {
+        if (!KnowledgeOnnxSessionPipe.validSha256(expectedSha256)) {
+            throw new IOException("Missing audited E5 manifest identity");
+        }
+        final byte[] bytes = installedManifestBytes(entry);
+        if (!expectedSha256.equals(hex(newDigest().digest(bytes)))) {
+            throw new IOException("E5 package manifest changed since metadata audit");
+        }
+        final KnowledgeModelPackageManifest declared = KnowledgeModelPackageManifest.parse(bytes);
+        declared.requireWeight(entry);
+        if (declared.role != KnowledgeModelPolicy.Role.EMBEDDING
+                || !"intfloat/multilingual-e5-small".equals(declared.sourceId)) {
+            throw new IOException("Manifest is not the audited E5 package");
+        }
+        return new String(bytes, StandardCharsets.UTF_8);
+    }
+
+    private byte[] installedManifestBytes(final KnowledgeModelFiles.Entry entry)
+            throws IOException {
+        final File folder = bundle(entry);
+        final File file = new File(folder, KnowledgeModelPackageManifest.FILENAME);
+        if (!safeChild(directory, folder) || !safeChild(folder, file)
+                || !file.isFile()) {
+            throw new IOException("No pinned E5 package manifest");
+        }
+        try (InputStream input = new FileInputStream(file)) {
+            return KnowledgeModelPackageManifest.readBounded(input);
+        }
     }
 
     /**

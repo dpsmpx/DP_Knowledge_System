@@ -68,20 +68,28 @@ public final class KnowledgeE5OnnxReferenceComparisonTest {
         assertEquals("1.31.1", report.runtimeVersion);
         assertEquals(KnowledgeE5OnnxReferenceComparison.Verdict.MATCH,
                 KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
-                        WEIGHTS, DESCRIPTOR, 2, 1, report));
+                        OTHER, WEIGHTS, DESCRIPTOR, 2, 1, report));
         assertEquals(KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_WEIGHTS,
                 KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
-                        OTHER, DESCRIPTOR, 2, 1, report));
+                        OTHER, OTHER, DESCRIPTOR, 2, 1, report));
         assertEquals(KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_DESCRIPTOR,
                 KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
-                        WEIGHTS, OTHER, 2, 1, report));
+                        OTHER, WEIGHTS, OTHER, 2, 1, report));
+        assertEquals(KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_MANIFEST,
+                KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
+                        WEIGHTS, WEIGHTS, DESCRIPTOR, 2, 1, report));
         assertEquals(KnowledgeE5OnnxReferenceComparison.Verdict.DIFFERENT_COUNTS,
                 KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
-                        WEIGHTS, DESCRIPTOR, 3, 1, report));
+                        OTHER, WEIGHTS, DESCRIPTOR, 3, 1, report));
         try {
             KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
-                    WEIGHTS, DESCRIPTOR, 2, 1, null);
+                    OTHER, WEIGHTS, DESCRIPTOR, 2, 1, null);
             fail("Missing host report accepted");
+        } catch (IllegalArgumentException expected) { }
+        try {
+            KnowledgeE5OnnxReferenceComparison.compareHostMetadata(
+                    "broken", WEIGHTS, DESCRIPTOR, 2, 1, report);
+            fail("Unpinned local E5 manifest accepted");
         } catch (IllegalArgumentException expected) { }
     }
 
