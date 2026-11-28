@@ -492,4 +492,7 @@ work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
     <string name="app_lock_device_settings">Безопасность устройства</string>
     <string name="app_lock_exit">Выйти из DPKS</string>
     <string name="app_setup_no_tasks">Нет задач</string>
+    <string name="private_notes_title">Личные зашифрованные заметки</string>
+    <string name="private_notes_toggle">Открывать приватные зашифрованные заметки при запуске</string>
+    <string name="private_notes_toggle_detail">Выключено (по умолчанию): обычные Markdown-файлы в выбранной общей папке, доступные Obsidian и другим приложениям. Включено: отдельные приватные заметки с шифрованием паролем. Импорт имеющихся заметок запускается вручную, открытые оригиналы не удаляются без предупреждения. Пароль — от 5 символов, рекомендуем длинную парольную фразу. Индекс знаний для приватного блокнота пока недоступен.</string>
 </resources>

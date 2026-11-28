@@ -81,6 +81,15 @@ public class MainActivity extends MarkorBaseActivity implements GsFileBrowserFra
         super.onCreate(savedInstanceState);
         IS_DEBUG_ENABLED |= BuildConfig.IS_TEST_BUILD;
 
+        if (AppLockManager.isDpks(this)
+                && net.gsantner.markor.knowledge.KnowledgeNotesMode.isPrivate(this)) {
+            startActivity(new Intent(this,
+                    net.gsantner.markor.knowledge.KnowledgePrivateNotesActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            finish();
+            return;
+        }
+
         try {
             //noinspection ResultOfMethodCallIgnored
             _appSettings.getNotebookDirectory().mkdirs();
