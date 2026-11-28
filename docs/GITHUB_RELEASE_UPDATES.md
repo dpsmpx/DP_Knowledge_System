@@ -13,7 +13,7 @@
 
 ## Публикация подписанного APK
 
-Workflow `.github/workflows/knowledge-signed-prerelease.yml` использует ранее настроенные **GitHub Actions Secrets** (keystore/alias/passphrases), без экспорта ключей в исходники. Только фиксированные ветки проходят условие подписи. Для ветки `feature/github-release-updates` публикация разрешена **лишь при явном `workflow_dispatch`**, не на обычный push.
+Workflow `.github/workflows/knowledge-signed-prerelease.yml` использует ранее настроенные **GitHub Actions Secrets** (keystore/alias/passphrases), без экспорта ключей в исходники. Только фиксированные ветки проходят условие подписи. Для ветки `feature/github-release-updates` запуск допускается при **изменении самого файла workflow в этой точной ветке** или вручную через `workflow_dispatch`, когда workflow появится в основной ветке. Изменение обычного кода не запускает подпись, произвольные PR не получают права на подписание.
 
 Порядок:
 

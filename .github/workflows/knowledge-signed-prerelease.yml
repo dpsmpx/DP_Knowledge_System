@@ -1,12 +1,13 @@
 name: Signed DP Knowledge Android prerelease
 
 on:
-  # Publish QA milestones when this workflow is updated on the fixed,
-  # reviewed integration or Stage 18 preview refs. Never sign arbitrary PRs.
+  # Publish QA milestones only when this workflow is updated on these exact,
+  # fixed integration/preview refs. Never sign arbitrary PRs.
   push:
     branches:
       - feature/knowledge-android
       - feature/stage18-context-temporal-relations
+      - feature/github-release-updates
     paths:
       - .github/workflows/knowledge-signed-prerelease.yml
   workflow_dispatch:
