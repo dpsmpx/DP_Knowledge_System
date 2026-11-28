@@ -912,6 +912,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         new KnowledgeEmbeddingTensorContract.Inputs[KnowledgeE5GoldenQa.NAMES.length];
                 final float[][] vectors = new float[samples.length][];
                 final int[] padded = new int[samples.length];
+                final long[] tokenizerNanos = new long[samples.length];
+                final long[] inferenceNanos = new long[samples.length];
                 final int declaredSequence = KnowledgeE5LocalProtocol.fixedSequence(
                         evidence.graph.inputSignature, evidence.graph.outputSignature);
                 try (KnowledgeE5SentencePiece.Session tokenSession =
@@ -920,11 +922,15 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     for (int i = 0; i < samples.length; i++) {
                         if (Thread.currentThread().isInterrupted()
                                 || modelGeneration.get() != operation) return;
+                        final long tokenStarted = SystemClock.elapsedRealtimeNanos();
                         samples[i] = tokenSession.encode(KnowledgeE5GoldenQa.PURPOSES[i],
                                 KnowledgeE5GoldenQa.TEXTS[i]);
+                        tokenizerNanos[i] = SystemClock.elapsedRealtimeNanos() - tokenStarted;
                         padded[i] = declaredSequence > 0
                                 ? declaredSequence : samples[i].sequenceLength();
+                        final long inferenceStarted = SystemClock.elapsedRealtimeNanos();
                         vectors[i] = client.embed(samples[i]);
+                        inferenceNanos[i] = SystemClock.elapsedRealtimeNanos() - inferenceStarted;
                     }
                 }
                 final long ended = SystemClock.elapsedRealtime();
@@ -936,7 +942,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     similarity += vectors[1][i] * vectors[2][i];
                 }
                 final String summary = getString(R.string.knowledge_models_e5_local_smoke_report,
-                        vectors[0].length, loaded - started, ended - loaded, similarity);
+                        vectors[0].length, loaded - started, ended - loaded, similarity,
+                        KnowledgeE5RuntimeTimings.fourSampleRows(
+                                tokenizerNanos, inferenceNanos));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
                     modelImportActive = false;

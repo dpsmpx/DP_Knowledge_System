@@ -454,9 +454,23 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("KnowledgeE5GoldenQa.PURPOSES[i]", smoke)
         self.assertIn("KnowledgeE5GoldenQa.TEXTS[i]", smoke)
         self.assertIn("KnowledgeE5EmbeddingGoldenExport.json(", smoke)
+        self.assertIn("KnowledgeE5RuntimeTimings.fourSampleRows(", smoke)
+        self.assertIn("SystemClock.elapsedRealtimeNanos() - tokenStarted", smoke)
+        self.assertIn("SystemClock.elapsedRealtimeNanos() - inferenceStarted", smoke)
         self.assertIn("knowledge_models_e5_local_copy_golden", smoke)
         self.assertNotIn("readSelectedSource(", smoke)
         self.assertNotIn("KnowledgeLocalIndex", smoke)
+
+    def test_manual_e5_latency_labels_match_in_both_locales(self):
+        for locale in ("values", "values-ru"):
+            resource = ROOT / f"res/{locale}/knowledge_strings.xml"
+            strings = {entry.attrib.get("name"): "".join(entry.itertext())
+                       for entry in ET.parse(resource).getroot()}
+            report = strings["knowledge_models_e5_local_smoke_report"]
+            for placeholder in ("%1$d", "%2$d", "%3$d", "%4$.3f", "%5$s"):
+                self.assertIn(placeholder, report)
+            self.assertIn("Binder", report)
+            self.assertTrue("warm-up" in report or "прогрева" in report)
 
     def test_llm_post_consent_source_revision_is_checked_before_network_send(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
