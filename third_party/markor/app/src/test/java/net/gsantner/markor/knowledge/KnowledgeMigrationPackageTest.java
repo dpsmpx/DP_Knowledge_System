@@ -110,6 +110,7 @@ public class KnowledgeMigrationPackageTest {
         assertFalse(KnowledgeMigrationPackage.validPath("files\\escape.md"));
         assertFalse(KnowledgeMigrationPackage.validPath("models/weights.gguf"));
         assertFalse(KnowledgeMigrationPackage.validPath("files/dpks-models-v1/a.gguf"));
+        assertFalse(KnowledgeMigrationPackage.validPath("files/chaquopy/injected.py"));
         assertTrue(KnowledgeMigrationPackage.validPath("trained/weights.onnx"));
         final File source = file("model.gguf", "downloaded fake");
         try {

@@ -37,6 +37,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private List<KnowledgeMigrationPackage.Source> inventory;
     private KnowledgeMigrationPackage.Verified verified;
+    private char[] pendingExportKey;
     private TextView status;
     private boolean busy;
     private int generation;
@@ -96,14 +97,16 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                                     + "открыты для просмотра. Полные настройки и манифест "
                                     + "будут защищены паролем миграции. Продолжить?")
                             .setNegativeButton(android.R.string.cancel, null)
-                            .setPositiveButton("Выбрать файл ZIP", (d, w) -> {
-                                final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                                intent.addCategory(Intent.CATEGORY_OPENABLE);
-                                intent.setType("application/zip");
-                                intent.putExtra(Intent.EXTRA_TITLE,
-                                        "DPKS.dpks-migration.zip");
-                                startActivityForResult(intent, EXPORT_URI);
-                            }).show();
+                            .setPositiveButton("Защитить настройки и выбрать ZIP", (d, w) ->
+                                    requestPassword(true, key -> {
+                                        pendingExportKey = key;
+                                        final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                                        intent.setType("application/zip");
+                                        intent.putExtra(Intent.EXTRA_TITLE,
+                                                "DPKS.dpks-migration.zip");
+                                        startActivityForResult(intent, EXPORT_URI);
+                                    })).show();
                 }, failure -> noticeFailure("Не удалось собрать полный список данных"));
     }
 
@@ -121,10 +124,19 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     protected void onActivityResult(final int requestCode, final int resultCode,
                                     @Nullable final Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            if (requestCode == EXPORT_URI) clearExportKey();
+            return;
+        }
         final Uri uri = data.getData();
-        if (requestCode == EXPORT_URI && inventory != null) {
-            requestPassword(true, key -> export(uri, key));
+        if (requestCode == EXPORT_URI) {
+            final char[] key = pendingExportKey;
+            pendingExportKey = null;
+            if (key != null && inventory != null) export(uri, key);
+            else {
+                if (key != null) Arrays.fill(key, '\0');
+                noticeFailure("Подготовка экспорта была прервана. Повторите экспорт.");
+            }
         } else if (requestCode == IMPORT_URI) {
             requestPassword(false, key -> inspectImport(uri, key));
         } else if (requestCode == DESTINATION_TREE && verified != null) {
@@ -320,6 +332,11 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         if (old != null) worker.submit(() -> deleteStage(old.staging));
     }
 
+    private void clearExportKey() {
+        if (pendingExportKey != null) Arrays.fill(pendingExportKey, '\0');
+        pendingExportKey = null;
+    }
+
     private void purgeOldStages() {
         worker.submit(() -> {
             final File[] files = getCacheDir().listFiles();
@@ -361,6 +378,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     @Override
     protected void onDestroy() {
         ++generation;
+        clearExportKey();
         worker.shutdownNow();
         if (!busy && verified != null) deleteStage(verified.staging);
         super.onDestroy();

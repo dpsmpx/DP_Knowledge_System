@@ -61,6 +61,16 @@ public final class KnowledgeMigrationInventory {
                     Collections.emptySet());
         }
 
+        final File[] external = context.getExternalFilesDirs(null);
+        if (external != null) {
+            for (int i = 0; i < external.length; i++) {
+                if (external[i] != null && external[i].isDirectory()) {
+                    walk(external[i], "external/vol" + i + "/", "open", items,
+                            seenPaths, Collections.emptySet());
+                }
+            }
+        }
+
         // The quicknote and todo may deliberately live outside the notebook.
         standalone(settings.getQuickNoteFile(), "standalone/quicknote", notes, items, seenPaths);
         standalone(settings.getTodoFile(), "standalone/todo", notes, items, seenPaths);
@@ -79,7 +89,13 @@ public final class KnowledgeMigrationInventory {
         final String path = canonical.getPath();
         final String notesPath = notebook.getCanonicalPath() + File.separator;
         if (path.startsWith(notesPath) || !seen.add(path)) return;
-        results.add(new KnowledgeMigrationPackage.Source(name, canonical, "open"));
+        final String filename = canonical.getName();
+        final int dot = filename.lastIndexOf('.');
+        final String extension = dot > 0 ? filename.substring(dot) : ".md";
+        if (!extension.matches("\\.[A-Za-z0-9]{1,10}")) {
+            throw new IOException("Unsupported standalone note extension");
+        }
+        results.add(new KnowledgeMigrationPackage.Source(name + extension, canonical, "open"));
     }
 
     private static void walk(final File root, final String prefix, final String category,

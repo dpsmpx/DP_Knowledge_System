@@ -77,7 +77,8 @@ public final class KnowledgeMigrationRestore {
             } else if (entry.path.startsWith("standalone/")) {
                 // Original absolute paths are not portable. Place these under
                 // a clearly named subfolder for review after migration.
-                final String name = entry.path.substring("standalone/".length()) + ".md";
+                final String suffix = entry.path.substring("standalone/".length());
+                final String name = suffix.contains(".") ? suffix : suffix + ".md";
                 if (installDocument(context, notebook, "DPKS-Migrated/" + name,
                         source, entry)) installed++;
                 else skipped++;
@@ -96,6 +97,24 @@ public final class KnowledgeMigrationRestore {
                 } else if (entry.path.startsWith("databases/")) {
                     base = context.getDatabasePath("dpks-migration-probe.db").getParentFile();
                     relative = entry.path.substring("databases/".length());
+                } else if (entry.path.startsWith("external/")) {
+                    final String after = entry.path.substring("external/".length());
+                    final int separator = after.indexOf('/');
+                    if (separator < 0 || !after.substring(0, separator).matches("vol[0-9]{1,2}")) {
+                        throw new IOException("Invalid external volume identifier");
+                    }
+                    final int index = Integer.parseInt(after.substring(3, separator));
+                    final File[] volumes = context.getExternalFilesDirs(null);
+                    if (volumes != null && index < volumes.length && volumes[index] != null) {
+                        base = volumes[index];
+                    } else {
+                        final File fallback = context.getExternalFilesDir(null);
+                        if (fallback == null) {
+                            throw new IOException("No writable app external storage");
+                        }
+                        base = new File(fallback, "DPKS-Migrated-Volume-" + index);
+                    }
+                    relative = after.substring(separator + 1);
                 } else throw new IOException("Unknown migration destination");
                 if (installPrivate(base, relative, source, entry)) installed++;
                 else skipped++;

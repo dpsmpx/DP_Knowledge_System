@@ -110,10 +110,15 @@ public final class KnowledgeMigrationPackage {
             if (segment.isEmpty() || segment.equals(".") || segment.equals("..")) return false;
         }
         if (path.startsWith("files/dpks-models-v1/")
-                || path.equals("files/dpks-models-v1")) return false;
+                || path.equals("files/dpks-models-v1")
+                || path.startsWith("files/dpks-trained-models-v1/")
+                || path.startsWith("files/chaquopy/")
+                || path.startsWith("files/python/")
+                || path.startsWith("nobackup/knowledge_index_v1.sqlite")) return false;
         return path.startsWith("notebook/") || path.startsWith("files/")
                 || path.startsWith("nobackup/") || path.startsWith("databases/")
                 || path.startsWith("trained/") || path.startsWith("standalone/")
+                || path.matches("external/vol[0-9]{1,2}/.+")
                 || PREFS.equals(path);
     }
 
