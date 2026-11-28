@@ -12,6 +12,6 @@
             android:name=".knowledge.KnowledgeE5LocalInferenceService"
             android:exported="false"
             android:isolatedProcess="true"
-            android:process=":dpks_onnx_cpu:e5" />
+            android:process=":dpks_e5_cpu" />
     </application>
 </manifest>

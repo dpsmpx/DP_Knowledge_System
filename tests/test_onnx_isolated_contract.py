@@ -18,7 +18,7 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
         self.assertEqual(2, len(services))
         expected = {
             ".knowledge.KnowledgeOnnxIsolatedService": ":dpks_onnx_cpu",
-            ".knowledge.KnowledgeE5LocalInferenceService": ":dpks_onnx_cpu:e5",
+            ".knowledge.KnowledgeE5LocalInferenceService": ":dpks_e5_cpu",
         }
         self.assertEqual(expected, {
             service.get(NS + "name"): service.get(NS + "process")
@@ -27,6 +27,14 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
         for service in services:
             self.assertEqual("false", service.get(NS + "exported"))
             self.assertEqual("true", service.get(NS + "isolatedProcess"))
+            # Android accepts one leading ':' for a private process but not
+            # another ':' inside the name (manifest installation would fail).
+            self.assertRegex(service.get(NS + "process"), r"^:[a-zA-Z0-9_.]+$")
+        self.assertEqual(len(services), len({s.get(NS + "process") for s in services}))
+        identity = (APP / "main/java/net/gsantner/markor/knowledge/"
+                    "KnowledgeOnnxProcessIdentity.java").read_text()
+        self.assertIn('com.dpsmpx.dpks:dpks_onnx_cpu', identity)
+        self.assertIn('com.dpsmpx.dpks:dpks_e5_cpu', identity)
         for flavor in ("flavorDefault", "flavorGplay"):
             plain_manifest = APP / flavor / "AndroidManifest.xml"
             if plain_manifest.is_file():

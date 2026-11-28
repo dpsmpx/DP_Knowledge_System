@@ -57,13 +57,25 @@ public final class KnowledgeOnnxIsolatedLifecycleInstrumentedTest {
                 "com.dpsmpx.dpks:dpks_onnx_cpu:net.gsantner.markor.knowledge.KnowledgeOnnxIsolatedService"));
         assertTrue(KnowledgeOnnxProcessIdentity.workerName(
                 "com.dpsmpx.dpks:dpks_onnx_cpu"));
+        assertTrue(KnowledgeOnnxProcessIdentity.workerName(
+                "com.dpsmpx.dpks:dpks_e5_cpu"));
+        assertTrue(KnowledgeOnnxProcessIdentity.workerName(
+                "com.dpsmpx.dpks:dpks_e5_cpu:instance"));
         assertFalse(KnowledgeOnnxProcessIdentity.workerName(
                 "com.dpsmpx.dpks:dpks_onnx_cpu_fake"));
+        assertFalse(KnowledgeOnnxProcessIdentity.workerName(
+                "com.dpsmpx.dpks:dpks_e5_cpu_fake"));
         final ServiceInfo service = context.getPackageManager().getServiceInfo(
                 new ComponentName(context, KnowledgeOnnxIsolatedService.class), 0);
         assertFalse(service.exported);
         assertTrue((service.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0);
         assertTrue(service.processName.endsWith(":dpks_onnx_cpu"));
+        final ServiceInfo e5 = context.getPackageManager().getServiceInfo(
+                new ComponentName(context, KnowledgeE5LocalInferenceService.class), 0);
+        assertFalse(e5.exported);
+        assertTrue((e5.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0);
+        assertTrue(e5.processName.endsWith(":dpks_e5_cpu"));
+        assertNotEquals(service.processName, e5.processName);
     }
 
     @Test public void identityAnd384E5SmokesCanRunTwiceAcrossWorkerLifecycle()
