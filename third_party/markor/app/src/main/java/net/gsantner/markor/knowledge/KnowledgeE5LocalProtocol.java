@@ -1,6 +1,9 @@
 /* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
 package net.gsantner.markor.knowledge;
 
+import java.util.Arrays;
+import java.util.Map;
+
 /** Private Binder protocol for a manually started, isolated E5 Small session. */
 final class KnowledgeE5LocalProtocol {
     static final int OPEN = 100;
@@ -80,6 +83,35 @@ final class KnowledgeE5LocalProtocol {
         }
         return KnowledgeEmbeddingTensorContract.fromTokenizer(tokens, mask,
                 1, 0, 2, unpadded.tokenizerTruncated);
+    }
+
+    /** Shared ONNX sequence-axis choice for native Run and the copied golden report.
+     * Some exports fix only the hidden-state output axis, not the inputs.
+     */
+    static int fixedSequence(final Map<String, KnowledgeE5OnnxSignature.Tensor> inputs,
+                             final Map<String, KnowledgeE5OnnxSignature.Tensor> outputs) {
+        if (inputs == null || outputs == null) {
+            throw new IllegalArgumentException("Missing E5 I/O signature");
+        }
+        int fixed = -1;
+        for (final Map<String, KnowledgeE5OnnxSignature.Tensor> group :
+                Arrays.asList(inputs, outputs)) {
+            for (final Map.Entry<String, KnowledgeE5OnnxSignature.Tensor> item : group.entrySet()) {
+                if ("pooler_output".equals(item.getKey())) continue;
+                final long[] shape = item.getValue().shape();
+                if (shape.length < 2) {
+                    throw new IllegalArgumentException("Invalid E5 sequence rank");
+                }
+                final long sequence = shape[1];
+                if (sequence == -1) continue;
+                if (sequence < 3 || sequence > KnowledgeEmbeddingTensorContract.MAX_SEQUENCE_LENGTH
+                        || (fixed != -1 && fixed != sequence)) {
+                    throw new IllegalArgumentException("Incompatible E5 fixed sequence axes");
+                }
+                fixed = (int) sequence;
+            }
+        }
+        return fixed;
     }
 
     static boolean normalized(final float[] vector) {

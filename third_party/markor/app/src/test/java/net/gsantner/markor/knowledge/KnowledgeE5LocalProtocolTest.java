@@ -4,6 +4,8 @@ package net.gsantner.markor.knowledge;
 import org.junit.Test;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 import static org.junit.Assert.*;
 
@@ -69,6 +71,36 @@ public class KnowledgeE5LocalProtocolTest {
                 KnowledgeE5LocalProtocol.padForFixedSequence(original, 513));
         assertThrows(IllegalArgumentException.class, () ->
                 KnowledgeE5LocalProtocol.padForFixedSequence(null, 512));
+    }
+
+    @Test public void goldenReportAndNativeRunnerShareFixedOutputSequence() {
+        final Map<String, KnowledgeE5OnnxSignature.Tensor> inputs = new HashMap<>();
+        final Map<String, KnowledgeE5OnnxSignature.Tensor> outputs = new HashMap<>();
+        inputs.put("input_ids", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.INT64, 1, -1));
+        inputs.put("attention_mask", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.INT64, 1, -1));
+        outputs.put("last_hidden_state", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.FLOAT32, 1, 512, 384));
+        outputs.put("pooler_output", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.FLOAT32, 1, 384));
+        assertEquals(512, KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs));
+        outputs.put("last_hidden_state", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.FLOAT32, 1, -1, 384));
+        assertEquals(-1, KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs));
+        inputs.put("input_ids", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.INT64, 1, 128));
+        assertEquals(128, KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs));
+        outputs.put("last_hidden_state", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.FLOAT32, 1, 512, 384));
+        assertThrows(IllegalArgumentException.class, () ->
+                KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs));
+        outputs.put("last_hidden_state", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.FLOAT32, 1, -1, 384));
+        inputs.put("input_ids", new KnowledgeE5OnnxSignature.Tensor(
+                KnowledgeE5OnnxSignature.DataType.INT64, 1, 513));
+        assertThrows(IllegalArgumentException.class, () ->
+                KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs));
     }
 
     @Test public void manifestChangeCreatesNewLocalIndexNamespace() {

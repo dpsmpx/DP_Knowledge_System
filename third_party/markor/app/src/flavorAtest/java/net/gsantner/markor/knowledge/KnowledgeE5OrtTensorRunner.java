@@ -18,7 +18,8 @@ import ai.onnxruntime.OrtSession;
  * Experimental MODEL-M3 named tensor runner, compiled only in flavorAtest.
  * Callers must provide an already-open session and validated in-memory input;
  * this class NEVER finds model files, grants model readiness or reads notes.
- * Current callers use only generated, weight-free ONNX graphs in CI.
+ * The manual M3 path also uses it for byte-pinned real E5 ONNX weights;
+ * physical-device model parity and resource acceptance remain separate.
  */
 final class KnowledgeE5OrtTensorRunner {
     private static final String HIDDEN = "last_hidden_state";
@@ -84,7 +85,7 @@ final class KnowledgeE5OrtTensorRunner {
         // Original E5 exports may declare a fixed sequence axis. Match the
         // independently pinned host reference: right-pad with XLM-R PAD=1,
         // attention=0, while retaining the complete BOS/content/EOS tokens.
-        final int fixedSequence = fixedSequence(inputs, outputs);
+        final int fixedSequence = KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs);
         final KnowledgeEmbeddingTensorContract.Inputs aligned = fixedSequence < 0
                 ? batch : KnowledgeE5LocalProtocol.padForFixedSequence(batch, fixedSequence);
         requireSequence(inputs, aligned.sequenceLength());
@@ -132,25 +133,6 @@ final class KnowledgeE5OrtTensorRunner {
                 }
             }
         }
-    }
-
-    private static int fixedSequence(
-            final Map<String, KnowledgeE5OnnxSignature.Tensor> inputs,
-            final Map<String, KnowledgeE5OnnxSignature.Tensor> outputs) {
-        int fixed = -1;
-        for (final Map<String, KnowledgeE5OnnxSignature.Tensor> group :
-                java.util.Arrays.asList(inputs, outputs)) {
-            for (final Map.Entry<String, KnowledgeE5OnnxSignature.Tensor> entry : group.entrySet()) {
-                if ("pooler_output".equals(entry.getKey())) continue;
-                final long sequence = entry.getValue().shape()[1];
-                if (sequence < 0) continue;
-                if (fixed != -1 && sequence != fixed) {
-                    throw new IllegalArgumentException("Incompatible E5 fixed sequence axes");
-                }
-                fixed = (int) sequence;
-            }
-        }
-        return fixed;
     }
 
     private static void requireSequence(

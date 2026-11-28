@@ -473,31 +473,63 @@ def pool_and_normalize(hidden: list[list[float]], mask: list[int]) -> list[float
 
 def compare_reference(expected: dict[str, Any], actual: dict[str, Any],
                       tolerance: float = 0.00001) -> dict[str, Any]:
-    """Compare a future Android export to this fixed, non-private reference."""
+    """Compare an Android export with the exact host tensor and sample contract.
+
+    The padded sequence axis is part of the evidence: two implementations
+    must not be reported as equivalent if one used a different ONNX shape.
+    """
+    if not math.isfinite(tolerance) or not 0 <= tolerance <= 0.01:
+        raise ValueError("Invalid E5 comparison tolerance")
+    schema = "dpks-e5-onnx-embedding-reference-v1"
+    if not isinstance(expected, dict) or not isinstance(actual, dict) \
+            or expected.get("schema") != schema or actual.get("schema") != schema:
+        raise ValueError("E5 reference schema differs")
     fields = ("manifest_sha256", "model_sha256", "sentencepiece_sha256",
               "golden_token_fingerprint_sha256")
-    if any(expected.get(f) != actual.get(f) for f in fields) \
-            or set(expected.get("samples", {})) != set(SAMPLES) \
-            or set(actual.get("samples", {})) != set(SAMPLES):
+    if any(not _sha(expected.get(f)) or not _sha(actual.get(f))
+           or expected[f] != actual[f] for f in fields) \
+            or not isinstance(expected.get("samples"), dict) \
+            or not isinstance(actual.get("samples"), dict) \
+            or set(expected["samples"]) != set(SAMPLES) \
+            or set(actual["samples"]) != set(SAMPLES):
         raise ValueError("E5 reference identity or sample set differs")
-    if "e5_io_descriptor_sha256" in expected or "e5_io_descriptor_sha256" in actual:
-        left = expected.get("e5_io_descriptor_sha256")
-        right = actual.get("e5_io_descriptor_sha256")
-        if not _sha(left) or not _sha(right) or left != right:
-            raise ValueError("E5 exact ONNX I/O descriptor fingerprint differs")
+    left = expected.get("e5_io_descriptor_sha256")
+    right = actual.get("e5_io_descriptor_sha256")
+    if not _sha(left) or not _sha(right) or left != right:
+        raise ValueError("E5 exact ONNX I/O descriptor fingerprint differs")
+
+    def checked_sample(sample: Any) -> tuple[list[int], list[int], int, list[float]]:
+        if not isinstance(sample, dict) or set(sample) != {
+                "ids", "attention_mask", "padded_sequence_length", "embedding"}:
+            raise ValueError("E5 sample has unexpected fields")
+        ids, mask = sample["ids"], sample["attention_mask"]
+        padded = sample["padded_sequence_length"]
+        vector = sample["embedding"]
+        if not isinstance(ids, list) or not 3 <= len(ids) <= 512 \
+                or any(type(x) is not int or not 0 <= x < 250037 for x in ids) \
+                or ids[0] != 0 or ids[-1] != 2 \
+                or not isinstance(mask, list) or mask != [1] * len(ids) \
+                or any(type(x) is not int for x in mask):
+            raise ValueError("Invalid E5 reference token IDs or attention mask")
+        if type(padded) is not int or not len(ids) <= padded <= 512:
+            raise ValueError("Invalid E5 reference padded sequence length")
+        if not isinstance(vector, list) or len(vector) != 384 \
+                or any(type(x) not in (int, float) or not math.isfinite(x) for x in vector):
+            raise ValueError("Invalid E5 reference embedding")
+        norm2 = sum(float(x) * float(x) for x in vector)
+        if not 0.99 <= norm2 <= 1.01:
+            raise ValueError("E5 reference embedding is not unit normalized")
+        return ids, mask, padded, vector
+
     maximum = 0.0
     for name in SAMPLES:
-        lhs = expected["samples"][name]
-        rhs = actual["samples"][name]
-        if lhs["ids"] != rhs["ids"] or lhs["attention_mask"] != rhs["attention_mask"]:
+        lhs_ids, lhs_mask, lhs_padded, a = checked_sample(expected["samples"][name])
+        rhs_ids, rhs_mask, rhs_padded, b = checked_sample(actual["samples"][name])
+        if lhs_ids != rhs_ids or lhs_mask != rhs_mask:
             raise ValueError("E5 tokenizer IDs or attention masks differ")
-        a, b = lhs["embedding"], rhs["embedding"]
-        if not isinstance(a, list) or not isinstance(b, list) or len(a) != 384 or len(b) != 384:
-            raise ValueError("Unexpected E5 reference embedding size")
+        if lhs_padded != rhs_padded:
+            raise ValueError("E5 ONNX padded sequence length differs")
         for x, y in zip(a, b):
-            if type(x) not in (int, float) or type(y) not in (int, float) \
-                    or not math.isfinite(x) or not math.isfinite(y):
-                raise ValueError("Invalid E5 reference number")
             maximum = max(maximum, abs(x - y))
     return {"within_tolerance": maximum <= tolerance,
             "maximum_absolute_error": maximum, "tolerance": tolerance}

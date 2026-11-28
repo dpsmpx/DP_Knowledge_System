@@ -912,8 +912,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         new KnowledgeEmbeddingTensorContract.Inputs[KnowledgeE5GoldenQa.NAMES.length];
                 final float[][] vectors = new float[samples.length][];
                 final int[] padded = new int[samples.length];
-                final long declaredSequence = evidence.graph.inputSignature
-                        .get("input_ids").shape()[1];
+                final int declaredSequence = KnowledgeE5LocalProtocol.fixedSequence(
+                        evidence.graph.inputSignature, evidence.graph.outputSignature);
                 try (KnowledgeE5SentencePiece.Session tokenSession =
                              KnowledgeE5SentencePiece.open(this, tokenizer.file,
                                      tokenizer.bytes, tokenizer.sha256)) {
@@ -923,7 +923,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         samples[i] = tokenSession.encode(KnowledgeE5GoldenQa.PURPOSES[i],
                                 KnowledgeE5GoldenQa.TEXTS[i]);
                         padded[i] = declaredSequence > 0
-                                ? (int) declaredSequence : samples[i].sequenceLength();
+                                ? declaredSequence : samples[i].sequenceLength();
                         vectors[i] = client.embed(samples[i]);
                     }
                 }
