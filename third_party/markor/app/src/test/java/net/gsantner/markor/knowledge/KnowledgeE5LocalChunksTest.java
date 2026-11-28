@@ -4,7 +4,9 @@ package net.gsantner.markor.knowledge;
 import org.junit.Test;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
@@ -35,6 +37,18 @@ public class KnowledgeE5LocalChunksTest {
     @Test public void pathologicalTokenizationFailsClosed() {
         assertThrows(IOException.class, () -> KnowledgeE5LocalChunks.fromNote(
                 "ordinary source content in this note", text -> false));
+    }
+
+    @Test public void cancellationDuringRecursiveTokenizationStopsImmediately() {
+        final AtomicInteger attempts = new AtomicInteger();
+        assertThrows(InterruptedIOException.class, () -> KnowledgeE5LocalChunks.fromNote(
+                "A long manual indexing passage " + "z".repeat(820), text -> {
+                    if (attempts.incrementAndGet() == 3) {
+                        throw new InterruptedIOException("Manual local E5 operation cancelled");
+                    }
+                    return text.length() <= 128;
+                }));
+        assertEquals(3, attempts.get());
     }
 
     @Test public void capReportsPartialCoverageInsteadOfSilentlyTruncating() throws Exception {

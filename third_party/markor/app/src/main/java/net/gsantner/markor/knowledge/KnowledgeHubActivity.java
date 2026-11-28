@@ -4797,8 +4797,19 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             }
                             final List<KnowledgeEmbeddingChunks.Chunk> chunks =
                                     KnowledgeE5LocalChunks.fromNote(source.text,
-                                            content -> tokenSession.tryEncode(
-                                                    KnowledgeE5Text.Purpose.PASSAGE, content) != null);
+                                            content -> {
+                                                // A 2 MB source may require many recursive
+                                                // tokenizer calls before its first checkpoint.
+                                                if (Thread.currentThread().isInterrupted()
+                                                        || scanGeneration.get() != scan
+                                                        || embeddingGeneration.get() != operation) {
+                                                    throw new InterruptedIOException(
+                                                            "Local E5 tokenization cancelled");
+                                                }
+                                                return tokenSession.tryEncode(
+                                                        KnowledgeE5Text.Purpose.PASSAGE,
+                                                        content) != null;
+                                            });
                             if (chunks.isEmpty()) {
                                 skipped++;
                                 continue;

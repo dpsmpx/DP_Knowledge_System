@@ -62,6 +62,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         local_start = activity.index("private void startLocalEmbeddingBuild(")
         local_end = activity.index("\n    private void cancelEmbeddingBuild()", local_start)
         local = activity[local_start:local_end]
+        tokenization = local[local.index('KnowledgeE5LocalChunks.fromNote('):
+                             local.index('final int from = index.beginEmbedding(')]
+        self.assertIn('throw new InterruptedIOException(', tokenization)
+        self.assertIn('embeddingGeneration.get() != operation', tokenization)
         embed = local.index("vectors[j - position] = client.embed(tokens);")
         checkpoint = local.index("index.appendEmbeddingBatch(", embed)
         between = local[embed:checkpoint]
