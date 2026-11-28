@@ -230,7 +230,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                                             + "не проверите перенос и не удалите их сами.")
                                     .setNegativeButton("Позже", null)
                                     .setPositiveButton("Скопировать и зашифровать",
-                                            (d, w) -> importCurrentNotebook())
+                                            (confirmationDialog, which) -> importCurrentNotebook())
                                     .show();
                         }
                     }, failure -> {
