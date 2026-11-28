@@ -16,6 +16,7 @@ import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.model.Document;
 import net.gsantner.opoc.frontend.filebrowser.GsFileBrowserListAdapter;
@@ -48,6 +49,7 @@ public class WrFilesWidgetFactory implements RemoteViewsService.RemoteViewsFacto
     public void onDataSetChanged() {
 
         _widgetFilesList.clear();
+        if (AppLockManager.isEnabled(_context)) return;
         final File dir = WrWidgetConfigure.getWidgetDirectory(_context, _appWidgetId);
         final AppSettings as = AppSettings.get(_context);
         final GsFileUtils.SortOrder order = as.getFolderSortOrder(dir);
@@ -73,12 +75,17 @@ public class WrFilesWidgetFactory implements RemoteViewsService.RemoteViewsFacto
 
     @Override
     public int getCount() {
-        return _widgetFilesList.size();
+        return AppLockManager.isEnabled(_context) ? 0 : _widgetFilesList.size();
     }
 
     @Override
     public RemoteViews getViewAt(final int position) {
         final RemoteViews rowView = new RemoteViews(_context.getPackageName(), R.layout.widget_file_item);
+        if (AppLockManager.isEnabled(_context)) {
+            rowView.setTextViewText(R.id.widget_note_title,
+                    _context.getString(R.string.app_lock_locked_title));
+            return rowView;
+        }
         rowView.setTextViewText(R.id.widget_note_title, "???");
         if (position < _widgetFilesList.size()) {
             final File file = _widgetFilesList.get(position);

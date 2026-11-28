@@ -54,6 +54,7 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppSetupDialog;
 import net.gsantner.markor.activity.MarkorBaseActivity;
 
 import org.json.JSONArray;
@@ -229,6 +230,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     // Prepared only after verifying and encrypting the existing journal.
     // No SAF destination is created for an empty or unreadable journal.
     private byte[] pendingExportEnvelope;
+    private boolean deferredInitialKnowledgeSetup;
+    private Bundle deferredInitialKnowledgeState;
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
@@ -476,11 +479,33 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         findViewById(R.id.knowledge_backup_export).setOnClickListener(view -> requestJournalExport());
         findViewById(R.id.knowledge_backup_import).setOnClickListener(view -> requestJournalImport());
         findViewById(R.id.knowledge_open_guide).setOnClickListener(view -> showKnowledgeGuide());
+        findViewById(R.id.knowledge_open_privacy_setup).setOnClickListener(view ->
+                AppSetupDialog.show(this, false));
         processHistory = KnowledgeProcessHistory.fromStored(
                 getSharedPreferences(PROCESS_HISTORY_PREFERENCES, MODE_PRIVATE)
                         .getString(PROCESS_HISTORY_KEY, ""));
         renderProcessHistory();
         setupDecisionWorkspace();
+        if (isAppAccessLocked()) {
+            // Do not scan a private vault or open a source-review dialog before
+            // the first successful OS credential result in this process.
+            deferredInitialKnowledgeSetup = true;
+            deferredInitialKnowledgeState = savedInstanceState;
+        } else {
+            finishInitialKnowledgeSetup(savedInstanceState);
+        }
+    }
+
+    @Override
+    protected void onAppUnlocked() {
+        if (!deferredInitialKnowledgeSetup || isFinishing() || isDestroyed()) return;
+        deferredInitialKnowledgeSetup = false;
+        final Bundle previous = deferredInitialKnowledgeState;
+        deferredInitialKnowledgeState = null;
+        finishInitialKnowledgeSetup(previous);
+    }
+
+    private void finishInitialKnowledgeSetup(final Bundle savedInstanceState) {
         scanNotebook();
         final Intent launch = getIntent();
         if (launch != null && launch.hasExtra(EXTRA_EDITOR_REVIEW_PATH)) {
@@ -2394,6 +2419,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
     }
 

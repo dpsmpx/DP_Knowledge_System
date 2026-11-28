@@ -79,6 +79,13 @@
             android:launchMode="singleTop"
             android:windowSoftInputMode="stateUnchanged|adjustResize" />
 
+        <!-- Opaque top-level privacy screen: covers existing editor Dialog windows. -->
+        <activity
+            android:name=".activity.AppLockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@style/Theme.Dpks.Knowledge" />
+
         <!-- DP Knowledge System: top-level workspace for the independent DPKS flavor. -->
         <activity
             android:name=".knowledge.KnowledgeHubActivity"

@@ -8,8 +8,13 @@
 package net.gsantner.markor;
 
 import android.app.Application;
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
 import android.webkit.WebView;
 
+import net.gsantner.markor.activity.AppLockManager;
+import net.gsantner.markor.activity.AppLockActivity;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.knowledge.KnowledgeOnnxProcessIdentity;
 
@@ -45,6 +50,40 @@ public class ApplicationObject extends Application {
         }
         _app = this;
         _appSettings = new AppSettings(getApplicationContext());
+
+        if (AppLockManager.isDpks(this)) {
+            registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+                private int started;
+
+                @Override public void onActivityCreated(Activity activity, Bundle state) { }
+                @Override public void onActivityStarted(Activity activity) {
+                    started++;
+                    if (!(activity instanceof AppLockActivity)
+                            && AppLockManager.needsAuthentication(activity)
+                            && !AppLockManager.isCredentialFlowInProgress()
+                            && !activity.isFinishing()) {
+                        // This full-window activity covers even retained
+                        // AlertDialogs that could sit above a content shield.
+                        activity.startActivity(new Intent(activity, AppLockActivity.class)
+                                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION
+                                        | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+                    }
+                }
+                @Override public void onActivityResumed(Activity activity) { }
+                @Override public void onActivityPaused(Activity activity) { }
+                @Override public void onActivityStopped(Activity activity) {
+                    started = Math.max(0, started - 1);
+                    // No grace period: even a quick Home → Recents → DPKS
+                    // round trip must require a fresh device credential.
+                    if (started == 0 && !activity.isChangingConfigurations()) {
+                        AppLockManager.onAppBackgrounded();
+                    }
+                }
+                @Override public void onActivitySaveInstanceState(Activity activity,
+                                                                   Bundle state) { }
+                @Override public void onActivityDestroyed(Activity activity) { }
+            });
+        }
 
         // Per https://stackoverflow.com/a/54191884/4717438
         try {

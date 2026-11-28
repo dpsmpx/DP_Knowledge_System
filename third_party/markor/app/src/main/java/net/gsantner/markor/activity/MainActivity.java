@@ -294,6 +294,16 @@ public class MainActivity extends MarkorBaseActivity implements GsFileBrowserFra
     @Override
     protected void onResume() {
         super.onResume();
+        if (isAppAccessLocked()) return;
+        resumeAfterUnlock();
+    }
+
+    @Override
+    protected void onAppUnlocked() {
+        resumeAfterUnlock();
+    }
+
+    private void resumeAfterUnlock() {
         if (!IntroActivity.isFirstStart(this)) {
             StoragePermissionActivity.requestPermissions(this);
         }
