@@ -60,6 +60,11 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     private TextView status;
     private char[] sessionPassword;
     private char[] pendingPassword;
+    private AlertDialog activeEditorDialog;
+    private EditText activeEditorText;
+    private AlertDialog unlockDialog;
+    private EditText unlockText;
+    private EditText unlockConfirm;
     private Uri queuedUri;
     private int queuedAction;
     private boolean promptShowing;
@@ -188,7 +193,17 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                 .setNegativeButton("Общая папка", (d, w) -> offerSharedMode())
                 .setPositiveButton(creating ? "Создать" : "Открыть", null)
                 .create();
-        dialog.setOnDismissListener(d -> promptShowing = false);
+        unlockDialog = dialog;
+        unlockText = input;
+        unlockConfirm = confirmation;
+        dialog.setOnDismissListener(d -> {
+            promptShowing = false;
+            if (unlockDialog == dialog) {
+                unlockDialog = null;
+                unlockText = null;
+                unlockConfirm = null;
+            }
+        });
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
                     final char[] entered = new char[input.length()];
@@ -290,6 +305,15 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
             builder.setNeutralButton("Удалить", (d, w) -> confirmDelete(existingName));
         }
         final AlertDialog dialog = builder.create();
+        activeEditorDialog = dialog;
+        activeEditorText = editor;
+        dialog.setOnDismissListener(d -> {
+            editor.getText().clear();
+            if (activeEditorDialog == dialog) {
+                activeEditorDialog = null;
+                activeEditorText = null;
+            }
+        });
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
                     final String path = nameInput.getText().toString().trim();
@@ -544,6 +568,11 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         super.onStop();
         foreground = false;
         sessionEpoch++;
+        if (activeEditorText != null) activeEditorText.getText().clear();
+        if (activeEditorDialog != null) activeEditorDialog.dismiss();
+        if (unlockText != null) unlockText.getText().clear();
+        if (unlockConfirm != null) unlockConfirm.getText().clear();
+        if (unlockDialog != null) unlockDialog.dismiss();
         // Do not leave unlocked text/password in an Activity while in background.
         clearNotes();
         if (sessionPassword != null) Arrays.fill(sessionPassword, '\0');
