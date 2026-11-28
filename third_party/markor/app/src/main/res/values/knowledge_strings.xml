@@ -497,6 +497,15 @@
     <string name="knowledge_embedding_build">Build embeddings</string>
     <string name="knowledge_semantic_search">Semantic search</string>
     <string name="knowledge_embedding_settings">Choose embedding service (OpenAI-compatible)</string>
+    <string name="knowledge_embedding_provider_title">Embedding provider</string>
+    <string name="knowledge_embedding_local_e5">On this device · E5 Small (offline)</string>
+    <string name="knowledge_embedding_external_provider">PC or API · existing provider</string>
+    <string name="knowledge_embedding_local_choose">Choose installed E5 Small</string>
+    <string name="knowledge_embedding_local_no_package">No complete, known E5 Small package is installed. Import one of the curated ONNX weights and its three pinned companion files in Settings → Neural networks. No model is downloaded automatically.</string>
+    <string name="knowledge_embedding_local_confirm_title">Start local indexing?</string>
+    <string name="knowledge_embedding_local_confirm">Model: %1$s\nNotes in this manually started batch: %2$d\nUnavailable or changed notes: %3$d\n\nAll tokens and embeddings stay on this device. E5 may use substantial RAM, battery and CPU for a long time. The model is loaded into an isolated process only for this job; you can cancel at any time. There is no background automatic indexing or network request.</string>
+    <string name="knowledge_embedding_local_start">Run offline</string>
+    <string name="knowledge_embedding_local_fts_fallback">E5 index unavailable; showing offline full-text matches</string>
     <string name="knowledge_embedding_model_hint">Embedding model ID (not the chat model)</string>
     <string name="knowledge_embedding_config_invalid">Enter an embedding endpoint and an embedding-capable model.</string>
     <string name="knowledge_embedding_need_scan">Wait for the library scan to finish.</string>

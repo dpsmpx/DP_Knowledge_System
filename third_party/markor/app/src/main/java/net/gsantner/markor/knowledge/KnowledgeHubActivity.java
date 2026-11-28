@@ -181,6 +181,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private TextView modelStatus;
     private KnowledgeModelFiles modelFiles;
     private KnowledgeModelPackageStore modelPackages;
+    private volatile KnowledgeE5LocalClient localE5Client;
     private KnowledgeOnnxIsolatedClient onnxSmokeClient;
     private KnowledgeOnnxIsolatedSessionClient onnxSessionClient;
     private KnowledgeE5VerifyOnlyFdClient e5VerifyFdClient;
@@ -318,7 +319,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (embeddingActive) {
                 cancelEmbeddingBuild();
             } else {
-                promptEmbeddingSettings(this::prepareEmbeddingBuild);
+                chooseEmbeddingProvider(() -> promptEmbeddingSettings(this::prepareEmbeddingBuild),
+                        this::prepareLocalEmbeddingBuild);
             }
         });
         embeddingButton.setOnLongClickListener(view -> {
@@ -4340,6 +4342,61 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         void receive(List<KnowledgeLocalIndex.SemanticHit> matches);
     }
 
+    private interface LocalE5Ready {
+        void proceed(KnowledgeModelFiles.Entry entry);
+    }
+
+    /** Distinct offline path: there is no endpoint, upload, key or network permit. */
+    private void chooseEmbeddingProvider(final Runnable remote, final LocalE5Ready local) {
+        if (!KnowledgeE5LocalClient.available()) {
+            remote.run();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_embedding_provider_title)
+                .setItems(new String[]{getString(R.string.knowledge_embedding_local_e5),
+                        getString(R.string.knowledge_embedding_external_provider)},
+                        (dialog, choice) -> {
+                            if (choice == 0) promptLocalE5Package(local);
+                            else remote.run();
+                        })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    /** Only fully installed, curated E5 Small bundles are selectable for native Run. */
+    private void promptLocalE5Package(final LocalE5Ready ready) {
+        final List<KnowledgeModelFiles.Entry> supported = new ArrayList<>();
+        try {
+            for (final KnowledgeModelFiles.Entry entry : modelFiles.installed()) {
+                if (entry.role == KnowledgeModelPolicy.Role.EMBEDDING
+                        && entry.format == KnowledgeModelFiles.Format.ONNX_UNVERIFIED
+                        && !KnowledgeModelCatalog.e5Companions(entry.role, entry.sha256).isEmpty()
+                        && modelPackages.installed(entry) != null) {
+                    supported.add(entry);
+                }
+            }
+        } catch (IOException invalid) {
+            status.setText(R.string.knowledge_embedding_local_no_package);
+            return;
+        }
+        if (supported.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_embedding_local_e5)
+                    .setMessage(R.string.knowledge_embedding_local_no_package)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        final String[] choices = new String[supported.size()];
+        for (int i = 0; i < choices.length; i++) {
+            final KnowledgeModelFiles.Entry item = supported.get(i);
+            choices[i] = item.name + " · " + (item.bytes / (1024L * 1024L)) + " MiB";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_embedding_local_choose)
+                .setItems(choices, (dialog, which) -> ready.proceed(supported.get(which)))
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
     private void promptEmbeddingSettings(final EmbeddingReady onReady) {
         final LinearLayout fields = new LinearLayout(this);
         fields.setPadding(24, 8, 24, 8);
@@ -4532,8 +4589,227 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
+    /** Explicit offline M3 index build; unlike the remote path, no excerpts leave Android. */
+    private void prepareLocalEmbeddingBuild(final KnowledgeModelFiles.Entry entry) {
+        final KnowledgeVaultScanner.Snapshot selectedSnapshot = snapshot;
+        if (selectedSnapshot == null) {
+            status.setText(R.string.knowledge_embedding_need_scan);
+            return;
+        }
+        final int scan = scanGeneration.get();
+        status.setText(R.string.knowledge_embedding_batch_check);
+        worker.submit(() -> {
+            try {
+                final KnowledgeModelPackageStore.E5AuditedMetadata metadata =
+                        modelPackages.e5OnnxEvidence(entry);
+                final String modelKey = KnowledgeE5LocalProtocol.indexKey(entry.sha256,
+                        metadata.manifestSha256);
+                final Set<String> done = index.embeddedPaths(modelKey);
+                final List<PreparedEmbedding> ready = new ArrayList<>();
+                int rejected = 0;
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizerFile =
+                        modelPackages.e5Tokenizer(entry);
+                try (KnowledgeE5SentencePiece.Session tokenizer =
+                             KnowledgeE5SentencePiece.open(this, tokenizerFile.file,
+                                     tokenizerFile.bytes, tokenizerFile.sha256)) {
+                for (final KnowledgeVaultScanner.Note note : selectedSnapshot.notes) {
+                    if (Thread.currentThread().isInterrupted()
+                            || scanGeneration.get() != scan) return;
+                    if (note.sizeBytes > KnowledgeLocalIndex.MAX_INDEX_BYTES_PER_NOTE
+                            || done.contains(note.relativePath)) continue;
+                    try {
+                        if (note.file.lastModified() != note.modifiedAtMillis
+                                || note.file.length() != note.sizeBytes) {
+                            rejected++;
+                            continue;
+                        }
+                        final SelectedSource source = readSelectedSource(note.relativePath);
+                        if (!embeddingSourceUnchanged(note,
+                                KnowledgeLlmEvidence.rawSha256(source.bytes))) {
+                            rejected++;
+                            continue;
+                        }
+                        final byte[] sourceHash = KnowledgeLlmEvidence.rawSha256(source.bytes);
+                        final List<KnowledgeEmbeddingChunks.Chunk> chunks =
+                                KnowledgeE5LocalChunks.fromNote(source.text,
+                                        content -> tokenizer.tryEncode(
+                                                KnowledgeE5Text.Purpose.PASSAGE, content) != null);
+                        if (chunks.isEmpty()) continue;
+                        final boolean truncated = KnowledgeEmbeddingChunks.coverageTruncated(
+                                source.text, chunks);
+                        final int from = index.previewEmbeddingResumeOffset(
+                                note.relativePath, note.modifiedAtMillis, note.sizeBytes,
+                                modelKey, chunks.size(), truncated, sourceHash);
+                        if (from < chunks.size()) {
+                            ready.add(new PreparedEmbedding(note, sourceHash, chunks,
+                                    from, truncated));
+                        }
+                        if (ready.size() >= MAX_EMBED_NOTES_PER_RUN) break;
+                    } catch (Exception changed) {
+                        rejected++;
+                    }
+                }
+                }
+                final int omitted = rejected;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) return;
+                    if (ready.isEmpty()) {
+                        status.setText(R.string.knowledge_embedding_up_to_date);
+                        return;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_embedding_local_confirm_title)
+                            .setMessage(getString(R.string.knowledge_embedding_local_confirm,
+                                    entry.name, ready.size(), omitted))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_embedding_local_start,
+                                    (dialog, which) -> startLocalEmbeddingBuild(
+                                            entry, modelKey, ready, scan))
+                            .show();
+                });
+            } catch (Exception rejected) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                        status.setText(R.string.knowledge_embedding_failed);
+                    }
+                });
+            }
+        });
+    }
+
+    private void startLocalEmbeddingBuild(final KnowledgeModelFiles.Entry entry,
+                                          final String expectedKey,
+                                          final List<PreparedEmbedding> pending,
+                                          final int scan) {
+        if (embeddingActive || scanGeneration.get() != scan) return;
+        embeddingActive = true;
+        embeddingButton.setText(R.string.knowledge_embedding_cancel);
+        recordProcessEvent(KnowledgeProcessHistory.Operation.EMBEDDING,
+                KnowledgeProcessHistory.Outcome.STARTED);
+        updateProcessBadge();
+        final int operation = embeddingGeneration.incrementAndGet();
+        showEmbeddingStatus(getString(R.string.knowledge_embedding_running, 0, pending.size()));
+        runningEmbedding = embeddingWorker.submit(() -> {
+            int complete = 0, skipped = 0, truncated = 0;
+            final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
+            localE5Client = client;
+            try {
+                final String openedKey = client.open(modelPackages, entry);
+                if (!expectedKey.equals(openedKey)) {
+                    throw new IOException("E5 package changed since the explicit user choice");
+                }
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizer =
+                        modelPackages.e5Tokenizer(entry);
+                try (KnowledgeE5SentencePiece.Session tokenSession =
+                             KnowledgeE5SentencePiece.open(this, tokenizer.file,
+                                     tokenizer.bytes, tokenizer.sha256)) {
+                for (int i = 0; i < pending.size(); i++) {
+                    if (Thread.currentThread().isInterrupted()
+                            || scanGeneration.get() != scan
+                            || embeddingGeneration.get() != operation) return;
+                    final PreparedEmbedding prepared = pending.get(i);
+                    final KnowledgeVaultScanner.Note note = prepared.note;
+                    try {
+                        if (!embeddingSourceUnchanged(note, prepared.sourceHash)) {
+                            throw new IOException("Source changed before local embedding");
+                        }
+                        final List<KnowledgeEmbeddingChunks.Chunk> chunks = prepared.chunks;
+                        final int from = index.beginEmbedding(note.relativePath,
+                                note.modifiedAtMillis, note.sizeBytes, expectedKey,
+                                chunks.size(), prepared.truncated, prepared.sourceHash);
+                        if (from != prepared.resumeFrom) {
+                            throw new IOException("Local E5 checkpoint changed");
+                        }
+                        for (int position = from; position < chunks.size();
+                             position += KnowledgeEmbeddingClient.MAX_BATCH) {
+                            if (Thread.currentThread().isInterrupted()
+                                    || scanGeneration.get() != scan
+                                    || embeddingGeneration.get() != operation) return;
+                            final int until = Math.min(chunks.size(),
+                                    position + KnowledgeEmbeddingClient.MAX_BATCH);
+                            final float[][] vectors = new float[until - position][];
+                            if (!embeddingSourceUnchanged(note, prepared.sourceHash)) {
+                                throw new IOException("Source changed during local embedding");
+                            }
+                            for (int j = position; j < until; j++) {
+                                final KnowledgeEmbeddingTensorContract.Inputs tokens =
+                                        tokenSession.encode(KnowledgeE5Text.Purpose.PASSAGE,
+                                                chunks.get(j).text);
+                                vectors[j - position] = client.embed(tokens);
+                            }
+                            if (!embeddingSourceUnchanged(note, prepared.sourceHash)) {
+                                throw new IOException("Source changed before checkpoint");
+                            }
+                            index.appendEmbeddingBatch(note.relativePath, note.modifiedAtMillis,
+                                    note.sizeBytes, expectedKey, chunks, position, vectors,
+                                    prepared.sourceHash);
+                            final int indexed = until;
+                            final int current = i + 1;
+                            runOnUiThread(() -> {
+                                if (!isFinishing() && !isDestroyed()
+                                        && embeddingGeneration.get() == operation) {
+                                    showEmbeddingStatus(getString(
+                                            R.string.knowledge_embedding_chunk_progress,
+                                            current, pending.size(), indexed, chunks.size()));
+                                }
+                            });
+                        }
+                        complete++;
+                        if (prepared.truncated) truncated++;
+                    } catch (IOException | IllegalArgumentException invalidSourceOrTokenizer) {
+                        // Preserve already committed chunks. On the next manual
+                        // run the same content-hash checkpoint can be resumed.
+                        skipped++;
+                    }
+                    final int progress = i + 1;
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()
+                                && embeddingGeneration.get() == operation) {
+                            showEmbeddingStatus(getString(R.string.knowledge_embedding_running,
+                                    progress, pending.size()));
+                        }
+                    });
+                }
+                }
+                final int passed = complete, omitted = skipped, partial = truncated;
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()
+                            && embeddingGeneration.get() == operation) {
+                        embeddingActive = false;
+                        embeddingButton.setText(R.string.knowledge_embedding_build);
+                        recordProcessEvent(KnowledgeProcessHistory.Operation.EMBEDDING,
+                                omitted > 0 || partial > 0
+                                        ? KnowledgeProcessHistory.Outcome.PARTIAL
+                                        : KnowledgeProcessHistory.Outcome.COMPLETED);
+                        updateProcessBadge();
+                        showEmbeddingStatus(getString(R.string.knowledge_embedding_done,
+                                passed, omitted) + " "
+                                + getString(R.string.knowledge_embedding_coverage, partial));
+                    }
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()
+                            && embeddingGeneration.get() == operation) {
+                        embeddingActive = false;
+                        embeddingButton.setText(R.string.knowledge_embedding_build);
+                        recordProcessEvent(KnowledgeProcessHistory.Operation.EMBEDDING,
+                                KnowledgeProcessHistory.Outcome.FAILED);
+                        updateProcessBadge();
+                        showEmbeddingStatus(R.string.knowledge_embedding_failed);
+                    }
+                });
+            } finally {
+                client.close();
+                if (localE5Client == client) localE5Client = null;
+            }
+        });
+    }
+
     private void cancelEmbeddingBuild() {
         embeddingGeneration.incrementAndGet();
+        final KnowledgeE5LocalClient local = localE5Client;
+        if (local != null) local.close();
         if (activeIndexApproval != null) {
             activeIndexApproval.revoke();
             activeIndexApproval = null;
@@ -4707,11 +4983,85 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     if (value.isEmpty() || value.length() > 1200) {
                         status.setText(R.string.knowledge_llm_invalid);
                     } else {
-                        promptEmbeddingSettings((endpoint, model, key) ->
-                                consentSemanticQuestion(value, endpoint, model, key,
-                                        this::showSemanticResults));
+                        chooseEmbeddingProvider(() -> promptEmbeddingSettings(
+                                        (endpoint, model, key) -> consentSemanticQuestion(
+                                                value, endpoint, model, key,
+                                                this::showSemanticResults)),
+                                entry -> performLocalSemanticQuery(
+                                        value, entry, this::showSemanticResults));
                     }
                 }).show();
+    }
+
+    /** Offline query: the selected model identity must equal the saved vector index. */
+    private void performLocalSemanticQuery(final String question,
+                                           final KnowledgeModelFiles.Entry entry,
+                                           final SemanticMatches callback) {
+        final int scan = scanGeneration.get();
+        status.setText(R.string.knowledge_embedding_querying);
+        embeddingWorker.submit(() -> {
+            final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
+            localE5Client = client;
+            try {
+                final KnowledgeModelPackageStore.E5AuditedMetadata metadata =
+                        modelPackages.e5OnnxEvidence(entry);
+                final String expected = KnowledgeE5LocalProtocol.indexKey(
+                        entry.sha256, metadata.manifestSha256);
+                if (index.embeddingNoteCount(expected) == 0) {
+                    showLocalFtsFallback(question, scan);
+                    return;
+                }
+                if (!client.open(modelPackages, entry).equals(expected)) {
+                    throw new IOException("Local E5 package changed before query");
+                }
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizer =
+                        modelPackages.e5Tokenizer(entry);
+                final KnowledgeEmbeddingTensorContract.Inputs tokens =
+                        KnowledgeE5SentencePiece.encode(this, tokenizer.file, tokenizer.bytes,
+                                tokenizer.sha256, KnowledgeE5Text.Purpose.QUERY, question);
+                final float[] query = client.embed(tokens);
+                final List<KnowledgeLocalIndex.SemanticHit> hits =
+                        index.semanticSearch(expected, query, 24);
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                        callback.receive(hits);
+                    }
+                });
+            } catch (Exception failed) {
+                if (!Thread.currentThread().isInterrupted()) {
+                    showLocalFtsFallback(question, scan);
+                }
+            } finally {
+                client.close();
+                if (localE5Client == client) localE5Client = null;
+            }
+        });
+    }
+
+    /** An unavailable E5 model never disables the ordinary offline FTS index. */
+    private void showLocalFtsFallback(final String question, final int scan) {
+        try {
+            final List<KnowledgeLocalIndex.Hit> matches = index.search(question, 24);
+            final String[] choices = new String[matches.size()];
+            for (int i = 0; i < choices.length; i++) {
+                choices[i] = matches.get(i).title + " · " + matches.get(i).relativePath;
+            }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) return;
+                status.setText(R.string.knowledge_embedding_local_fts_fallback);
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.knowledge_embedding_local_fts_fallback)
+                        .setItems(choices, (dialog, which) ->
+                                openIndexedNote(matches.get(which).relativePath))
+                        .setPositiveButton(android.R.string.ok, null).show();
+            });
+        } catch (RuntimeException unavailable) {
+            runOnUiThread(() -> {
+                if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                    status.setText(R.string.knowledge_embedding_failed);
+                }
+            });
+        }
     }
 
     private void consentSemanticQuestion(final String question, final URL endpoint,
@@ -5830,6 +6180,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
         if (e5VerifyFdClient != null) e5VerifyFdClient.cancel();
+        if (localE5Client != null) localE5Client.close();
         if (runningModelImport != null) runningModelImport.cancel(true);
         scanGeneration.incrementAndGet();
         queryGeneration.incrementAndGet();

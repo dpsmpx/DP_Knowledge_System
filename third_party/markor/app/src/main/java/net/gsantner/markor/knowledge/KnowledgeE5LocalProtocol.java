@@ -1,0 +1,78 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+/** Private Binder protocol for a manually started, isolated E5 Small session. */
+final class KnowledgeE5LocalProtocol {
+    static final int OPEN = 100;
+    static final int READY = 101;
+    static final int INFER = 102;
+    static final int VECTOR = 103;
+    static final int FAILED = 104;
+    static final int CANCEL = 105;
+    static final String FD = "model_fd";
+    static final String BYTES = "model_bytes";
+    static final String SHA256 = "model_sha256";
+    static final String DESCRIPTOR = "io_sha256";
+    static final String IDS = "input_ids";
+    static final String MASK = "attention_mask";
+    static final String EMBEDDING = "embedding";
+    static final int DIMENSIONS = KnowledgeE5ConfigProfile.HIDDEN_SIZE;
+    static final long OPEN_TIMEOUT_MILLIS = 240_000;
+    static final long INFER_TIMEOUT_MILLIS = 120_000;
+
+    private KnowledgeE5LocalProtocol() { }
+
+    /** Only byte-pinned curated E5 variants; no arbitrary ONNX graph execution. */
+    static boolean supportedWeight(final long bytes, final String sha) {
+        return bytes >= 16 && bytes <= KnowledgeE5DirectModelBuffer.MAX_DIRECT_BYTES
+                && KnowledgeOnnxSessionPipe.validSha256(sha)
+                && !KnowledgeModelCatalog.e5Companions(
+                        KnowledgeModelPolicy.Role.EMBEDDING, sha).isEmpty();
+    }
+
+    static boolean approvedModel(final long bytes, final String sha,
+                                 final String descriptor) {
+        return supportedWeight(bytes, sha)
+                && KnowledgeOnnxSessionPipe.validSha256(descriptor);
+    }
+
+    static KnowledgeEmbeddingTensorContract.Inputs fromWire(final long[] ids,
+                                                            final long[] mask) {
+        if (ids == null || mask == null || ids.length != mask.length
+                || ids.length < 3
+                || ids.length > KnowledgeEmbeddingTensorContract.MAX_SEQUENCE_LENGTH) {
+            throw new IllegalArgumentException("Invalid E5 token tensor length");
+        }
+        final int[] token = new int[ids.length];
+        final int[] attention = new int[ids.length];
+        for (int i = 0; i < ids.length; i++) {
+            if (ids[i] < 0 || ids[i] >= KnowledgeE5ConfigProfile.VOCAB_SIZE
+                    || (mask[i] != 0 && mask[i] != 1)) {
+                throw new IllegalArgumentException("Invalid E5 token tensor value");
+            }
+            token[i] = (int) ids[i];
+            attention[i] = (int) mask[i];
+        }
+        return KnowledgeEmbeddingTensorContract.fromTokenizer(token, attention,
+                1, 0, 2, false);
+    }
+
+    static boolean normalized(final float[] vector) {
+        if (vector == null || vector.length != DIMENSIONS) return false;
+        double squareSum = 0;
+        for (final float item : vector) {
+            if (!Float.isFinite(item)) return false;
+            squareSum += (double) item * item;
+        }
+        return squareSum >= 0.99 && squareSum <= 1.01;
+    }
+
+    static String indexKey(final String weightSha, final String manifestSha) {
+        if (!KnowledgeOnnxSessionPipe.validSha256(weightSha)
+                || !KnowledgeOnnxSessionPipe.validSha256(manifestSha)) {
+            throw new IllegalArgumentException("Invalid local E5 package identity");
+        }
+        // Changing any companion byte changes the manifest digest and forces a new index.
+        return "local:e5-small:v1:" + weightSha + ":" + manifestSha;
+    }
+}

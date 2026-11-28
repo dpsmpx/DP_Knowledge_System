@@ -415,9 +415,11 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         index = (folder / "KnowledgeLocalIndex.java").read_text()
         qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
-        # Two retrieval paths, embedding upload, and post-consent send gate.
+        # Two retrieval paths, remote embedding upload, local E5 indexing,
+        # and the same post-consent send gate. Neither path trusts stale files.
         self.assertEqual(4, hub.count("index.matchesIndexedEvidenceSource("))
-        self.assertEqual(3, hub.count("final SelectedSource source = readSelectedSource("))
+        self.assertEqual(4, hub.count("final SelectedSource source = readSelectedSource("))
+        self.assertIn("embeddingSourceUnchanged(note,", hub)
         self.assertIn("currentBytes.length != size", index)
         self.assertIn("KnowledgeLlmEvidence.matchesIndexedBytes(c.getBlob(0), currentBytes)", index)
         self.assertIn("ALTER TABLE notes ADD COLUMN raw_sha256 BLOB", index)

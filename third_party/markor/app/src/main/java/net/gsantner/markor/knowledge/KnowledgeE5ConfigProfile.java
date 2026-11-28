@@ -41,6 +41,11 @@ final class KnowledgeE5ConfigProfile {
 
     private KnowledgeE5ConfigProfile() { }
 
+    /** Fixed runtime shape, used only after the caller audited the pinned config. */
+    static Result canonicalRuntime() {
+        return new Result(true);
+    }
+
     static Result parse(final byte[] modelConfig, final byte[] tokenizerConfig)
             throws IOException {
         final JSONObject model = object(modelConfig);

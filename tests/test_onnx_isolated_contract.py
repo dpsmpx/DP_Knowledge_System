@@ -15,12 +15,18 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
     def test_dpks_only_service_has_isolated_uid_and_no_export(self):
         manifest = ET.parse(APP / "flavorAtest/AndroidManifest.xml").getroot()
         services = list(manifest.iter("service"))
-        self.assertEqual(1, len(services))
-        self.assertEqual(".knowledge.KnowledgeOnnxIsolatedService",
-                         services[0].get(NS + "name"))
-        self.assertEqual("false", services[0].get(NS + "exported"))
-        self.assertEqual("true", services[0].get(NS + "isolatedProcess"))
-        self.assertEqual(":dpks_onnx_cpu", services[0].get(NS + "process"))
+        self.assertEqual(2, len(services))
+        expected = {
+            ".knowledge.KnowledgeOnnxIsolatedService": ":dpks_onnx_cpu",
+            ".knowledge.KnowledgeE5LocalInferenceService": ":dpks_onnx_cpu:e5",
+        }
+        self.assertEqual(expected, {
+            service.get(NS + "name"): service.get(NS + "process")
+            for service in services
+        })
+        for service in services:
+            self.assertEqual("false", service.get(NS + "exported"))
+            self.assertEqual("true", service.get(NS + "isolatedProcess"))
         for flavor in ("flavorDefault", "flavorGplay"):
             plain_manifest = APP / flavor / "AndroidManifest.xml"
             if plain_manifest.is_file():
@@ -30,6 +36,9 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
             client = (APP / flavor / "java/net/gsantner/markor/knowledge/"
                       "KnowledgeOnnxIsolatedClient.java").read_text()
             self.assertIn("return false;", client)
+            local = (APP / flavor / "java/net/gsantner/markor/knowledge/"
+                     "KnowledgeE5LocalClient.java").read_text()
+            self.assertIn("return false;", local)
 
     def test_ipc_is_scalar_only_with_cancellation_and_both_deadlines(self):
         base = "java/net/gsantner/markor/knowledge/"

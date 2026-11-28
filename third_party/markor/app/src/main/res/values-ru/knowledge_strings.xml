@@ -497,6 +497,15 @@
     <string name="knowledge_embedding_build">Построить эмбеддинги</string>
     <string name="knowledge_semantic_search">Смысловой поиск</string>
     <string name="knowledge_embedding_settings">Сервер эмбеддингов (OpenAI-совместимый)</string>
+    <string name="knowledge_embedding_provider_title">Источник эмбеддингов</string>
+    <string name="knowledge_embedding_local_e5">На этом устройстве · E5 Small (офлайн)</string>
+    <string name="knowledge_embedding_external_provider">ПК или API · существующий провайдер</string>
+    <string name="knowledge_embedding_local_choose">Выберите установленную E5 Small</string>
+    <string name="knowledge_embedding_local_no_package">Полный комплект известной E5 Small не установлен. Импортируйте рекомендованный файл ONNX и три проверенных сопутствующих файла в «Настройки → Нейросети». Автоматических скачиваний нет.</string>
+    <string name="knowledge_embedding_local_confirm_title">Запустить локальную индексацию?</string>
+    <string name="knowledge_embedding_local_confirm">Модель: %1$s\nЗаметок в выбранном ручном пакете: %2$d\nНедоступных или изменённых заметок: %3$d\n\nВсе токены и векторы остаются на телефоне. E5 может долго нагружать процессор, память и аккумулятор. Модель запускается только по команде в изолированном процессе; операцию можно отменить. Автоматической фоновой индексации и сетевых запросов нет.</string>
+    <string name="knowledge_embedding_local_start">Запустить офлайн</string>
+    <string name="knowledge_embedding_local_fts_fallback">Индекс E5 недоступен; показаны совпадения локального текстового поиска</string>
     <string name="knowledge_embedding_model_hint">Имя модели эмбеддингов (не чат-модели)</string>
     <string name="knowledge_embedding_config_invalid">Укажите адрес сервера эмбеддингов и модель, которая умеет строить векторы.</string>
     <string name="knowledge_embedding_need_scan">Дождитесь завершения сканирования библиотеки.</string>
