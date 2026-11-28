@@ -150,11 +150,14 @@ public abstract class MarkorBaseActivity extends GsActivityBase<AppSettings, Mar
     private void maybeShowFirstRunSetup() {
         if (!AppLockManager.isDpks(this) || isFinishing() || isDestroyed()
                 || !hasWindowFocus() || isAppAccessLocked()
-                || IntroActivity.isFirstStart(this)
                 || AppLockManager.isSetupOffered(this)) return;
         if (!(this instanceof MainActivity) && !(this instanceof DocumentActivity)
                 && !(this instanceof KnowledgeHubActivity)
                 && !(this instanceof OpenEditorActivity)) return;
+        // The launcher still runs the inherited Intro slides first. A note
+        // opened directly from a file manager/share target must not have to
+        // visit the launcher before receiving the initial privacy offer.
+        if (this instanceof MainActivity && IntroActivity.isFirstStart(this)) return;
         AppSetupDialog.show(this, true);
     }
 

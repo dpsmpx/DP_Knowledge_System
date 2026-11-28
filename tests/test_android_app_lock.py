@@ -86,6 +86,7 @@ class AppLockWiringTests(unittest.TestCase):
         hub = source('knowledge/KnowledgeHubActivity.java')
         hub_layout = (ROOT / 'src/main/res/layout/knowledge__activity.xml').read_text()
         self.assertIn('IntroActivity.isFirstStart(this)', base)
+        self.assertIn('this instanceof MainActivity && IntroActivity.isFirstStart(this)', base)
         self.assertIn('AppSetupDialog.show(this, true)', base)
         self.assertIn('AppSetupDialog.show((MarkorBaseActivity) getActivity(), false,', settings)
         self.assertIn('AppLockManager.markSetupOffered(activity)', dialog)
