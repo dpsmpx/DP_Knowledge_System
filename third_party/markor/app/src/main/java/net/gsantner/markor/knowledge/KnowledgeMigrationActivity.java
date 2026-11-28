@@ -1,0 +1,414 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+
+import net.gsantner.markor.activity.MarkorBaseActivity;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Separate SAF migration flow; not a replacement for note-level transfer. */
+public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
+    private static final int EXPORT_URI = 7201;
+    private static final int IMPORT_URI = 7202;
+    private static final int DESTINATION_TREE = 7203;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private List<KnowledgeMigrationPackage.Source> inventory;
+    private KnowledgeMigrationPackage.Verified verified;
+    private char[] pendingExportKey;
+    private TextView status;
+    private boolean busy;
+    private int generation;
+
+    @Override
+    protected void onCreate(@Nullable final Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        final LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        final int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        page.setPadding(pad, pad, pad, pad);
+        final TextView title = new TextView(this);
+        title.setText("Полная миграция DPKS");
+        title.setTextSize(22);
+        page.addView(title);
+        final TextView notice = new TextView(this);
+        notice.setText("Дополнительная функция переноса ВСЕГО пользовательского состояния. "
+                + "Открытые заметки и файлы остаются открытыми внутри ZIP! "
+                + "Уникальные обученные модели сохраняются, скачанные модели исключаются. "
+                + "Пароли и настройки внутри ZIP шифруются отдельным паролем миграции. "
+                + "Выбирайте для архива только надёжное место хранения.");
+        page.addView(notice);
+
+        final Button export = new Button(this);
+        export.setText("Экспортировать пакет миграции");
+        export.setOnClickListener(view -> prepareExport());
+        page.addView(export);
+        final Button importButton = new Button(this);
+        importButton.setText("Импортировать пакет миграции");
+        importButton.setOnClickListener(view -> selectImport());
+        page.addView(importButton);
+        status = new TextView(this);
+        status.setText("Готово к выбору операции. Прямой импорт/экспорт заметок остаётся доступным отдельно.");
+        page.addView(status);
+        setContentView(page);
+        purgeOldStages();
+    }
+
+    private void prepareExport() {
+        if (busy) return;
+        execute("Инвентаризация данных без чтения содержимого…",
+                () -> KnowledgeMigrationInventory.collect(this), list -> {
+                    inventory = list;
+                    long bytes = 0;
+                    int trained = 0;
+                    for (final KnowledgeMigrationPackage.Source source : list) {
+                        bytes += source.file.length();
+                        if ("trained".equals(source.kind)) trained++;
+                    }
+                    new AlertDialog.Builder(this)
+                            .setTitle("Создать смешанный пакет?")
+                            .setMessage("В пакет войдут " + list.size() + " пользовательских файлов ("
+                                    + human(bytes) + "), из них файлов обученных моделей: "
+                                    + trained + ". Скачанные модели НЕ включаются. "
+                                    + "Markdown, вложения и часть внутренних файлов внутри ZIP "
+                                    + "открыты для просмотра. Полные настройки и манифест "
+                                    + "будут защищены паролем миграции. Продолжить?")
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton("Защитить настройки и выбрать ZIP", (d, w) ->
+                                    requestPassword(true, key -> {
+                                        pendingExportKey = key;
+                                        final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                                        intent.addCategory(Intent.CATEGORY_OPENABLE);
+                                        intent.setType("application/zip");
+                                        intent.putExtra(Intent.EXTRA_TITLE,
+                                                "DPKS.dpks-migration.zip");
+                                        startActivityForResult(intent, EXPORT_URI);
+                                    })).show();
+                }, failure -> noticeFailure("Не удалось собрать полный список данных"));
+    }
+
+    private void selectImport() {
+        if (busy) return;
+        releaseStage();
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, IMPORT_URI);
+    }
+
+    @Override
+    protected void onActivityResult(final int requestCode, final int resultCode,
+                                    @Nullable final Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            if (requestCode == EXPORT_URI) clearExportKey();
+            return;
+        }
+        if (isAppAccessLocked()) {
+            clearExportKey();
+            noticeFailure("Сначала разблокируйте DPKS, затем повторите миграцию");
+            return;
+        }
+        final Uri uri = data.getData();
+        if (requestCode == EXPORT_URI) {
+            final char[] key = pendingExportKey;
+            pendingExportKey = null;
+            if (key != null && inventory != null) export(uri, key);
+            else {
+                if (key != null) Arrays.fill(key, '\0');
+                noticeFailure("Подготовка экспорта была прервана. Повторите экспорт.");
+            }
+        } else if (requestCode == IMPORT_URI) {
+            requestPassword(false, key -> inspectImport(uri, key));
+        } else if (requestCode == DESTINATION_TREE && verified != null) {
+            previewRestore(uri);
+        }
+    }
+
+    private interface KeyAction { void run(char[] key); }
+
+    private void requestPassword(final boolean confirmation, final KeyAction action) {
+        final EditText password = new EditText(this);
+        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        password.setHint("Пароль миграции (от 5 символов)");
+        final LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.addView(password);
+        final EditText repeat = new EditText(this);
+        if (confirmation) {
+            repeat.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            repeat.setHint("Подтвердите пароль");
+            fields.addView(repeat);
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(confirmation ? "Защитить настройки пакета" : "Пароль пакета миграции")
+                .setMessage("Этот пароль защищает настройки и подтверждает целостность "
+                        + "пакета, но не скрывает открытые файлы внутри ZIP. "
+                        + "Пароль приватного блокнота остаётся отдельным.")
+                .setView(fields)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Продолжить", null).create();
+        dialog.setOnDismissListener(d -> {
+            password.getText().clear();
+            repeat.getText().clear();
+        });
+        dialog.setOnShowListener(shown -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    final char[] key = new char[password.length()];
+                    password.getText().getChars(0, password.length(), key, 0);
+                    if (Character.codePointCount(key, 0, key.length) < 5) {
+                        Arrays.fill(key, '\0');
+                        noticeFailure("Пароль должен содержать не менее пяти символов");
+                        return;
+                    }
+                    if (confirmation) {
+                        final char[] second = new char[repeat.length()];
+                        repeat.getText().getChars(0, repeat.length(), second, 0);
+                        final boolean equals = Arrays.equals(key, second);
+                        Arrays.fill(second, '\0');
+                        if (!equals) {
+                            Arrays.fill(key, '\0');
+                            noticeFailure("Пароли не совпадают");
+                            return;
+                        }
+                    }
+                    dialog.dismiss();
+                    action.run(key);
+                }));
+        dialog.show();
+    }
+
+    private void export(final Uri destination, final char[] key) {
+        final List<KnowledgeMigrationPackage.Source> sources = new ArrayList<>(inventory);
+        inventory = null;
+        execute("Создание ZIP с контрольными суммами…", () -> {
+            try {
+                final byte[] prefs = KnowledgeMigrationPreferences.snapshot(this);
+                try (OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
+                    if (out == null) throw new IOException("Cannot open SAF export destination");
+                    KnowledgeMigrationPackage.write(out, sources, prefs, key,
+                            (bytes, files) -> progress("Экспортировано: " + files
+                                    + " файлов, " + human(bytes)));
+                } finally {
+                    Arrays.fill(prefs, (byte) 0);
+                }
+                return sources.size();
+            } finally {
+                Arrays.fill(key, '\0');
+            }
+        }, count -> status.setText("Пакет миграции экспортирован: " + count
+                        + " файлов. Берегите ZIP: часть данных в нём открыта."),
+                failure -> noticeFailure("Экспорт не завершён: ZIP может быть неполным"));
+    }
+
+    private void inspectImport(final Uri source, final char[] key) {
+        final File target = new File(getCacheDir(), "dpks-migration-stage-" + UUID.randomUUID());
+        execute("Проверка структуры, пароля и всех контрольных сумм…", () -> {
+            try {
+                try (InputStream input = getContentResolver().openInputStream(source)) {
+                    if (input == null) throw new IOException("Cannot open SAF import source");
+                    return KnowledgeMigrationPackage.stageAndVerify(input, target, key,
+                            (bytes, files) -> progress("Проверено: " + files
+                                    + " файлов, " + human(bytes)));
+                }
+            } catch (Exception failed) {
+                deleteStage(target);
+                throw failed;
+            } finally {
+                Arrays.fill(key, '\0');
+            }
+        }, result -> {
+            releaseStage();
+            verified = result;
+            int trained = 0;
+            int open = 0;
+            for (final KnowledgeMigrationPackage.Entry entry : result.entries) {
+                if ("trained".equals(entry.kind)) trained++;
+                if ("open".equals(entry.kind)) open++;
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Пакет проверен")
+                    .setMessage("Файлов: " + result.entries.size() + ", объём: "
+                            + human(result.bytes) + ". Открытых файлов: " + open
+                            + ", обученных моделей: " + trained + ".\n\n"
+                            + "Импорт НЕ перезаписывает существующие файлы. "
+                            + "Настройки объединяются, но блокировка устройства и пути "
+                            + "к папкам на старом устройстве не заменяют местные. "
+                            + "Выберите папку для открытых заметок через SAF.")
+                    .setNegativeButton("Отмена", (d, w) -> releaseStage())
+                    .setPositiveButton("Выбрать папку", (d, w) -> {
+                        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                        startActivityForResult(intent, DESTINATION_TREE);
+                    }).show();
+        }, failure -> noticeFailure("Импорт отклонён: архив повреждён или пароль неверен"));
+    }
+
+    private void restore(final Uri destination, final char[] key) {
+        final KnowledgeMigrationPackage.Verified stage = verified;
+        if (stage == null) { Arrays.fill(key, '\0'); return; }
+        execute("Восстановление без перезаписи существующих файлов…", () -> {
+            try {
+                return KnowledgeMigrationRestore.install(this, stage, destination, key);
+            } finally {
+                Arrays.fill(key, '\0');
+            }
+        }, result -> {
+            status.setText("Готово: добавлено " + result.installed + ", уже было "
+                    + result.skipped + ", настроек применено " + result.preferences
+                    + ". Скачанные модели потребуется установить отдельно. "
+                    + "Перезапустите приложение для обновления сервисов и баз.");
+            releaseStage();
+        }, failure -> noticeFailure("Восстановление остановлено: возможен частичный импорт. "
+                + "Существующие файлы сохранены; повторите операцию для пропущенных."));
+    }
+
+    private void previewRestore(final Uri destination) {
+        final KnowledgeMigrationPackage.Verified stage = verified;
+        if (stage == null) return;
+        execute("Проверка существующих файлов в папке восстановления…",
+                () -> KnowledgeMigrationRestore.inspect(this, stage, destination), result ->
+                        new AlertDialog.Builder(this)
+                                .setTitle("Предпросмотр восстановления")
+                                .setMessage("Новых файлов: " + result.newFiles
+                                        + ". Уже существуют и будут пропущены: "
+                                        + result.existingFiles + ".\n\n"
+                                        + "Проверка выполнена без изменений данных. "
+                                        + "Файлы могут измениться до начала импорта, "
+                                        + "поэтому во время восстановления совпадения "
+                                        + "проверяются повторно. Настройки объединяются "
+                                        + "после переноса файлов. Продолжить?")
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Восстановить", (d, w) ->
+                                        requestPassword(false, key -> restore(destination, key)))
+                                .show(),
+                failure -> noticeFailure("Невозможно проверить папку назначения. "
+                        + "Выберите другую папку при повторном импорте."));
+    }
+
+    private interface Work<T> { T run() throws Exception; }
+    private interface Done<T> { void done(T value); }
+    private interface Failed { void failed(Exception error); }
+
+    private <T> void execute(final String message, final Work<T> task,
+                             final Done<T> done, final Failed failed) {
+        if (busy) return;
+        busy = true;
+        final int run = ++generation;
+        status.setText(message);
+        worker.submit(() -> {
+            T value = null;
+            Exception error = null;
+            try { value = task.run(); }
+            catch (Exception exception) { error = exception; }
+            final T result = value;
+            final Exception failure = error;
+            runOnUiThread(() -> {
+                busy = false;
+                if (isFinishing() || isDestroyed() || generation != run) return;
+                if (failure == null) done.done(result);
+                else failed.failed(failure);
+            });
+        });
+    }
+
+    private void progress(final String message) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) status.setText(message);
+        });
+    }
+
+    private void noticeFailure(final String message) {
+        status.setText(message);
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    }
+
+    private static String human(final long bytes) {
+        if (bytes < 1_000_000) return bytes / 1024 + " КиБ";
+        if (bytes < 1_000_000_000) return bytes / 1_048_576 + " МиБ";
+        return bytes / 1_073_741_824 + " ГиБ";
+    }
+
+    private void releaseStage() {
+        final KnowledgeMigrationPackage.Verified old = verified;
+        verified = null;
+        if (old != null) worker.submit(() -> deleteStage(old.staging));
+    }
+
+    private void clearExportKey() {
+        if (pendingExportKey != null) Arrays.fill(pendingExportKey, '\0');
+        pendingExportKey = null;
+    }
+
+    private void purgeOldStages() {
+        worker.submit(() -> {
+            final File[] files = getCacheDir().listFiles();
+            if (files == null) return;
+            for (final File file : files) {
+                if (file.getName().startsWith("dpks-migration-stage-")
+                        && System.currentTimeMillis() - file.lastModified() > 12 * 60 * 60_000L) {
+                    deleteStage(file);
+                }
+            }
+        });
+    }
+
+    private void deleteStage(final File root) {
+        try {
+            final File cache = getCacheDir().getCanonicalFile();
+            final File safe = root.getCanonicalFile();
+            if (!safe.getParentFile().equals(cache)
+                    || !safe.getName().startsWith("dpks-migration-stage-")) return;
+            deleteRecursive(safe, safe.getCanonicalPath());
+        } catch (IOException ignored) { }
+    }
+
+    private static void deleteRecursive(final File file, final String root) throws IOException {
+        final String path = file.getCanonicalPath();
+        if (!path.equals(root) && !path.startsWith(root + File.separator)) {
+            throw new IOException("Refusing to clean outside staging root");
+        }
+        if (file.isDirectory()) {
+            final File[] children = file.listFiles();
+            if (children != null) {
+                for (final File child : children) deleteRecursive(child, root);
+            }
+        }
+        // App-created ephemeral staging file only.
+        if (!file.delete()) throw new IOException("Could not clean staging file");
+    }
+
+    @Override
+    protected void onDestroy() {
+        ++generation;
+        clearExportKey();
+        worker.shutdownNow();
+        if (!busy && verified != null) deleteStage(verified.staging);
+        super.onDestroy();
+    }
+}
