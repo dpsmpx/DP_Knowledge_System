@@ -23,9 +23,9 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * First MODEL-M1/M2 UI slice: local file shelf and declared model choices.
- * Installed GGUF/ONNX weights are not executed or declared compatible.
- * The separate, explicitly approved CPU smoke only runs a synthetic graph.
+ * MODEL-M1/M2 model shelf and choices. Unknown GGUF/ONNX files are not
+ * executed. MODEL-M3 adds a separate opt-in native smoke ONLY for the two
+ * known, pinned, fully audited E5 Small bundles in the DPKS preview flavor.
  */
 final class KnowledgeModelSettingsDialog {
     interface ImportRequest { void pick(KnowledgeModelPolicy.Role role); }
@@ -37,6 +37,7 @@ final class KnowledgeModelSettingsDialog {
     interface E5GraphRequest { void inspect(KnowledgeModelFiles.Entry entry); }
     interface E5BuildRequest { void pick(KnowledgeModelFiles.Entry entry); }
     interface E5FdVerifyRequest { void verify(KnowledgeModelFiles.Entry entry); }
+    interface E5LocalSmokeRequest { void run(KnowledgeModelFiles.Entry entry); }
     interface SmokeRequest { void run(); }
     interface FdSmokeRequest { void run(); }
     interface BenchmarkRequest { void run(KnowledgeModelPolicy.Role role); }
@@ -57,6 +58,7 @@ final class KnowledgeModelSettingsDialog {
     private final E5GraphRequest e5GraphInspector;
     private final E5BuildRequest e5PackageBuilder;
     private final E5FdVerifyRequest e5FdVerifier;
+    private final E5LocalSmokeRequest e5LocalSmoke;
     private final SmokeRequest smokeTester;
     private final FdSmokeRequest fdSmokeTester;
     private final BenchmarkRequest benchmarkRunner;
@@ -74,7 +76,8 @@ final class KnowledgeModelSettingsDialog {
                                  final E5QaRequest e5Qa,
                                  final E5GraphRequest e5Graph,
                                  final E5BuildRequest e5Build,
-                                 final E5FdVerifyRequest e5FdVerify) {
+                                 final E5FdVerifyRequest e5FdVerify,
+                                 final E5LocalSmokeRequest localSmoke) {
         context = activity;
         files = modelFiles;
         packages = modelPackages;
@@ -87,6 +90,7 @@ final class KnowledgeModelSettingsDialog {
         e5GraphInspector = e5Graph;
         e5PackageBuilder = e5Build;
         e5FdVerifier = e5FdVerify;
+        e5LocalSmoke = localSmoke;
         smokeTester = smoke;
         fdSmokeTester = fdSmoke;
         benchmarkRunner = benchmark;
@@ -436,6 +440,11 @@ final class KnowledgeModelSettingsDialog {
         if (verifyE5FdIndex >= 0) {
             menu.add(context.getString(R.string.knowledge_models_e5_fd_verify));
         }
+        final int realE5Index = KnowledgeE5LocalClient.available()
+                && companionsIndex >= 0 ? menu.size() : -1;
+        if (realE5Index >= 0) {
+            menu.add(context.getString(R.string.knowledge_models_e5_local_smoke));
+        }
         final int removeIndex = menu.size();
         menu.add(context.getString(R.string.knowledge_models_package_remove));
         menu.add(context.getString(R.string.knowledge_models_delete));
@@ -452,6 +461,7 @@ final class KnowledgeModelSettingsDialog {
                     else if (which == companionsIndex) showE5Companions(entry);
                     else if (which == buildE5Index) confirmE5Build(entry);
                     else if (which == verifyE5FdIndex) confirmE5FdVerify(entry);
+                    else if (which == realE5Index) confirmLocalE5Run(entry);
                     else if (which == removeIndex) confirmRemovePackage(entry);
                     else confirmDelete(entry);
                 })
@@ -462,6 +472,25 @@ final class KnowledgeModelSettingsDialog {
                                         showPackageActions(entry)).show())
                 .setNegativeButton(R.string.knowledge_models_back, (dialog, which) ->
                         showDetails(entry))
+                .show();
+    }
+
+    /** Exact real weights only, opt-in synthetic text, no vault or indexing. */
+    private void confirmLocalE5Run(final KnowledgeModelFiles.Entry entry) {
+        try {
+            if (packages.installed(entry) == null) throw new IOException("Missing package");
+        } catch (IOException unavailable) {
+            new AlertDialog.Builder(context)
+                    .setMessage(R.string.knowledge_models_onnx_session_requires_package)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        new AlertDialog.Builder(context)
+                .setTitle(R.string.knowledge_models_e5_local_smoke)
+                .setMessage(R.string.knowledge_models_e5_local_smoke_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_e5_local_smoke,
+                        (dialog, which) -> e5LocalSmoke.run(entry))
                 .show();
     }
 

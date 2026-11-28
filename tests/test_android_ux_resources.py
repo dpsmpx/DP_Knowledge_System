@@ -56,6 +56,39 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertIn(marker, fixture)
         self.assertNotIn('KnowledgeEmbeddingClient.embed', fixture)
 
+    def test_local_e5_manual_cancel_checks_before_checkpoint_and_resume_is_device_tested(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        activity = (folder / "KnowledgeHubActivity.java").read_text()
+        local_start = activity.index("private void startLocalEmbeddingBuild(")
+        local_end = activity.index("\n    private void cancelEmbeddingBuild()", local_start)
+        local = activity[local_start:local_end]
+        tokenization = local[local.index('KnowledgeE5LocalChunks.fromNote('):
+                             local.index('final int from = index.beginEmbedding(')]
+        self.assertIn('throw new InterruptedIOException(', tokenization)
+        self.assertIn('embeddingGeneration.get() != operation', tokenization)
+        embed = local.index("vectors[j - position] = client.embed(tokens);")
+        checkpoint = local.index("index.appendEmbeddingBatch(", embed)
+        between = local[embed:checkpoint]
+        self.assertIn("Thread.currentThread().isInterrupted()", between)
+        self.assertIn("embeddingGeneration.get() != operation", between)
+        self.assertIn("embeddingSourceUnchanged(note, sourceSha)", between)
+
+        qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
+        self.assertIn('step("EMBED-RESUME-M3", this::checkSyntheticEmbeddingResume)', qa)
+        start = qa.index("private String checkSyntheticEmbeddingResume()")
+        end = qa.index("\n    private ", start + 1)
+        fixture = qa[start:end]
+        for marker in ('qa-resume.sqlite', 'previewEmbeddingResumeOffset(',
+                       'testIndex.beginEmbedding("resume.md",',
+                       'testIndex.appendEmbeddingBatch("resume.md",',
+                       'testIndex.semanticSearch(model, first, 8).isEmpty()',
+                       'staleOffsetRejected', 'staleSourceRejected',
+                       'sameSizeRevisionStartsAtZero=true',
+                       'noModelCall=true', 'removeSandbox(sandbox)'):
+            self.assertIn(marker, fixture)
+        self.assertNotIn('KnowledgeE5LocalClient', fixture)
+        self.assertNotIn('KnowledgeEmbeddingClient.embed', fixture)
+
     def test_semantic_cap_uses_fast_path_until_exact_lsh_priority_is_necessary(self):
         index = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeLocalIndex.java").read_text()
         for marker in ('SELECT COUNT(*) FROM embedding_chunks',
@@ -415,14 +448,90 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         index = (folder / "KnowledgeLocalIndex.java").read_text()
         qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
-        # Two retrieval paths, embedding upload, and post-consent send gate.
+        # Two retrieval paths, remote embedding upload, local E5 indexing,
+        # and the same post-consent send gate. Neither path trusts stale files.
         self.assertEqual(4, hub.count("index.matchesIndexedEvidenceSource("))
-        self.assertEqual(3, hub.count("final SelectedSource source = readSelectedSource("))
+        self.assertEqual(4, hub.count("final SelectedSource source = readSelectedSource("))
+        self.assertIn("embeddingSourceUnchanged(note,", hub)
         self.assertIn("currentBytes.length != size", index)
         self.assertIn("KnowledgeLlmEvidence.matchesIndexedBytes(c.getBlob(0), currentBytes)", index)
         self.assertIn("ALTER TABLE notes ADD COLUMN raw_sha256 BLOB", index)
         self.assertIn("matchesStoredBody(db, existingId,", index)
         self.assertIn("V3_SOURCE_SEAL_MIGRATION_MISMATCH", qa)
+
+    def test_manual_local_e5_streams_the_full_snapshot_without_note_text_preview(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (folder / "KnowledgeHubActivity.java").read_text()
+        preview = hub.split("private void prepareLocalEmbeddingBuild(", 1)[1].split(
+            "private void startLocalEmbeddingBuild(", 1)[0]
+        run = hub.split("private void startLocalEmbeddingBuild(", 1)[1].split(
+            "private void cancelEmbeddingBuild(", 1)[0]
+        self.assertIn("selectedSnapshot.notes", preview)
+        self.assertIn("final List<KnowledgeVaultScanner.Note> ready", preview)
+        self.assertNotIn("MAX_EMBED_NOTES_PER_RUN", preview)
+        self.assertNotIn("readSelectedSource(", preview)
+        self.assertIn("final SelectedSource source = readSelectedSource(", run)
+        self.assertIn("KnowledgeE5LocalChunks.fromNote(", run)
+        self.assertIn("index.appendEmbeddingBatch(", run)
+        self.assertIn("embeddingSourceUnchanged(note, sourceSha)", run)
+
+    def test_real_e5_smoke_is_explicit_and_uses_no_vault_content(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (folder / "KnowledgeHubActivity.java").read_text()
+        dialog = (folder / "KnowledgeModelSettingsDialog.java").read_text()
+        smoke = hub.split("private void runLocalE5Smoke(", 1)[1].split(
+            "private void runE5TokenizerGoldenQa(", 1)[0]
+        self.assertIn("confirmLocalE5Run(entry)", dialog)
+        self.assertIn("e5LocalSmoke.run(entry)", dialog)
+        self.assertIn("KnowledgeE5LocalClient", smoke)
+        self.assertIn("KnowledgeE5GoldenQa.PURPOSES[i]", smoke)
+        self.assertIn("KnowledgeE5GoldenQa.TEXTS[i]", smoke)
+        self.assertIn("KnowledgeE5EmbeddingGoldenExport.json(", smoke)
+        self.assertIn("KnowledgeE5RuntimeTimings.fourSampleRows(", smoke)
+        self.assertIn("KnowledgeE5RuntimeTimings.workerPssMiB(", smoke)
+        self.assertIn("KnowledgeE5RuntimeTimings.workerVmHwmMiB(", smoke)
+        self.assertIn("SystemClock.elapsedRealtimeNanos() - tokenStarted", smoke)
+        self.assertIn("SystemClock.elapsedRealtimeNanos() - inferenceStarted", smoke)
+        self.assertIn("knowledge_models_e5_local_copy_golden", smoke)
+        self.assertNotIn("readSelectedSource(", smoke)
+        self.assertNotIn("KnowledgeLocalIndex", smoke)
+
+    def test_manual_e5_latency_labels_match_in_both_locales(self):
+        for locale in ("values", "values-ru"):
+            resource = ROOT / f"res/{locale}/knowledge_strings.xml"
+            strings = {entry.attrib.get("name"): "".join(entry.itertext())
+                       for entry in ET.parse(resource).getroot()}
+            report = strings["knowledge_models_e5_local_smoke_report"]
+            for placeholder in ("%1$d", "%2$d", "%3$d", "%4$.3f",
+                                "%5$s", "%6$s", "%7$s"):
+                self.assertIn(placeholder, report)
+            self.assertIn("Binder", report)
+            self.assertIn("PSS", report)
+            self.assertIn("VmHWM", report)
+            self.assertTrue("warm-up" in report or "прогрева" in report)
+
+    def test_real_e5_memory_ipc_is_sourced_from_isolated_worker_only(self):
+        base = ROOT.parent
+        service = (base / "flavorAtest/java/net/gsantner/markor/knowledge/"
+                   "KnowledgeE5LocalInferenceService.java").read_text()
+        client = (base / "flavorAtest/java/net/gsantner/markor/knowledge/"
+                  "KnowledgeE5LocalClient.java").read_text()
+        protocol = (ROOT / "java/net/gsantner/markor/knowledge/"
+                    "KnowledgeE5LocalProtocol.java").read_text()
+        self.assertIn("workerPssBeforeKiB = KnowledgeOnnxWorkerMemory.samplePssKiB()", service)
+        self.assertIn("KnowledgeOnnxRssHighWater.readSelf()", service)
+        for key in ("PSS_BEFORE_KIB", "PSS_CURRENT_KIB", "RSS_HIGH_WATER_KIB"):
+            self.assertIn(key, service)
+            self.assertIn(key, client)
+            self.assertIn(key, protocol)
+        self.assertIn("snapshot.valid()", client)
+        self.assertNotIn("readSelectedSource(", service)
+        for flavor in ("flavorDefault", "flavorGplay"):
+            stub = (base / f"{flavor}/java/net/gsantner/markor/knowledge/"
+                    "KnowledgeE5LocalClient.java").read_text()
+            self.assertIn("KnowledgeE5LocalProtocol.Memory openMemory() { return null; }", stub)
+            self.assertIn("KnowledgeE5LocalProtocol.Memory lastMemory() { return null; }", stub)
+            self.assertIn("static boolean available() { return false; }", stub)
 
     def test_llm_post_consent_source_revision_is_checked_before_network_send(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"

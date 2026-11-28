@@ -143,6 +143,7 @@ public final class KnowledgeDeviceQaRunner {
                 step("CORE-01", this::checkPythonCore);
                 step("EMBED-01", this::checkEmbeddingPrimitives);
                 step("EMBED-SOURCE-19", this::checkSyntheticEmbeddingSourceSeal);
+                step("EMBED-RESUME-M3", this::checkSyntheticEmbeddingResume);
                 step("CRYPTO-01", this::checkSyntheticCrypto);
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
                 step(stress ? "STRESS-20K" : "SANDBOX-01", this::checkSyntheticIndex);
@@ -505,6 +506,105 @@ public final class KnowledgeDeviceQaRunner {
             }
             return "syntheticVector=1, byteSeal=true, staleBatchRejected=true, "
                     + "legacyUnsealedExcluded=true, sourceHashUnchanged=true; synthetic cache only";
+        } finally {
+            removeSandbox(sandbox);
+        }
+    }
+
+    /** A cancelled manual E5 build keeps only atomic, source-sealed checkpoints.
+     * Exercise the Android SQLite path with artificial vectors, never a model or vault.
+     */
+    private String checkSyntheticEmbeddingResume() throws Exception {
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Cannot create resume sandbox");
+        try {
+            final File vault = new File(sandbox, "vault");
+            if (!vault.mkdir()) throw new IOException("Cannot create resume vault");
+            final File note = new File(vault, "resume.md");
+            final String body = "# Synthetic resume\n"
+                    + new String(new char[920]).replace('\0', 'x');
+            writeFixture(note, body);
+            final long modified = note.lastModified();
+            final long size = note.length();
+            final byte[] sourceSha = sha256(note);
+            final List<KnowledgeEmbeddingChunks.Chunk> chunks =
+                    KnowledgeEmbeddingChunks.fromNote(body);
+            if (chunks.size() != 2) {
+                throw new SyntheticMismatch("verdict=EMBED_RESUME_FIXTURE_INVALID");
+            }
+            final KnowledgeLocalIndex testIndex = new KnowledgeLocalIndex(
+                    new File(sandbox, "qa-resume.sqlite"));
+            testIndex.synchronize(vault, KnowledgeVaultScanner.scan(vault, 4,
+                    this::isCancelled), this::isCancelled);
+            final String model = "qa-synthetic-local-e5-resume";
+            final float[] first = KnowledgeEmbeddingVectors.normalize(
+                    new float[]{1, 0, 0, 0, 0, 0, 0, 0});
+            final float[] second = KnowledgeEmbeddingVectors.normalize(
+                    new float[]{0, 1, 0, 0, 0, 0, 0, 0});
+            if (testIndex.beginEmbedding("resume.md", modified, size, model,
+                    chunks.size(), false, sourceSha) != 0) {
+                throw new SyntheticMismatch("verdict=EMBED_RESUME_BEGIN_INVALID");
+            }
+            testIndex.appendEmbeddingBatch("resume.md", modified, size, model,
+                    chunks, 0, new float[][]{first}, sourceSha);
+            // Simulate an interrupted process: no second batch is sent, and the
+            // partial vector must not be visible to retrieval or completedPaths.
+            if (testIndex.previewEmbeddingResumeOffset("resume.md", modified, size,
+                    model, chunks.size(), false, sourceSha) != 1
+                    || testIndex.hasEmbeddings("resume.md", modified, size, model)
+                    || testIndex.embeddedPaths(model).contains("resume.md")
+                    || testIndex.embeddingNoteCount(model) != 0
+                    || !testIndex.semanticSearch(model, first, 8).isEmpty()) {
+                throw new SyntheticMismatch("verdict=EMBED_PARTIAL_RESUME_DISCLOSED");
+            }
+            boolean staleOffsetRejected = false;
+            try {
+                testIndex.appendEmbeddingBatch("resume.md", modified, size, model,
+                        chunks, 0, new float[][]{second}, sourceSha);
+            } catch (IllegalStateException expected) {
+                staleOffsetRejected = true;
+            }
+            if (!staleOffsetRejected || testIndex.beginEmbedding("resume.md", modified,
+                    size, model, chunks.size(), false, sourceSha) != 1) {
+                throw new SyntheticMismatch("verdict=EMBED_RESUME_OFFSET_REUSED_BADLY");
+            }
+            testIndex.appendEmbeddingBatch("resume.md", modified, size, model,
+                    chunks, 1, new float[][]{second}, sourceSha);
+            if (!testIndex.hasEmbeddings("resume.md", modified, size, model)
+                    || testIndex.embeddingNoteCount(model) != 1
+                    || testIndex.previewEmbeddingResumeOffset("resume.md", modified,
+                            size, model, chunks.size(), false, sourceSha) != 2
+                    || testIndex.semanticSearch(model, second, 8).size() != 1) {
+                throw new SyntheticMismatch("verdict=EMBED_RESUME_COMPLETION_LOST");
+            }
+
+            // Source revision after the interrupted run must invalidate the
+            // checkpoint even when the replacement has exactly the same size.
+            final String revised = body.replaceFirst("x", "y");
+            writeFixture(note, revised);
+            if (note.length() != size || !note.setLastModified(modified + 5000L)) {
+                throw new SyntheticMismatch("verdict=EMBED_RESUME_SOURCE_FIXTURE_INVALID");
+            }
+            testIndex.synchronize(vault, KnowledgeVaultScanner.scan(vault, 4,
+                    this::isCancelled), this::isCancelled);
+            boolean staleSourceRejected = false;
+            try {
+                testIndex.beginEmbedding("resume.md", modified, size, model,
+                        chunks.size(), false, sourceSha);
+            } catch (IllegalStateException expected) {
+                staleSourceRejected = true;
+            }
+            if (!staleSourceRejected || testIndex.beginEmbedding("resume.md",
+                    note.lastModified(), note.length(), model, chunks.size(), false,
+                    sha256(note)) != 0 || testIndex.embeddingNoteCount(model) != 0
+                    || !testIndex.semanticSearch(model, second, 8).isEmpty()) {
+                throw new SyntheticMismatch("verdict=EMBED_RESUME_REVISED_SOURCE_REUSED");
+            }
+            return "syntheticNotes=1, checkpoint=1/2, incompleteHidden=true, "
+                    + "staleOffsetRejected=true, resumed=2/2, "
+                    + "sameSizeRevisionStartsAtZero=true, noModelCall=true, "
+                    + "selectedVaultUntouched=true";
         } finally {
             removeSandbox(sandbox);
         }

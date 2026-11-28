@@ -7,5 +7,11 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":dpks_onnx_cpu" />
+        <!-- Real E5 sessions have a separate isolated UID and no filesystem/network grants. -->
+        <service
+            android:name=".knowledge.KnowledgeE5LocalInferenceService"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":dpks_e5_cpu" />
     </application>
 </manifest>

@@ -15,6 +15,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 
@@ -50,6 +51,34 @@ public final class KnowledgeOnnxIsolatedLifecycleInstrumentedTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context context = instrumentation.getTargetContext();
 
+    @Test public void syntheticE5WorkerMemoryParcelHasOnlyBoundedScalarMetadata() {
+        final Bundle sent = new Bundle();
+        sent.putLong(KnowledgeE5LocalProtocol.PSS_BEFORE_KIB, 48 * 1024L);
+        sent.putLong(KnowledgeE5LocalProtocol.PSS_CURRENT_KIB, 320 * 1024L);
+        sent.putLong(KnowledgeE5LocalProtocol.RSS_HIGH_WATER_KIB, 430 * 1024L);
+        final Parcel packet = Parcel.obtain();
+        try {
+            packet.writeBundle(sent);
+            packet.setDataPosition(0);
+            final Bundle received = packet.readBundle(getClass().getClassLoader());
+            assertNotNull(received);
+            assertEquals(3, received.keySet().size());
+            final KnowledgeE5LocalProtocol.Memory decoded =
+                    new KnowledgeE5LocalProtocol.Memory(
+                            received.getLong(KnowledgeE5LocalProtocol.PSS_BEFORE_KIB, -1L),
+                            received.getLong(KnowledgeE5LocalProtocol.PSS_CURRENT_KIB, -1L),
+                            received.getLong(KnowledgeE5LocalProtocol.RSS_HIGH_WATER_KIB, -1L));
+            assertTrue(decoded.valid());
+            assertEquals("48.0 / 48.0 / 320.0",
+                    KnowledgeE5RuntimeTimings.workerPssMiB(
+                            new KnowledgeE5LocalProtocol.Memory(
+                                    decoded.beforePssKiB, decoded.beforePssKiB,
+                                    decoded.rssHighWaterKiB), decoded));
+        } finally {
+            packet.recycle();
+        }
+    }
+
     @Test public void manifestWorkerIsPrivateAndIsolated() throws Exception {
         assertEquals("com.dpsmpx.dpks", context.getPackageName());
         assertFalse(KnowledgeOnnxProcessIdentity.isWorker());
@@ -57,13 +86,25 @@ public final class KnowledgeOnnxIsolatedLifecycleInstrumentedTest {
                 "com.dpsmpx.dpks:dpks_onnx_cpu:net.gsantner.markor.knowledge.KnowledgeOnnxIsolatedService"));
         assertTrue(KnowledgeOnnxProcessIdentity.workerName(
                 "com.dpsmpx.dpks:dpks_onnx_cpu"));
+        assertTrue(KnowledgeOnnxProcessIdentity.workerName(
+                "com.dpsmpx.dpks:dpks_e5_cpu"));
+        assertTrue(KnowledgeOnnxProcessIdentity.workerName(
+                "com.dpsmpx.dpks:dpks_e5_cpu:instance"));
         assertFalse(KnowledgeOnnxProcessIdentity.workerName(
                 "com.dpsmpx.dpks:dpks_onnx_cpu_fake"));
+        assertFalse(KnowledgeOnnxProcessIdentity.workerName(
+                "com.dpsmpx.dpks:dpks_e5_cpu_fake"));
         final ServiceInfo service = context.getPackageManager().getServiceInfo(
                 new ComponentName(context, KnowledgeOnnxIsolatedService.class), 0);
         assertFalse(service.exported);
         assertTrue((service.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0);
         assertTrue(service.processName.endsWith(":dpks_onnx_cpu"));
+        final ServiceInfo e5 = context.getPackageManager().getServiceInfo(
+                new ComponentName(context, KnowledgeE5LocalInferenceService.class), 0);
+        assertFalse(e5.exported);
+        assertTrue((e5.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0);
+        assertTrue(e5.processName.endsWith(":dpks_e5_cpu"));
+        assertNotEquals(service.processName, e5.processName);
     }
 
     @Test public void identityAnd384E5SmokesCanRunTwiceAcrossWorkerLifecycle()

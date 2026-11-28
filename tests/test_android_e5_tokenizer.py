@@ -42,7 +42,7 @@ class FakeSentencePiece:
 
     def encode(self, text, out_type):
         assert out_type is str
-        assert text.startswith("query: ")
+        assert text.startswith(("query: ", "passage: "))
         return ["▁query", ":", "▁test"] * self.count
 
     def piece_to_id(self, piece):
@@ -112,6 +112,30 @@ class AndroidE5TokenizerTest(unittest.TestCase):
         wrong_ids.unk_id = lambda: 1
         with self.assertRaisesRegex(ValueError, "special IDs"):
             self.encode(wrong_ids)
+
+    def test_manual_session_reuses_one_verified_in_memory_tokenizer(self):
+        native = FakeSentencePiece()
+        with patch.dict(sys.modules, {"sentencepiece": SimpleNamespace(
+                SentencePieceProcessor=lambda: native)}):
+            session = adapter.open_session(str(self.path), len(self.payload), self.sha)
+            first = session.encode("query: hello")
+            self.path.write_bytes(b"changed-after-session-start")
+            # The current manual run is bound to the already-verified bytes.
+            self.assertEqual(first, session.encode("query: hello"))
+            self.assertEqual(self.payload, native.loaded)
+            with self.assertRaises(ValueError):
+                adapter.open_session(str(self.path), len(self.payload), self.sha)
+
+    def test_try_encode_splits_only_on_real_token_length(self):
+        native = FakeSentencePiece(count=171)
+        with patch.dict(sys.modules, {"sentencepiece": SimpleNamespace(
+                SentencePieceProcessor=lambda: native)}):
+            session = adapter.open_session(str(self.path), len(self.payload), self.sha)
+            self.assertEqual([], session.try_encode("passage: example"))
+            with self.assertRaisesRegex(ValueError, "512"):
+                session.encode("passage: example")
+            with self.assertRaises(ValueError):
+                session.try_encode("passage: <s> unsafe token")
 
 
 if __name__ == "__main__":

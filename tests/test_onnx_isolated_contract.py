@@ -15,12 +15,26 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
     def test_dpks_only_service_has_isolated_uid_and_no_export(self):
         manifest = ET.parse(APP / "flavorAtest/AndroidManifest.xml").getroot()
         services = list(manifest.iter("service"))
-        self.assertEqual(1, len(services))
-        self.assertEqual(".knowledge.KnowledgeOnnxIsolatedService",
-                         services[0].get(NS + "name"))
-        self.assertEqual("false", services[0].get(NS + "exported"))
-        self.assertEqual("true", services[0].get(NS + "isolatedProcess"))
-        self.assertEqual(":dpks_onnx_cpu", services[0].get(NS + "process"))
+        self.assertEqual(2, len(services))
+        expected = {
+            ".knowledge.KnowledgeOnnxIsolatedService": ":dpks_onnx_cpu",
+            ".knowledge.KnowledgeE5LocalInferenceService": ":dpks_e5_cpu",
+        }
+        self.assertEqual(expected, {
+            service.get(NS + "name"): service.get(NS + "process")
+            for service in services
+        })
+        for service in services:
+            self.assertEqual("false", service.get(NS + "exported"))
+            self.assertEqual("true", service.get(NS + "isolatedProcess"))
+            # Android accepts one leading ':' for a private process but not
+            # another ':' inside the name (manifest installation would fail).
+            self.assertRegex(service.get(NS + "process"), r"^:[a-zA-Z0-9_.]+$")
+        self.assertEqual(len(services), len({s.get(NS + "process") for s in services}))
+        identity = (APP / "main/java/net/gsantner/markor/knowledge/"
+                    "KnowledgeOnnxProcessIdentity.java").read_text()
+        self.assertIn('com.dpsmpx.dpks:dpks_onnx_cpu', identity)
+        self.assertIn('com.dpsmpx.dpks:dpks_e5_cpu', identity)
         for flavor in ("flavorDefault", "flavorGplay"):
             plain_manifest = APP / flavor / "AndroidManifest.xml"
             if plain_manifest.is_file():
@@ -30,6 +44,31 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
             client = (APP / flavor / "java/net/gsantner/markor/knowledge/"
                       "KnowledgeOnnxIsolatedClient.java").read_text()
             self.assertIn("return false;", client)
+            local = (APP / flavor / "java/net/gsantner/markor/knowledge/"
+                     "KnowledgeE5LocalClient.java").read_text()
+            self.assertIn("return false;", local)
+
+    def test_real_local_e5_is_manual_fd_pinned_and_cancellable(self):
+        base = "java/net/gsantner/markor/knowledge/"
+        service = (APP / "flavorAtest" / base /
+                   "KnowledgeE5LocalInferenceService.java").read_text()
+        client = (APP / "flavorAtest" / base / "KnowledgeE5LocalClient.java").read_text()
+        protocol = (APP / "main" / base / "KnowledgeE5LocalProtocol.java").read_text()
+        for marker in ("KnowledgeOnnxProcessIdentity.isWorker()",
+                       "KnowledgeE5LocalProtocol.approvedModel(",
+                       "KnowledgeE5DirectModelBuffer.readVerified(",
+                       "KnowledgeOnnxWorkerMemory.requireAvailableForDirect(",
+                       "KnowledgeE5OrtTensorRunner.run(",
+                       "Process.killProcess(Process.myPid())"):
+            self.assertIn(marker, service)
+        for marker in ("packages.e5OnnxEvidence(entry)",
+                       "packages.copyAuditedE5WeightToQuarantine(entry, sink)",
+                       "ParcelFileDescriptor.createPipe()", "CANCEL"):
+            self.assertIn(marker, client)
+        self.assertIn("KnowledgeModelCatalog.e5Companions(", protocol)
+        self.assertIn("KnowledgeOnnxSessionPipe.validSha256", protocol)
+        self.assertNotIn("getFilesDir(", service)
+        self.assertNotIn("http", service.lower())
 
     def test_ipc_is_scalar_only_with_cancellation_and_both_deadlines(self):
         base = "java/net/gsantner/markor/knowledge/"

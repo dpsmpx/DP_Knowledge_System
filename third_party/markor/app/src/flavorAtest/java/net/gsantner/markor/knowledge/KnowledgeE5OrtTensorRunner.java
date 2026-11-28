@@ -18,7 +18,8 @@ import ai.onnxruntime.OrtSession;
  * Experimental MODEL-M3 named tensor runner, compiled only in flavorAtest.
  * Callers must provide an already-open session and validated in-memory input;
  * this class NEVER finds model files, grants model readiness or reads notes.
- * Current callers use only generated, weight-free ONNX graphs in CI.
+ * The manual M3 path also uses it for byte-pinned real E5 ONNX weights;
+ * physical-device model parity and resource acceptance remain separate.
  */
 final class KnowledgeE5OrtTensorRunner {
     private static final String HIDDEN = "last_hidden_state";
@@ -81,16 +82,20 @@ final class KnowledgeE5OrtTensorRunner {
         final Map<String, KnowledgeE5OnnxSignature.Tensor> outputs =
                 KnowledgeOnnxCpuBackend.signature(session.getOutputInfo());
         KnowledgeE5OnnxSignature.requireE5Small(inputs, outputs, profile);
-        // A declared fixed sequence must match the actual batch, even when
-        // the other graph axes are dynamic. Never send a mismatched input to ORT.
-        requireSequence(inputs, batch.sequenceLength());
-        requireSequence(outputs, batch.sequenceLength());
-        requireCanonicalTokens(batch);
+        // Original E5 exports may declare a fixed sequence axis. Match the
+        // independently pinned host reference: right-pad with XLM-R PAD=1,
+        // attention=0, while retaining the complete BOS/content/EOS tokens.
+        final int fixedSequence = KnowledgeE5LocalProtocol.fixedSequence(inputs, outputs);
+        final KnowledgeEmbeddingTensorContract.Inputs aligned = fixedSequence < 0
+                ? batch : KnowledgeE5LocalProtocol.padForFixedSequence(batch, fixedSequence);
+        requireSequence(inputs, aligned.sequenceLength());
+        requireSequence(outputs, aligned.sequenceLength());
+        requireCanonicalTokens(aligned);
 
-        try (OnnxTensor ids = OnnxTensor.createTensor(environment, batch.inputIds());
-             OnnxTensor mask = OnnxTensor.createTensor(environment, batch.attentionMask());
+        try (OnnxTensor ids = OnnxTensor.createTensor(environment, aligned.inputIds());
+             OnnxTensor mask = OnnxTensor.createTensor(environment, aligned.attentionMask());
              OnnxTensor types = inputs.containsKey("token_type_ids")
-                     ? OnnxTensor.createTensor(environment, batch.tokenTypeIds()) : null) {
+                     ? OnnxTensor.createTensor(environment, aligned.tokenTypeIds()) : null) {
             final Map<String, OnnxTensor> named = new LinkedHashMap<>();
             named.put("input_ids", ids);
             named.put("attention_mask", mask);
@@ -111,7 +116,7 @@ final class KnowledgeE5OrtTensorRunner {
                             throw new IOException("E5 hidden-state output has unexpected rank/type");
                         }
                         final float[] vector = KnowledgeEmbeddingTensorContract.poolAndNormalize(
-                                (float[][][]) value.get().getValue(), batch, profile.hiddenSize);
+                                (float[][][]) value.get().getValue(), aligned, profile.hiddenSize);
                         checkCancelled(cancellation);
                         return vector;
                     }

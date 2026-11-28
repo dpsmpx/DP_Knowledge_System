@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 /** Permission-free identity check before application settings and worker exit. */
 public final class KnowledgeOnnxProcessIdentity {
     private static final String PACKAGE_PREFIX = "com.dpsmpx.dpks:dpks_onnx_cpu";
+    private static final String E5_PACKAGE_PREFIX = "com.dpsmpx.dpks:dpks_e5_cpu";
 
     private KnowledgeOnnxProcessIdentity() { }
 
@@ -38,9 +39,11 @@ public final class KnowledgeOnnxProcessIdentity {
         }
     }
 
-    /** Isolated service names may append an instance suffix after :dpks_onnx_cpu. */
+    /** Both private isolated workers; Android permits only the leading ':' in process names. */
     static boolean workerName(final String process) {
         return process != null && (process.equals(PACKAGE_PREFIX)
-                || process.startsWith(PACKAGE_PREFIX + ":"));
+                || process.startsWith(PACKAGE_PREFIX + ":")
+                || process.equals(E5_PACKAGE_PREFIX)
+                || process.startsWith(E5_PACKAGE_PREFIX + ":"));
     }
 }

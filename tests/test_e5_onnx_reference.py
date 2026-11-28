@@ -429,13 +429,16 @@ class E5OnnxReferenceTest(unittest.TestCase):
 
     def test_reference_comparison_is_bound_to_identity_tokens_and_tolerance(self):
         samples = {name: {"ids": [0, 5, 2], "attention_mask": [1, 1, 1],
-                          "embedding": [0.0] * 384} for name in SAMPLES}
-        doc = {"manifest_sha256": "a" * 64, "model_sha256": "b" * 64,
+                          "padded_sequence_length": 512,
+                          "embedding": [1.0] + [0.0] * 383} for name in SAMPLES}
+        doc = {"schema": "dpks-e5-onnx-embedding-reference-v1",
+               "manifest_sha256": "a" * 64, "model_sha256": "b" * 64,
                "sentencepiece_sha256": "c" * 64,
-               "golden_token_fingerprint_sha256": "d" * 64, "samples": samples}
+               "golden_token_fingerprint_sha256": "d" * 64,
+               "e5_io_descriptor_sha256": "e" * 64, "samples": samples}
         clone = json.loads(json.dumps(doc))
         self.assertTrue(compare_reference(doc, clone)["within_tolerance"])
-        clone["samples"]["ru_query"]["embedding"][0] = 0.0001
+        clone["samples"]["ru_query"]["embedding"][1] = 0.0001
         self.assertFalse(compare_reference(doc, clone)["within_tolerance"])
         clone["samples"]["ru_query"]["ids"] = [0, 6, 2]
         with self.assertRaisesRegex(ValueError, "tokenizer IDs"):
@@ -444,7 +447,6 @@ class E5OnnxReferenceTest(unittest.TestCase):
         clone["manifest_sha256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "identity"):
             compare_reference(doc, clone)
-        doc["e5_io_descriptor_sha256"] = "a" * 64
         clone = json.loads(json.dumps(doc))
         self.assertTrue(compare_reference(doc, clone)["within_tolerance"])
         clone["e5_io_descriptor_sha256"] = "b" * 64
@@ -453,6 +455,40 @@ class E5OnnxReferenceTest(unittest.TestCase):
         clone.pop("e5_io_descriptor_sha256")
         with self.assertRaisesRegex(ValueError, "descriptor fingerprint"):
             compare_reference(doc, clone)
+
+    def test_reference_comparison_rejects_missing_schema_and_padding_mismatch(self):
+        samples = {name: {"ids": [0, 5, 2], "attention_mask": [1, 1, 1],
+                          "padded_sequence_length": 512,
+                          "embedding": [1.0] + [0.0] * 383} for name in SAMPLES}
+        doc = {"schema": "dpks-e5-onnx-embedding-reference-v1",
+               "manifest_sha256": "a" * 64, "model_sha256": "b" * 64,
+               "sentencepiece_sha256": "c" * 64,
+               "golden_token_fingerprint_sha256": "d" * 64,
+               "e5_io_descriptor_sha256": "e" * 64, "samples": samples}
+        changed = json.loads(json.dumps(doc))
+        changed["samples"]["ru_query"]["padded_sequence_length"] = 3
+        with self.assertRaisesRegex(ValueError, "padded sequence length differs"):
+            compare_reference(doc, changed)
+        changed = json.loads(json.dumps(doc))
+        changed["samples"]["ru_query"].pop("padded_sequence_length")
+        with self.assertRaisesRegex(ValueError, "unexpected fields"):
+            compare_reference(doc, changed)
+        changed = json.loads(json.dumps(doc))
+        changed["schema"] = "dpks-e5-future-schema-v2"
+        with self.assertRaisesRegex(ValueError, "schema differs"):
+            compare_reference(doc, changed)
+        changed = json.loads(json.dumps(doc))
+        changed["samples"]["en_query"]["attention_mask"] = [1, True, 1]
+        with self.assertRaisesRegex(ValueError, "token IDs or attention mask"):
+            compare_reference(doc, changed)
+        changed = json.loads(json.dumps(doc))
+        changed["samples"]["en_query"]["embedding"] = [0.0] * 384
+        with self.assertRaisesRegex(ValueError, "unit normalized"):
+            compare_reference(doc, changed)
+        changed = json.loads(json.dumps(doc))
+        changed["samples"]["en_query"]["embedding"] = [1.0, float("nan")] + [0.0] * 382
+        with self.assertRaisesRegex(ValueError, "Invalid E5 reference embedding"):
+            compare_reference(doc, changed)
 
     def test_reflective_external_tensor_gate_covers_nested_fields(self):
         class Field:

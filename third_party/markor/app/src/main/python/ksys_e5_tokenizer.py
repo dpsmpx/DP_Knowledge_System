@@ -44,14 +44,7 @@ def _verified_model(path: str, expected_bytes: int, expected_sha256: str) -> byt
         os.close(fd)
 
 
-def encode(model_path: str, expected_bytes: int, expected_sha256: str,
-           prepared_text: str) -> list[int]:
-    """Encode E5-prefixed text with the original SentencePiece algorithm.
-
-    Same fairseq offset and special IDs as the *slow* XLMRobertaTokenizer
-    in Transformers 4.57.1: raw SP unknown (0) -> 3, all other pieces +1;
-    BOS=0, EOS=2. Refuses overlength input rather than silently truncating.
-    """
+def _validate_text(prepared_text: str) -> None:
     if not isinstance(prepared_text, str) \
             or not prepared_text.startswith(("query: ", "passage: ")) \
             or prepared_text in ("query: ", "passage: ") \
@@ -61,7 +54,39 @@ def encode(model_path: str, expected_bytes: int, expected_sha256: str,
     if any(0xD800 <= ord(char) <= 0xDFFF for char in prepared_text):
         raise ValueError("Malformed E5 Unicode")
 
-    payload = _verified_model(model_path, expected_bytes, expected_sha256)
+
+class PinnedTokenizer:
+    """Session-owned, immutable native tokenizer from one verified byte snapshot.
+
+    Its model path is never reopened after verification. A manual indexing job
+    can encode many snippets without rehashing/reparsing 5 MiB per chunk.
+    """
+
+    def __init__(self, payload: bytes) -> None:
+        self.processor = _load_processor(payload)
+
+    def _pieces(self, prepared_text: str) -> list[str]:
+        _validate_text(prepared_text)
+        pieces = self.processor.encode(prepared_text, out_type=str)
+        if not pieces:
+            raise ValueError("E5 text has no tokens")
+        return pieces
+
+    def try_encode(self, prepared_text: str) -> list[int]:
+        """An empty list means overlong; malformed/unsafe text always raises."""
+        pieces = self._pieces(prepared_text)
+        if len(pieces) > MAX_SEQUENCE - 2:
+            return []
+        return _ids(self.processor, pieces)
+
+    def encode(self, prepared_text: str) -> list[int]:
+        result = self.try_encode(prepared_text)
+        if not result:
+            raise ValueError("E5 text needs more than 512 tokens")
+        return result
+
+
+def _load_processor(payload: bytes):
     # Import lazily: upstream Markor flavors don't ship this native wheel.
     import sentencepiece as spm
     processor = spm.SentencePieceProcessor()
@@ -73,10 +98,10 @@ def encode(model_path: str, expected_bytes: int, expected_sha256: str,
             or processor.id_to_piece(1) != "<s>" \
             or processor.id_to_piece(2) != "</s>":
         raise ValueError("Unexpected XLM-R raw SentencePiece special IDs")
+    return processor
 
-    pieces = processor.encode(prepared_text, out_type=str)
-    if not 1 <= len(pieces) <= MAX_SEQUENCE - 2:
-        raise ValueError("E5 text needs more than 512 tokens or has no content")
+
+def _ids(processor, pieces: list[str]) -> list[int]:
     ids = [0]
     for piece in pieces:
         raw_id = processor.piece_to_id(piece)
@@ -85,3 +110,20 @@ def encode(model_path: str, expected_bytes: int, expected_sha256: str,
         ids.append(raw_id + 1 if raw_id else 3)
     ids.append(2)
     return ids
+
+
+def open_session(model_path: str, expected_bytes: int,
+                 expected_sha256: str) -> PinnedTokenizer:
+    return PinnedTokenizer(_verified_model(model_path, expected_bytes, expected_sha256))
+
+
+def encode(model_path: str, expected_bytes: int, expected_sha256: str,
+           prepared_text: str) -> list[int]:
+    """One-shot compatibility API; sessions are preferred for bulk indexing.
+
+    Same fairseq offset and special IDs as the *slow* XLMRobertaTokenizer
+    in Transformers 4.57.1: raw SP unknown (0) -> 3, all other pieces +1;
+    BOS=0, EOS=2. Refuses overlength input rather than silently truncating.
+    """
+    _validate_text(prepared_text)
+    return open_session(model_path, expected_bytes, expected_sha256).encode(prepared_text)
