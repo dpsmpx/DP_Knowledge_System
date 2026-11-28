@@ -145,7 +145,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         } else if (requestCode == IMPORT_URI) {
             requestPassword(false, key -> inspectImport(uri, key));
         } else if (requestCode == DESTINATION_TREE && verified != null) {
-            requestPassword(false, key -> restore(uri, key));
+            previewRestore(uri);
         }
     }
 
@@ -286,6 +286,29 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             releaseStage();
         }, failure -> noticeFailure("Восстановление остановлено: возможен частичный импорт. "
                 + "Существующие файлы сохранены; повторите операцию для пропущенных."));
+    }
+
+    private void previewRestore(final Uri destination) {
+        final KnowledgeMigrationPackage.Verified stage = verified;
+        if (stage == null) return;
+        execute("Проверка существующих файлов в папке восстановления…",
+                () -> KnowledgeMigrationRestore.inspect(this, stage, destination), result ->
+                        new AlertDialog.Builder(this)
+                                .setTitle("Предпросмотр восстановления")
+                                .setMessage("Новых файлов: " + result.newFiles
+                                        + ". Уже существуют и будут пропущены: "
+                                        + result.existingFiles + ".\n\n"
+                                        + "Проверка выполнена без изменений данных. "
+                                        + "Файлы могут измениться до начала импорта, "
+                                        + "поэтому во время восстановления совпадения "
+                                        + "проверяются повторно. Настройки объединяются "
+                                        + "после переноса файлов. Продолжить?")
+                                .setNegativeButton("Отмена", null)
+                                .setPositiveButton("Восстановить", (d, w) ->
+                                        requestPassword(false, key -> restore(destination, key)))
+                                .show(),
+                failure -> noticeFailure("Невозможно проверить папку назначения. "
+                        + "Выберите другую папку при повторном импорте."));
     }
 
     private interface Work<T> { T run() throws Exception; }

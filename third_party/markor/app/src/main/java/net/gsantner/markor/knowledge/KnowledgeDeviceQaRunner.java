@@ -146,6 +146,7 @@ public final class KnowledgeDeviceQaRunner {
                 step("EMBED-RESUME-M3", this::checkSyntheticEmbeddingResume);
                 step("CRYPTO-01", this::checkSyntheticCrypto);
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
+                step("MIGRATE-ZIP-01", this::checkSyntheticMigrationPackage);
                 step(stress ? "STRESS-20K" : "SANDBOX-01", this::checkSyntheticIndex);
                 step("RECONCILE-16", this::checkSyntheticReconciliation);
                 step("LEX-PHRASE-19", this::checkSyntheticPhraseRetrieval);
@@ -175,7 +176,8 @@ public final class KnowledgeDeviceQaRunner {
                 report.add("SKIP", "MANUAL-02", 0,
                         "process death, reboot, notifications, battery and schedule timing need device observation");
                 report.add("SKIP", "DEBT-01", 0,
-                        "full app backup/restore, automated daily backups, cloud sync and permissions pending development");
+                        "full SAF migration requires observed device roundtrip; "
+                                + "automated daily backups, cloud sync and permissions remain separate work");
                 if (!stress) {
                     report.add("SKIP", "STRESS-20K", 0,
                             "run the separate 20k synthetic button to measure large-vault indexing");
@@ -668,6 +670,86 @@ public final class KnowledgeDeviceQaRunner {
         }
         return "synthetic stream closed/read-back verified, zero-byte provider rejected; "
                 + "real SAF/document picker still requires manual device QA";
+    }
+
+    /** Exercise the mixed, authenticated migration ZIP with isolated app-private fixtures. */
+    private String checkSyntheticMigrationPackage() throws Exception {
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Cannot create migration QA sandbox");
+        final char[] migrationPassword = "synthetic-migration-password".toCharArray();
+        try {
+            final File note = new File(sandbox, "test.md");
+            final File trained = new File(sandbox, "trained.bin");
+            final File privateVault = new File(sandbox, "private.dpksn");
+            writeFixture(note, "# Synthetic migration note\nNo real user notes.\n");
+            writeFixture(trained, "unique synthetic learned weights");
+            writeFixture(privateVault, "synthetic opaque ciphertext bytes");
+            final byte[] preferenceBytes = ("{\"format\":\"dpks-preferences-v1\","
+                    + "\"groups\":{\"qa\":{\"test\":{\"type\":\"string\","
+                    + "\"value\":\"synthetic-secret\"}}}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            final List<KnowledgeMigrationPackage.Source> files = Arrays.asList(
+                    new KnowledgeMigrationPackage.Source("notebook/test.md", note, "open"),
+                    new KnowledgeMigrationPackage.Source("trained/trained.bin", trained,
+                            "trained"),
+                    new KnowledgeMigrationPackage.Source("nobackup/"
+                            + "dpks-private-notes-v1.dpksn", privateVault, "opaque"));
+            final ByteArrayOutputStream output = new ByteArrayOutputStream();
+            KnowledgeMigrationPackage.write(output, files, preferenceBytes,
+                    migrationPassword, null);
+            ensureRunning();
+            final KnowledgeMigrationPackage.Verified checked =
+                    KnowledgeMigrationPackage.stageAndVerify(
+                            new ByteArrayInputStream(output.toByteArray()),
+                            new File(sandbox, "staged"), migrationPassword, null);
+            if (checked.entries.size() != 4
+                    || KnowledgeMigrationPackage.validPath("files/dpks-models-v1/x.gguf")) {
+                throw new SyntheticMismatch("verdict=MIGRATION_FILE_SET_INVALID");
+            }
+            boolean noteRestored = false;
+            boolean trainedRestored = false;
+            boolean opaqueRestored = false;
+            boolean settingsVerified = false;
+            for (final KnowledgeMigrationPackage.Entry item : checked.entries) {
+                final byte[] contents = readFixtureBytes(checked.stagedFile(item));
+                if (item.path.equals("notebook/test.md")) {
+                    noteRestored = Arrays.equals(contents, readFixtureBytes(note));
+                } else if (item.path.equals("trained/trained.bin")) {
+                    trainedRestored = Arrays.equals(contents, readFixtureBytes(trained));
+                } else if ("opaque".equals(item.kind)) {
+                    opaqueRestored = Arrays.equals(contents, readFixtureBytes(privateVault));
+                } else if (KnowledgeMigrationPackage.PREFS.equals(item.path)) {
+                    final byte[] clear = KnowledgeNotesCrypto.decrypt(contents,
+                            migrationPassword);
+                    try {
+                        settingsVerified = KnowledgeMigrationPreferences.validate(clear)
+                                .entries == 1;
+                    } finally {
+                        Arrays.fill(clear, (byte) 0);
+                    }
+                }
+            }
+            boolean wrongPasswordRejected = false;
+            try {
+                KnowledgeMigrationPackage.stageAndVerify(
+                        new ByteArrayInputStream(output.toByteArray()),
+                        new File(sandbox, "wrong-password"),
+                        "synthetic-incorrect-password".toCharArray(), null);
+            } catch (GeneralSecurityException expected) {
+                wrongPasswordRejected = true;
+            }
+            if (!noteRestored || !trainedRestored || !opaqueRestored
+                    || !settingsVerified || !wrongPasswordRejected) {
+                throw new SyntheticMismatch("verdict=MIGRATION_ROUNDTRIP_FAILED");
+            }
+            return "mixedZip=true, trainedRestored=true, encryptedSettings=true, "
+                    + "wrongPasswordRejected=true, downloadedExcluded=true; "
+                    + "synthetic cache only; SAF restore requires device test";
+        } finally {
+            Arrays.fill(migrationPassword, '\0');
+            removeSandbox(sandbox);
+        }
     }
 
     private String checkSyntheticIndex() throws Exception {
