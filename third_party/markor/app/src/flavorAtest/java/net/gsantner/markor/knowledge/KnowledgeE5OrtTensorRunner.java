@@ -81,16 +81,20 @@ final class KnowledgeE5OrtTensorRunner {
         final Map<String, KnowledgeE5OnnxSignature.Tensor> outputs =
                 KnowledgeOnnxCpuBackend.signature(session.getOutputInfo());
         KnowledgeE5OnnxSignature.requireE5Small(inputs, outputs, profile);
-        // A declared fixed sequence must match the actual batch, even when
-        // the other graph axes are dynamic. Never send a mismatched input to ORT.
-        requireSequence(inputs, batch.sequenceLength());
-        requireSequence(outputs, batch.sequenceLength());
-        requireCanonicalTokens(batch);
+        // Original E5 exports may declare a fixed sequence axis. Match the
+        // independently pinned host reference: right-pad with XLM-R PAD=1,
+        // attention=0, while retaining the complete BOS/content/EOS tokens.
+        final int fixedSequence = fixedSequence(inputs, outputs);
+        final KnowledgeEmbeddingTensorContract.Inputs aligned = fixedSequence < 0
+                ? batch : KnowledgeE5LocalProtocol.padForFixedSequence(batch, fixedSequence);
+        requireSequence(inputs, aligned.sequenceLength());
+        requireSequence(outputs, aligned.sequenceLength());
+        requireCanonicalTokens(aligned);
 
-        try (OnnxTensor ids = OnnxTensor.createTensor(environment, batch.inputIds());
-             OnnxTensor mask = OnnxTensor.createTensor(environment, batch.attentionMask());
+        try (OnnxTensor ids = OnnxTensor.createTensor(environment, aligned.inputIds());
+             OnnxTensor mask = OnnxTensor.createTensor(environment, aligned.attentionMask());
              OnnxTensor types = inputs.containsKey("token_type_ids")
-                     ? OnnxTensor.createTensor(environment, batch.tokenTypeIds()) : null) {
+                     ? OnnxTensor.createTensor(environment, aligned.tokenTypeIds()) : null) {
             final Map<String, OnnxTensor> named = new LinkedHashMap<>();
             named.put("input_ids", ids);
             named.put("attention_mask", mask);
@@ -111,7 +115,7 @@ final class KnowledgeE5OrtTensorRunner {
                             throw new IOException("E5 hidden-state output has unexpected rank/type");
                         }
                         final float[] vector = KnowledgeEmbeddingTensorContract.poolAndNormalize(
-                                (float[][][]) value.get().getValue(), batch, profile.hiddenSize);
+                                (float[][][]) value.get().getValue(), aligned, profile.hiddenSize);
                         checkCancelled(cancellation);
                         return vector;
                     }
@@ -128,6 +132,25 @@ final class KnowledgeE5OrtTensorRunner {
                 }
             }
         }
+    }
+
+    private static int fixedSequence(
+            final Map<String, KnowledgeE5OnnxSignature.Tensor> inputs,
+            final Map<String, KnowledgeE5OnnxSignature.Tensor> outputs) {
+        int fixed = -1;
+        for (final Map<String, KnowledgeE5OnnxSignature.Tensor> group :
+                java.util.Arrays.asList(inputs, outputs)) {
+            for (final Map.Entry<String, KnowledgeE5OnnxSignature.Tensor> entry : group.entrySet()) {
+                if ("pooler_output".equals(entry.getKey())) continue;
+                final long sequence = entry.getValue().shape()[1];
+                if (sequence < 0) continue;
+                if (fixed != -1 && sequence != fixed) {
+                    throw new IllegalArgumentException("Incompatible E5 fixed sequence axes");
+                }
+                fixed = (int) sequence;
+            }
+        }
+        return fixed;
     }
 
     private static void requireSequence(

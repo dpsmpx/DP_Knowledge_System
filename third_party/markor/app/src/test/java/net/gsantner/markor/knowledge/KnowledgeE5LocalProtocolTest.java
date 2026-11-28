@@ -47,6 +47,30 @@ public class KnowledgeE5LocalProtocolTest {
         assertFalse(KnowledgeE5LocalProtocol.normalized(new float[383]));
     }
 
+    @Test public void fixedOnnxSequencePadsWithoutTruncatingOrAffectingPooling() {
+        final KnowledgeEmbeddingTensorContract.Inputs original =
+                KnowledgeE5LocalProtocol.fromWire(new long[]{0, 17, 2},
+                        new long[]{1, 1, 1});
+        final KnowledgeEmbeddingTensorContract.Inputs fixed =
+                KnowledgeE5LocalProtocol.padForFixedSequence(original, 512);
+        assertEquals(3, original.sequenceLength());
+        assertEquals(512, fixed.sequenceLength());
+        assertEquals(3, fixed.activeTokens());
+        assertArrayEquals(new long[]{0, 17, 2},
+                Arrays.copyOf(fixed.inputIds()[0], 3));
+        assertArrayEquals(new long[]{1, 1, 1},
+                Arrays.copyOf(fixed.attentionMask()[0], 3));
+        assertEquals(1L, fixed.inputIds()[0][511]);
+        assertEquals(0L, fixed.attentionMask()[0][511]);
+        assertSame(original, KnowledgeE5LocalProtocol.padForFixedSequence(original, 3));
+        assertThrows(IllegalArgumentException.class, () ->
+                KnowledgeE5LocalProtocol.padForFixedSequence(original, 2));
+        assertThrows(IllegalArgumentException.class, () ->
+                KnowledgeE5LocalProtocol.padForFixedSequence(original, 513));
+        assertThrows(IllegalArgumentException.class, () ->
+                KnowledgeE5LocalProtocol.padForFixedSequence(null, 512));
+    }
+
     @Test public void manifestChangeCreatesNewLocalIndexNamespace() {
         final String changed = "a" + HASH.substring(1);
         final String key = KnowledgeE5LocalProtocol.indexKey(O4, HASH);

@@ -57,6 +57,31 @@ final class KnowledgeE5LocalProtocol {
                 1, 0, 2, false);
     }
 
+    /** Pad only for a fixed-shape E5 graph; never truncate a user's content. */
+    static KnowledgeEmbeddingTensorContract.Inputs padForFixedSequence(
+            final KnowledgeEmbeddingTensorContract.Inputs unpadded,
+            final int fixedLength) {
+        if (unpadded == null || fixedLength < unpadded.sequenceLength()
+                || fixedLength > KnowledgeEmbeddingTensorContract.MAX_SEQUENCE_LENGTH) {
+            throw new IllegalArgumentException("Fixed E5 sequence cannot fit input tokens");
+        }
+        if (fixedLength == unpadded.sequenceLength()) return unpadded;
+        final long[] source = unpadded.inputIds()[0];
+        final long[] attention = unpadded.attentionMask()[0];
+        final int[] tokens = new int[fixedLength];
+        final int[] mask = new int[fixedLength];
+        java.util.Arrays.fill(tokens, 1);
+        for (int i = 0; i < source.length; i++) {
+            if (source[i] < 0 || source[i] >= KnowledgeE5ConfigProfile.VOCAB_SIZE) {
+                throw new IllegalArgumentException("Non-canonical E5 token before padding");
+            }
+            tokens[i] = (int) source[i];
+            mask[i] = (int) attention[i];
+        }
+        return KnowledgeEmbeddingTensorContract.fromTokenizer(tokens, mask,
+                1, 0, 2, unpadded.tokenizerTruncated);
+    }
+
     static boolean normalized(final float[] vector) {
         if (vector == null || vector.length != DIMENSIONS) return false;
         double squareSum = 0;
