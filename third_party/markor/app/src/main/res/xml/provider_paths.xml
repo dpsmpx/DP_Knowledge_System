@@ -8,6 +8,8 @@
 #########################################################*/
 -->
 <paths>
+    <!-- Only app-created, verified temporary APKs are shared with Android's installer. -->
+    <cache-path name="dpks_update_cache" path="dpks-updates/" />
     <external-path
         name="external_files"
         path="." />

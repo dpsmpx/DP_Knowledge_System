@@ -497,4 +497,5 @@ work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
     <string name="private_notes_toggle_detail">Выключено (по умолчанию): обычные Markdown-файлы в выбранной общей папке, доступные Obsidian и другим приложениям. Включено: отдельные приватные заметки с шифрованием паролем. Импорт имеющихся заметок запускается вручную, открытые оригиналы не удаляются без предупреждения. Пароль — от 5 символов, рекомендуем длинную парольную фразу. Индекс знаний для приватного блокнота пока недоступен.</string>
     <string name="private_settings_transfer_title">Импорт и экспорт безопасных настроек</string>
     <string name="knowledge_migration_title">Полная миграция данных DPKS (SAF)</string>
+    <string name="knowledge_update_title">Проверить и установить обновления DPKS (GitHub Releases)</string>
 </resources>
