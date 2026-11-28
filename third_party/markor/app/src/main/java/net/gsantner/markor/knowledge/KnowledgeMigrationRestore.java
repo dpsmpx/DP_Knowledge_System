@@ -78,7 +78,7 @@ public final class KnowledgeMigrationRestore {
         return new Preview(newFiles, existingFiles);
     }
 
-    private static boolean privateExists(final File destination) throws IOException {
+    static boolean privateExists(final File destination) throws IOException {
         if (destination.exists()) return true;
         File ancestor = destination.getParentFile();
         while (ancestor != null && !ancestor.exists()) ancestor = ancestor.getParentFile();
