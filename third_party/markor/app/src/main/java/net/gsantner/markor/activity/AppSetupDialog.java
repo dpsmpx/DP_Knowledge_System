@@ -18,6 +18,7 @@ import net.gsantner.markor.knowledge.KnowledgeNotesMode;
 import net.gsantner.markor.knowledge.KnowledgePrivateNotesActivity;
 import net.gsantner.markor.knowledge.KnowledgeSettingsTransferActivity;
 import net.gsantner.markor.knowledge.KnowledgeMigrationActivity;
+import net.gsantner.markor.knowledge.KnowledgeAppUpdateActivity;
 import net.gsantner.markor.model.AppSettings;
 
 /**
@@ -83,6 +84,12 @@ public final class AppSetupDialog {
         migration.setOnClickListener(view -> activity.startActivity(new Intent(activity,
                 KnowledgeMigrationActivity.class)));
         contents.addView(migration);
+
+        final Button updates = new Button(activity);
+        updates.setText(R.string.knowledge_update_title);
+        updates.setOnClickListener(view -> activity.startActivity(new Intent(activity,
+                KnowledgeAppUpdateActivity.class)));
+        contents.addView(updates);
 
         final ScrollView scroll = new ScrollView(activity);
         scroll.addView(contents);

@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   sign-and-publish:
-    if: github.ref == 'refs/heads/feature/knowledge-android' || github.ref == 'refs/heads/feature/stage18-context-temporal-relations'
+    if: github.ref == 'refs/heads/feature/knowledge-android' || github.ref == 'refs/heads/feature/stage18-context-temporal-relations' || github.ref == 'refs/heads/feature/github-release-updates'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -51,6 +51,16 @@ jobs:
 
       - name: Test the knowledge core
         run: python3.11 -m unittest discover -s tests -t .
+
+      - name: Assign monotonically increasing signed release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Run number is unique/increasing for this particular signing workflow.
+          code="$((26000000 + GITHUB_RUN_NUMBER))"
+          test "$code" -gt 26000000
+          test "$code" -le 2100000000
+          echo "DPKS_RELEASE_VERSION_CODE=$code" >> "$GITHUB_ENV"
 
       - name: Build and test isolated Android preview package
         working-directory: third_party/markor
@@ -132,6 +142,37 @@ jobs:
         timeout-minutes: 20
         run: bash scripts/ci-android-signed-smoke.sh "$APK_PATH"
 
+      - name: Generate portable update manifest for the exact signed APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3.11 - <<'PY'
+          import hashlib, json, os, pathlib, re, subprocess
+          apk = pathlib.Path(os.environ['APK_PATH'])
+          sdk = os.environ.get('ANDROID_SDK_ROOT') or os.environ['ANDROID_HOME']
+          aapt = pathlib.Path(sdk) / 'build-tools' / '35.0.0' / 'aapt'
+          badging = subprocess.check_output([str(aapt), 'dump', 'badging', str(apk)], text=True)
+          package = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", badging, re.M)
+          if not package or package.group(1) != 'com.dpsmpx.dpks':
+              raise SystemExit('Wrong package in signed release')
+          if int(package.group(2)) != int(os.environ['DPKS_RELEASE_VERSION_CODE']):
+              raise SystemExit('Unexpected signed versionCode')
+          with apk.open('rb') as stream:
+              digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+          metadata = {
+              'format': 'dpks-github-update-v1',
+              'packageId': package.group(1),
+              'versionCode': int(package.group(2)),
+              'versionName': package.group(3),
+              'apk': apk.name,
+              'sha256': digest,
+              'bytes': apk.stat().st_size,
+              'commit': os.environ['GITHUB_SHA'],
+          }
+          destination = pathlib.Path(os.environ['GITHUB_WORKSPACE']) / 'dpks-update.json'
+          destination.write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+          PY
+
       - name: Publish signed DP Knowledge APK and SHA-256 as prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,6 +185,10 @@ jobs:
           if [[ "$GITHUB_REF" == 'refs/heads/feature/stage18-context-temporal-relations' ]]; then
             tag="knowledge-stage18-${GITHUB_RUN_NUMBER}-${short_sha}"
             release_title="DP Knowledge System (com.dpsmpx.dpks) — Stage 18 signed preview #${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ "$GITHUB_REF" == 'refs/heads/feature/github-release-updates' ]]; then
+            tag="knowledge-update-${GITHUB_RUN_NUMBER}-${short_sha}"
+            release_title="DP Knowledge System — обновления GitHub, signed preview #${GITHUB_RUN_NUMBER}"
           fi
           notes="$(printf '%s\n' \
             'DP Knowledge System: единая сборка Android UI/UX Stage 22 для комплексной аппаратной проверки.' \
@@ -220,7 +265,10 @@ jobs:
             notes="${notes}"$'\n'"Stage 19 PR #81: opt-in lexical/vector hybrid source selection with separate embedding and chat consent; indexed-file metadata verified before/after retrieval; malformed citations and fabricated verbatim quotes get warnings. Matching references do NOT prove the generated statements."
             notes="${notes}"$'\n'"Signed prerelease gate: after signing/hash verification, CI must install and cold-launch this exact APK on a clean Android 15 emulator before publishing. The first CI-02 emulator run timed out before ADB; follow-up diagnostics are active. Emulator smoke is not physical-device QA, and CI-02 remains OPEN until a real PASS."
           fi
-          gh release create "$tag" "$APK_PATH" "$APK_PATH.sha256" \
+          if [[ "$GITHUB_REF" == 'refs/heads/feature/github-release-updates' ]]; then
+            notes="${notes}"$'\n\n'"Проверка обновлений GitHub Releases в настройках DPKS: только ручное скачивание подписанного APK после сверки versionCode, SHA-256, имени пакета и сертификата подписи. Системный установщик всегда требует подтверждение. Включены SAF-миграция и предпросмотр конфликтов (PR #295), но реальные аппаратные сценарии миграции остаются QA OPEN. Предварительный релиз для тестирования, не стабильный выпуск."
+          fi
+          gh release create "$tag" "$APK_PATH" "$APK_PATH.sha256" "$GITHUB_WORKSPACE/dpks-update.json" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "$release_title" \

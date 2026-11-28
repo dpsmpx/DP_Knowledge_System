@@ -113,6 +113,12 @@
             android:label="@string/knowledge_migration_title"
             android:theme="@style/Theme.Dpks.Knowledge" />
 
+        <activity
+            android:name=".knowledge.KnowledgeAppUpdateActivity"
+            android:exported="false"
+            android:label="@string/knowledge_update_title"
+            android:theme="@style/Theme.Dpks.Knowledge" />
+
         <!-- The existing Markdown engine remains, with DPKS-owned editor chrome. -->
         <activity
             android:name=".knowledge.KnowledgeDocumentActivity"
