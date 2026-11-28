@@ -75,7 +75,7 @@ public final class KnowledgeMigrationInventory {
         standalone(settings.getQuickNoteFile(), "standalone/quicknote", notes, items, seenPaths);
         standalone(settings.getTodoFile(), "standalone/todo", notes, items, seenPaths);
         items.sort(Comparator.comparing(item -> item.path));
-        if (items.size() >= KnowledgeMigrationPackage.MAX_FILES - 1) {
+        if (items.size() >= KnowledgeMigrationPackage.MAX_FILES - 3) {
             throw new IOException("User-state inventory exceeds migration limit");
         }
         return items;

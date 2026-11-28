@@ -141,7 +141,7 @@ public final class KnowledgeMigrationPackage {
                              final byte[] preferences, final char[] password,
                              final Progress progress)
             throws IOException, GeneralSecurityException {
-        if (sources == null || sources.size() >= MAX_FILES
+        if (sources == null || sources.size() >= MAX_FILES - 3
                 || preferences == null || preferences.length == 0
                 || preferences.length > KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES) {
             throw new IOException("Invalid migration inventory");
