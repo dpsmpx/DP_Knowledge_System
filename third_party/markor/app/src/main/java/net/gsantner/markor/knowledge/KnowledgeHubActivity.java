@@ -4810,6 +4810,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         } catch (IOException | IllegalArgumentException invalidSourceOrTokenizer) {
                             // Preserve committed chunks; an interrupted run can
                             // resume with the exact same model + source identity.
+                            // A crashed/timed-out native E5 worker is NOT a
+                            // per-note error: abort immediately instead of
+                            // silently skipping thousands of remaining notes.
+                            if (client.isClosed()) throw invalidSourceOrTokenizer;
                             skipped++;
                         }
                         final int progress = i + 1;

@@ -8,6 +8,7 @@ import java.io.IOException;
 final class KnowledgeE5LocalClient implements AutoCloseable {
     KnowledgeE5LocalClient(final Context owner) { }
     static boolean available() { return false; }
+    boolean isClosed() { return true; }
     String open(final KnowledgeModelPackageStore packages,
                 final KnowledgeModelFiles.Entry entry) throws IOException {
         throw new IOException("DPKS E5 runtime is not available in this flavor");

@@ -64,6 +64,9 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
 
     static boolean available() { return true; }
 
+    /** A failed native session must abort the entire manual indexing job. */
+    boolean isClosed() { return closed; }
+
     String open(final KnowledgeModelPackageStore packages,
                 final KnowledgeModelFiles.Entry entry) throws IOException {
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -127,7 +130,10 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
             // Worker can only signal READY after reading EOF; the sender still
             // must complete its final independent source-FD hash postflight.
             final Thread finishing = sender;
-            if (finishing != null) finishing.join(10_000L);
+            // The worker may have reached EOF while the sender is still
+            // completing its independent SHA-256 postflight over 200–470 MiB.
+            // An older phone can need much longer than ten seconds for it.
+            if (finishing != null) finishing.join(60_000L);
             if (!senderOk || closed) throw new IOException("E5 sender postflight failed");
             return indexKey;
         } catch (RemoteException unavailable) {
