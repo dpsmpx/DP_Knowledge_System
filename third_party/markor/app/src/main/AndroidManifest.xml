@@ -93,6 +93,20 @@
             android:label="@string/knowledge_hub_title"
             android:theme="@style/Theme.Dpks.Knowledge" />
 
+        <!-- No exported plaintext entry point; snapshots are encrypted in no-backup storage. -->
+        <activity
+            android:name=".knowledge.KnowledgePrivateNotesActivity"
+            android:exported="false"
+            android:label="@string/private_notes_title"
+            android:theme="@style/Theme.Dpks.Knowledge"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".knowledge.KnowledgeSettingsTransferActivity"
+            android:exported="false"
+            android:label="@string/private_settings_transfer_title"
+            android:theme="@style/Theme.Dpks.Knowledge" />
+
         <!-- The existing Markdown engine remains, with DPKS-owned editor chrome. -->
         <activity
             android:name=".knowledge.KnowledgeDocumentActivity"

@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.provider.Settings;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.Button;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -13,6 +14,9 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.SwitchCompat;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.knowledge.KnowledgeNotesMode;
+import net.gsantner.markor.knowledge.KnowledgePrivateNotesActivity;
+import net.gsantner.markor.knowledge.KnowledgeSettingsTransferActivity;
 import net.gsantner.markor.model.AppSettings;
 
 /**
@@ -50,6 +54,15 @@ public final class AppSetupDialog {
         lockExplanation.setPadding(0, 0, 0, pad);
         contents.addView(lockExplanation);
 
+        final SwitchCompat privateNotes = new SwitchCompat(activity);
+        privateNotes.setText(R.string.private_notes_toggle);
+        privateNotes.setChecked(KnowledgeNotesMode.isPrivate(activity));
+        contents.addView(privateNotes);
+        final TextView privateExplanation = new TextView(activity);
+        privateExplanation.setText(R.string.private_notes_toggle_detail);
+        privateExplanation.setPadding(0, 0, 0, pad);
+        contents.addView(privateExplanation);
+
         final SwitchCompat screenshots = new SwitchCompat(activity);
         screenshots.setText(R.string.app_setup_screenshots);
         screenshots.setChecked(AppSettings.get(activity).isDisallowScreenshots());
@@ -57,6 +70,12 @@ public final class AppSetupDialog {
         final TextView screenshotExplanation = new TextView(activity);
         screenshotExplanation.setText(R.string.app_setup_screenshots_detail);
         contents.addView(screenshotExplanation);
+
+        final Button transfer = new Button(activity);
+        transfer.setText(R.string.private_settings_transfer_title);
+        transfer.setOnClickListener(view -> activity.startActivity(new Intent(activity,
+                KnowledgeSettingsTransferActivity.class)));
+        contents.addView(transfer);
 
         final ScrollView scroll = new ScrollView(activity);
         scroll.addView(contents);
@@ -80,9 +99,26 @@ public final class AppSetupDialog {
                             return;
                         }
                         AppSettings.get(activity).setDisallowScreenshots(screenshots.isChecked());
+                        final boolean privateBefore = KnowledgeNotesMode.isPrivate(activity);
+                        try {
+                            KnowledgeNotesMode.setPrivate(activity, privateNotes.isChecked());
+                        } catch (IllegalStateException failed) {
+                            Toast.makeText(activity, R.string.app_setup_save_failed,
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
                         activity.refreshAppLockShield();
                         if (onSaved != null) onSaved.run();
                         dialog.dismiss();
+                        if (privateNotes.isChecked() && !privateBefore) {
+                            activity.startActivity(new Intent(activity,
+                                    KnowledgePrivateNotesActivity.class).addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                        } else if (!privateNotes.isChecked() && privateBefore) {
+                            activity.startActivity(new Intent(activity,
+                                    MainActivity.class).addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                        }
                     };
                     if (requestedLock == currentlyLocked) {
                         save.run();

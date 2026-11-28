@@ -547,4 +547,8 @@ work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
     <string name="app_lock_device_settings">Device security settings</string>
     <string name="app_lock_exit">Exit DPKS</string>
     <string name="app_setup_no_tasks">No tasks</string>
+    <string name="private_notes_title">Private encrypted notes</string>
+    <string name="private_notes_toggle">Open private encrypted notes on startup</string>
+    <string name="private_notes_toggle_detail">Off (default): ordinary Markdown files in your chosen shared folder, accessible to Obsidian and other apps. On: a separate password-encrypted, app-private Markdown notebook. Import existing notes explicitly; original shared files are not silently deleted. Password: at least 5 characters (a longer phrase is strongly recommended). The private notebook does not yet provide knowledge indexing.</string>
+    <string name="private_settings_transfer_title">Import/export safe UI settings</string>
 </resources>
