@@ -7,10 +7,12 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.view.View;
 import android.widget.RemoteViews;
 
 import net.gsantner.markor.ApplicationObject;
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.activity.openeditor.OpenFromShortcutOrWidgetActivity;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.model.Document;
@@ -34,6 +36,14 @@ public class TodoWidgetProvider extends AppWidgetProvider {
             views.setRemoteAdapter(R.id.todo_widget_list_view, intent);
             views.setEmptyView(R.id.todo_widget_list_view, R.id.todo_widget_empty_view);
             views.setInt(R.id.todo_widget_list_view, "setBackgroundColor", appSettings.getEditorBackgroundColor());
+            final boolean protectedWidget = AppLockManager.isEnabled(context);
+            views.setTextViewText(R.id.todo_widget_empty_view, protectedWidget
+                    ? context.getString(R.string.app_lock_locked_title)
+                    : context.getString(R.string.app_setup_no_tasks));
+            views.setViewVisibility(R.id.todo_widget_list_view,
+                    protectedWidget ? View.GONE : View.VISIBLE);
+            views.setViewVisibility(R.id.todo_widget_empty_view,
+                    protectedWidget ? View.VISIBLE : View.GONE);
 
             final Intent openTodo = new Intent(context, OpenFromShortcutOrWidgetActivity.class)
                     .setAction(Intent.ACTION_EDIT)
@@ -61,6 +71,9 @@ public class TodoWidgetProvider extends AppWidgetProvider {
 
         // Update List
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.todo_widget_list_view);
+
+        // Replace launcher-cached content immediately when privacy is enabled.
+        new TodoWidgetProvider().onUpdate(context, appWidgetManager, appWidgetIds);
 
         // Trigger remote views update
         context.sendBroadcast(new Intent(context, TodoWidgetProvider.class)

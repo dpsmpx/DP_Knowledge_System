@@ -37,6 +37,11 @@
         </PreferenceCategory>
 
         <PreferenceCategory android:title="@string/miscellaneous">
+            <Preference
+                android:icon="@drawable/ic_lock_outline_black_24dp"
+                android:key="@string/pref_key__dpks_app_setup"
+                android:summary="@string/app_setup_settings_summary"
+                android:title="@string/app_setup_title" />
             <androidx.preference.EditTextPreference
                 android:defaultValue="@string/empty_string"
                 android:dialogMessage="@string/always_open_files_with_this_app_when_list_contains_file_extension"

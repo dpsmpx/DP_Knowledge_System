@@ -8,8 +8,13 @@
 package net.gsantner.markor;
 
 import android.app.Application;
+import android.app.Activity;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.WebView;
 
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.knowledge.KnowledgeOnnxProcessIdentity;
 
@@ -45,6 +50,31 @@ public class ApplicationObject extends Application {
         }
         _app = this;
         _appSettings = new AppSettings(getApplicationContext());
+
+        if (AppLockManager.isDpks(this)) {
+            final Handler main = new Handler(Looper.getMainLooper());
+            registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
+                private int started;
+                private final Runnable lockAfterBackground = () -> {
+                    if (started == 0) AppLockManager.onAppBackgrounded();
+                };
+
+                @Override public void onActivityCreated(Activity activity, Bundle state) { }
+                @Override public void onActivityStarted(Activity activity) {
+                    main.removeCallbacks(lockAfterBackground);
+                    started++;
+                }
+                @Override public void onActivityResumed(Activity activity) { }
+                @Override public void onActivityPaused(Activity activity) { }
+                @Override public void onActivityStopped(Activity activity) {
+                    started = Math.max(0, started - 1);
+                    if (started == 0) main.postDelayed(lockAfterBackground, 300);
+                }
+                @Override public void onActivitySaveInstanceState(Activity activity,
+                                                                   Bundle state) { }
+                @Override public void onActivityDestroyed(Activity activity) { }
+            });
+        }
 
         // Per https://stackoverflow.com/a/54191884/4717438
         try {
