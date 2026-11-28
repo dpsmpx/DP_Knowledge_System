@@ -451,8 +451,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("confirmLocalE5Run(entry)", dialog)
         self.assertIn("e5LocalSmoke.run(entry)", dialog)
         self.assertIn("KnowledgeE5LocalClient", smoke)
-        self.assertIn("KnowledgeE5Text.Purpose.QUERY", smoke)
-        self.assertIn("KnowledgeE5Text.Purpose.PASSAGE", smoke)
+        self.assertIn("KnowledgeE5GoldenQa.PURPOSES[i]", smoke)
+        self.assertIn("KnowledgeE5GoldenQa.TEXTS[i]", smoke)
+        self.assertIn("KnowledgeE5EmbeddingGoldenExport.json(", smoke)
+        self.assertIn("knowledge_models_e5_local_copy_golden", smoke)
         self.assertNotIn("readSelectedSource(", smoke)
         self.assertNotIn("KnowledgeLocalIndex", smoke)
 

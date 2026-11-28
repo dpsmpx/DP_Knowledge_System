@@ -52,6 +52,7 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
     private volatile Thread sender;
     private volatile ParcelFileDescriptor writer;
     private volatile boolean senderOk;
+    private volatile KnowledgeModelPackageStore.E5AuditedMetadata openedEvidence;
     private int nextId;
     private ServiceConnection connection;
     private IBinder binder;
@@ -63,6 +64,9 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
     }
 
     static boolean available() { return true; }
+
+    /** Exact manifest and graph evidence from the already audited OPEN. */
+    KnowledgeModelPackageStore.E5AuditedMetadata openedEvidence() { return openedEvidence; }
 
     /** A failed native session must abort the entire manual indexing job. */
     boolean isClosed() { return closed; }
@@ -135,6 +139,7 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
             // An older phone can need much longer than ten seconds for it.
             if (finishing != null) finishing.join(60_000L);
             if (!senderOk || closed) throw new IOException("E5 sender postflight failed");
+            openedEvidence = metadata;
             return indexKey;
         } catch (RemoteException unavailable) {
             close();
@@ -266,6 +271,7 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
+        openedEvidence = null;
         replies.offer(new Reply(-1, DEAD, null));
         final Messenger worker = remote;
         remote = null;

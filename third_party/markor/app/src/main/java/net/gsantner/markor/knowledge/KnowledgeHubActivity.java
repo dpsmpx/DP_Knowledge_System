@@ -885,7 +885,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         }
     }
 
-    /** User-requested REAL E5 ONNX inference with only two fixed synthetic texts. */
+    /** User-requested real E5 ONNX run with four fixed, non-private reference texts. */
     private void runLocalE5Smoke(final KnowledgeModelFiles.Entry entry) {
         if (modelImportActive || embeddingActive || localE5Client.get() != null
                 || !KnowledgeE5LocalClient.available() || entry == null) return;
@@ -903,26 +903,40 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final long started = SystemClock.elapsedRealtime();
                 client.open(modelPackages, entry);
                 final long loaded = SystemClock.elapsedRealtime();
+                final KnowledgeModelPackageStore.E5AuditedMetadata evidence =
+                        client.openedEvidence();
+                if (evidence == null) throw new IOException("E5 model evidence unavailable");
                 final KnowledgeModelPackageStore.E5TokenizerFile tokenizer =
                         modelPackages.e5Tokenizer(entry);
-                final float[] query, passage;
+                final KnowledgeEmbeddingTensorContract.Inputs[] samples =
+                        new KnowledgeEmbeddingTensorContract.Inputs[KnowledgeE5GoldenQa.NAMES.length];
+                final float[][] vectors = new float[samples.length][];
+                final int[] padded = new int[samples.length];
+                final long declaredSequence = evidence.graph.inputSignature
+                        .get("input_ids").shape()[1];
                 try (KnowledgeE5SentencePiece.Session tokenSession =
                              KnowledgeE5SentencePiece.open(this, tokenizer.file,
                                      tokenizer.bytes, tokenizer.sha256)) {
-                    query = client.embed(tokenSession.encode(KnowledgeE5Text.Purpose.QUERY,
-                            "How do I find my notes about local search?"));
-                    passage = client.embed(tokenSession.encode(KnowledgeE5Text.Purpose.PASSAGE,
-                            "Local semantic search uses a manually installed embedding model."));
+                    for (int i = 0; i < samples.length; i++) {
+                        if (Thread.currentThread().isInterrupted()
+                                || modelGeneration.get() != operation) return;
+                        samples[i] = tokenSession.encode(KnowledgeE5GoldenQa.PURPOSES[i],
+                                KnowledgeE5GoldenQa.TEXTS[i]);
+                        padded[i] = declaredSequence > 0
+                                ? (int) declaredSequence : samples[i].sequenceLength();
+                        vectors[i] = client.embed(samples[i]);
+                    }
                 }
                 final long ended = SystemClock.elapsedRealtime();
-                if (!KnowledgeE5LocalProtocol.normalized(query)
-                        || !KnowledgeE5LocalProtocol.normalized(passage)) {
-                    throw new IOException("E5 synthetic inference produced invalid vectors");
-                }
+                final String goldenJson = KnowledgeE5EmbeddingGoldenExport.json(
+                        evidence.manifestSha256, entry.sha256, tokenizer.sha256,
+                        evidence.graph.descriptorSha256, samples, vectors, padded);
                 double similarity = 0.0;
-                for (int i = 0; i < query.length; i++) similarity += query[i] * passage[i];
+                for (int i = 0; i < vectors[1].length; i++) {
+                    similarity += vectors[1][i] * vectors[2][i];
+                }
                 final String summary = getString(R.string.knowledge_models_e5_local_smoke_report,
-                        query.length, loaded - started, ended - loaded, similarity);
+                        vectors[0].length, loaded - started, ended - loaded, similarity);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
                     modelImportActive = false;
@@ -931,6 +945,17 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     new AlertDialog.Builder(this)
                             .setTitle(R.string.knowledge_models_e5_local_smoke)
                             .setMessage(summary)
+                            .setNeutralButton(R.string.knowledge_models_e5_local_copy_golden,
+                                    (dialog, button) -> {
+                                        final ClipboardManager clipboard = (ClipboardManager)
+                                                getSystemService(CLIPBOARD_SERVICE);
+                                        if (clipboard != null) {
+                                            clipboard.setPrimaryClip(ClipData.newPlainText(
+                                                    "DPKS E5 synthetic reference JSON", goldenJson));
+                                            modelStatus.setText(
+                                                    R.string.knowledge_models_e5_local_copied);
+                                        }
+                                    })
                             .setPositiveButton(android.R.string.ok, null).show();
                 });
             } catch (Exception failed) {
