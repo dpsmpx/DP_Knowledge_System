@@ -113,18 +113,26 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         page.addView(settings);
         final Button close = new Button(this);
         close.setText("Переключиться на общую папку (Obsidian)");
-        close.setOnClickListener(view -> new AlertDialog.Builder(this)
-                .setTitle("Открытая папка")
-                .setMessage("Заметки в общей папке доступны другим приложениям и не зашифрованы. "
-                        + "Приватный архив сохраняется отдельно и не удаляется.")
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton("Переключиться", (dialog, which) -> {
-                    KnowledgeNotesMode.setPrivate(this, false);
-                    startActivity(new Intent(this, MainActivity.class));
-                    finish();
-                }).show());
+        close.setOnClickListener(view -> offerSharedMode());
         page.addView(close);
         setContentView(page);
+    }
+
+    private void offerSharedMode() {
+        new AlertDialog.Builder(this)
+                .setTitle("Открытая папка")
+                .setMessage("Заметки в общей папке доступны другим приложениям и не зашифрованы. "
+                        + "Приватный архив сохраняется отдельно и не удаляется. "
+                        + "Открыть его без пароля будет невозможно.")
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
+                    if (sessionPassword == null) promptPassword();
+                })
+                .setPositiveButton("Переключиться", (dialog, which) -> {
+                    KnowledgeNotesMode.setPrivate(this, false);
+                    startActivity(new Intent(this, MainActivity.class).addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+                    finish();
+                }).show();
     }
 
     private void addAction(final LinearLayout row, final String title, final Runnable action) {
@@ -176,7 +184,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                         + "Потерянный пароль восстановить нельзя." : "Введите пароль от заметок.")
                 .setView(fields)
                 .setCancelable(false)
-                .setNegativeButton(android.R.string.cancel, (d, w) -> finish())
+                .setNegativeButton("Общая папка", (d, w) -> offerSharedMode())
                 .setPositiveButton(creating ? "Создать" : "Открыть", null)
                 .create();
         dialog.setOnDismissListener(d -> promptShowing = false);
