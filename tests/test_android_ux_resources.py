@@ -493,6 +493,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertIn(key, protocol)
         self.assertIn("snapshot.valid()", client)
         self.assertNotIn("readSelectedSource(", service)
+        for flavor in ("flavorDefault", "flavorGplay"):
+            stub = (base / f"{flavor}/java/net/gsantner/markor/knowledge/"
+                    "KnowledgeE5LocalClient.java").read_text()
+            self.assertIn("KnowledgeE5LocalProtocol.Memory openMemory() { return null; }", stub)
+            self.assertIn("KnowledgeE5LocalProtocol.Memory lastMemory() { return null; }", stub)
+            self.assertIn("static boolean available() { return false; }", stub)
 
     def test_llm_post_consent_source_revision_is_checked_before_network_send(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
