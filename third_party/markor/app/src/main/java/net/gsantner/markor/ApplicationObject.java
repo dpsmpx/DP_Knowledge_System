@@ -11,8 +11,6 @@ import android.app.Application;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.webkit.WebView;
 
 import net.gsantner.markor.activity.AppLockManager;
@@ -54,16 +52,11 @@ public class ApplicationObject extends Application {
         _appSettings = new AppSettings(getApplicationContext());
 
         if (AppLockManager.isDpks(this)) {
-            final Handler main = new Handler(Looper.getMainLooper());
             registerActivityLifecycleCallbacks(new ActivityLifecycleCallbacks() {
                 private int started;
-                private final Runnable lockAfterBackground = () -> {
-                    if (started == 0) AppLockManager.onAppBackgrounded();
-                };
 
                 @Override public void onActivityCreated(Activity activity, Bundle state) { }
                 @Override public void onActivityStarted(Activity activity) {
-                    main.removeCallbacks(lockAfterBackground);
                     started++;
                     if (!(activity instanceof AppLockActivity)
                             && AppLockManager.needsAuthentication(activity)
@@ -80,7 +73,11 @@ public class ApplicationObject extends Application {
                 @Override public void onActivityPaused(Activity activity) { }
                 @Override public void onActivityStopped(Activity activity) {
                     started = Math.max(0, started - 1);
-                    if (started == 0) main.postDelayed(lockAfterBackground, 300);
+                    // No grace period: even a quick Home → Recents → DPKS
+                    // round trip must require a fresh device credential.
+                    if (started == 0 && !activity.isChangingConfigurations()) {
+                        AppLockManager.onAppBackgrounded();
+                    }
                 }
                 @Override public void onActivitySaveInstanceState(Activity activity,
                                                                    Bundle state) { }

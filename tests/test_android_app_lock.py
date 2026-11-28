@@ -37,7 +37,9 @@ class AppLockWiringTests(unittest.TestCase):
         self.assertIn('authenticated = false;', state)
         self.assertIn('epoch++;', state)
         self.assertIn('registerActivityLifecycleCallbacks(', app)
-        self.assertIn('if (started == 0) main.postDelayed(', app)
+        self.assertIn('if (started == 0 && !activity.isChangingConfigurations())', app)
+        self.assertIn('AppLockManager.onAppBackgrounded();', app)
+        self.assertNotIn('postDelayed(lockAfterBackground', app)
         self.assertIn('new Intent(activity, AppLockActivity.class)', app)
         self.assertIn('!AppLockManager.isCredentialFlowInProgress()', app)
         self.assertIn('KnowledgeOnnxProcessIdentity.isWorker()', app)
@@ -106,6 +108,8 @@ class AppLockWiringTests(unittest.TestCase):
             self.assertIn('protectedWidget ? View.GONE : View.VISIBLE', text)
             self.assertIn('protectedWidget ? View.VISIBLE : View.GONE', text)
             self.assertIn('new ', text)
+            self.assertIn('new Intent(context, MainActivity.class)', text)
+        self.assertIn('if (!protectedWidget) notesListIntent.putExtra(', folder_provider)
 
     def test_english_and_russian_setup_are_localized(self):
         original = ET.parse(ROOT / 'src/main/res/values/strings.xml').getroot()
