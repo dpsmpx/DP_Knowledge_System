@@ -442,6 +442,20 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("index.appendEmbeddingBatch(", run)
         self.assertIn("embeddingSourceUnchanged(note, sourceSha)", run)
 
+    def test_real_e5_smoke_is_explicit_and_uses_no_vault_content(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (folder / "KnowledgeHubActivity.java").read_text()
+        dialog = (folder / "KnowledgeModelSettingsDialog.java").read_text()
+        smoke = hub.split("private void runLocalE5Smoke(", 1)[1].split(
+            "private void runE5TokenizerGoldenQa(", 1)[0]
+        self.assertIn("confirmLocalE5Run(entry)", dialog)
+        self.assertIn("e5LocalSmoke.run(entry)", dialog)
+        self.assertIn("KnowledgeE5LocalClient", smoke)
+        self.assertIn("KnowledgeE5Text.Purpose.QUERY", smoke)
+        self.assertIn("KnowledgeE5Text.Purpose.PASSAGE", smoke)
+        self.assertNotIn("readSelectedSource(", smoke)
+        self.assertNotIn("KnowledgeLocalIndex", smoke)
+
     def test_llm_post_consent_source_revision_is_checked_before_network_send(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         hub = (folder / "KnowledgeHubActivity.java").read_text()

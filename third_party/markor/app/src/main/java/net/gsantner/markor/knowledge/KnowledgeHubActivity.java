@@ -82,6 +82,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -181,7 +182,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private TextView modelStatus;
     private KnowledgeModelFiles modelFiles;
     private KnowledgeModelPackageStore modelPackages;
-    private volatile KnowledgeE5LocalClient localE5Client;
+    /** One native E5 session total: two simultaneous model loads risk device OOM. */
+    private final AtomicReference<KnowledgeE5LocalClient> localE5Client =
+            new AtomicReference<>();
     private KnowledgeOnnxIsolatedClient onnxSmokeClient;
     private KnowledgeOnnxIsolatedSessionClient onnxSessionClient;
     private KnowledgeE5VerifyOnlyFdClient e5VerifyFdClient;
@@ -303,7 +306,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         this::runOnnxFdSmoke, this::runSyntheticModelBenchmark,
                         this::inspectOnnxCpuSession, this::runE5TokenizerGoldenQa,
                         this::runE5OnnxMetadataCheck, this::pickOfficialE5Companions,
-                        this::verifyE5FdOnly).show();
+                        this::verifyE5FdOnly, this::runLocalE5Smoke).show();
             }
         });
         final TextView root = findViewById(R.id.knowledge_root);
@@ -880,6 +883,70 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             restoreModelButton();
             modelStatus.setText(R.string.knowledge_models_onnx_smoke_failed);
         }
+    }
+
+    /** User-requested REAL E5 ONNX inference with only two fixed synthetic texts. */
+    private void runLocalE5Smoke(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !KnowledgeE5LocalClient.available() || entry == null) return;
+        modelImportActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open))
+                .setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_e5_local_smoke_running);
+        runningModelImport = modelWorker.submit(() -> {
+            final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
+            try {
+                if (!localE5Client.compareAndSet(null, client)) {
+                    throw new IOException("Another E5 CPU session is active");
+                }
+                final long started = SystemClock.elapsedRealtime();
+                client.open(modelPackages, entry);
+                final long loaded = SystemClock.elapsedRealtime();
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizer =
+                        modelPackages.e5Tokenizer(entry);
+                final float[] query, passage;
+                try (KnowledgeE5SentencePiece.Session tokenSession =
+                             KnowledgeE5SentencePiece.open(this, tokenizer.file,
+                                     tokenizer.bytes, tokenizer.sha256)) {
+                    query = client.embed(tokenSession.encode(KnowledgeE5Text.Purpose.QUERY,
+                            "How do I find my notes about local search?"));
+                    passage = client.embed(tokenSession.encode(KnowledgeE5Text.Purpose.PASSAGE,
+                            "Local semantic search uses a manually installed embedding model."));
+                }
+                final long ended = SystemClock.elapsedRealtime();
+                if (!KnowledgeE5LocalProtocol.normalized(query)
+                        || !KnowledgeE5LocalProtocol.normalized(passage)) {
+                    throw new IOException("E5 synthetic inference produced invalid vectors");
+                }
+                double similarity = 0.0;
+                for (int i = 0; i < query.length; i++) similarity += query[i] * passage[i];
+                final String summary = getString(R.string.knowledge_models_e5_local_smoke_report,
+                        query.length, loaded - started, ended - loaded, similarity);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_e5_local_smoke_passed);
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_models_e5_local_smoke)
+                            .setMessage(summary)
+                            .setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()
+                            && modelGeneration.get() == operation) {
+                        modelImportActive = false;
+                        restoreModelButton();
+                        modelStatus.setText(R.string.knowledge_models_e5_local_smoke_failed);
+                    }
+                });
+            } finally {
+                client.close();
+                localE5Client.compareAndSet(client, null);
+            }
+        });
     }
 
     /** User-requested E5 tokenizer-only golden fingerprint over four fixed texts. */
@@ -1690,6 +1757,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
         if (e5VerifyFdClient != null) e5VerifyFdClient.cancel();
+        final KnowledgeE5LocalClient localModel = localE5Client.get();
+        if (localModel != null) localModel.close();
         if (runningModelImport != null) runningModelImport.cancel(true);
         modelImportActive = false;
         modelBenchmarkActive = false;
@@ -4661,8 +4730,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         runningEmbedding = embeddingWorker.submit(() -> {
             int complete = 0, skipped = 0, truncated = 0;
             final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
-            localE5Client = client;
             try {
+                if (!localE5Client.compareAndSet(null, client)) {
+                    throw new IOException("Another E5 CPU session is active");
+                }
                 final String openedKey = client.open(modelPackages, entry);
                 if (!expectedKey.equals(openedKey)) {
                     throw new IOException("E5 package changed since the explicit user choice");
@@ -4781,14 +4852,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             } finally {
                 client.close();
-                if (localE5Client == client) localE5Client = null;
+                localE5Client.compareAndSet(client, null);
             }
         });
     }
 
     private void cancelEmbeddingBuild() {
         embeddingGeneration.incrementAndGet();
-        final KnowledgeE5LocalClient local = localE5Client;
+        final KnowledgeE5LocalClient local = localE5Client.get();
         if (local != null) local.close();
         if (activeIndexApproval != null) {
             activeIndexApproval.revoke();
@@ -4981,8 +5052,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_embedding_querying);
         embeddingWorker.submit(() -> {
             final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
-            localE5Client = client;
             try {
+                if (!localE5Client.compareAndSet(null, client)) {
+                    throw new IOException("Another E5 CPU session is active");
+                }
                 final KnowledgeModelPackageStore.E5AuditedMetadata metadata =
                         modelPackages.e5OnnxEvidence(entry);
                 final String expected = KnowledgeE5LocalProtocol.indexKey(
@@ -5013,7 +5086,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 }
             } finally {
                 client.close();
-                if (localE5Client == client) localE5Client = null;
+                localE5Client.compareAndSet(client, null);
             }
         });
     }
@@ -6160,7 +6233,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
         if (e5VerifyFdClient != null) e5VerifyFdClient.cancel();
-        if (localE5Client != null) localE5Client.close();
+        final KnowledgeE5LocalClient localModel = localE5Client.get();
+        if (localModel != null) localModel.close();
         if (runningModelImport != null) runningModelImport.cancel(true);
         scanGeneration.incrementAndGet();
         queryGeneration.incrementAndGet();
