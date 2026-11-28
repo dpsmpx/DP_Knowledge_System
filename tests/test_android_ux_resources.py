@@ -426,6 +426,22 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("matchesStoredBody(db, existingId,", index)
         self.assertIn("V3_SOURCE_SEAL_MIGRATION_MISMATCH", qa)
 
+    def test_manual_local_e5_streams_the_full_snapshot_without_note_text_preview(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (folder / "KnowledgeHubActivity.java").read_text()
+        preview = hub.split("private void prepareLocalEmbeddingBuild(", 1)[1].split(
+            "private void startLocalEmbeddingBuild(", 1)[0]
+        run = hub.split("private void startLocalEmbeddingBuild(", 1)[1].split(
+            "private void cancelEmbeddingBuild(", 1)[0]
+        self.assertIn("selectedSnapshot.notes", preview)
+        self.assertIn("final List<KnowledgeVaultScanner.Note> ready", preview)
+        self.assertNotIn("MAX_EMBED_NOTES_PER_RUN", preview)
+        self.assertNotIn("readSelectedSource(", preview)
+        self.assertIn("final SelectedSource source = readSelectedSource(", run)
+        self.assertIn("KnowledgeE5LocalChunks.fromNote(", run)
+        self.assertIn("index.appendEmbeddingBatch(", run)
+        self.assertIn("embeddingSourceUnchanged(note, sourceSha)", run)
+
     def test_llm_post_consent_source_revision_is_checked_before_network_send(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         hub = (folder / "KnowledgeHubActivity.java").read_text()

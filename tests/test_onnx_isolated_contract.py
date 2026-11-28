@@ -40,6 +40,28 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
                      "KnowledgeE5LocalClient.java").read_text()
             self.assertIn("return false;", local)
 
+    def test_real_local_e5_is_manual_fd_pinned_and_cancellable(self):
+        base = "java/net/gsantner/markor/knowledge/"
+        service = (APP / "flavorAtest" / base /
+                   "KnowledgeE5LocalInferenceService.java").read_text()
+        client = (APP / "flavorAtest" / base / "KnowledgeE5LocalClient.java").read_text()
+        protocol = (APP / "main" / base / "KnowledgeE5LocalProtocol.java").read_text()
+        for marker in ("KnowledgeOnnxProcessIdentity.isWorker()",
+                       "KnowledgeE5LocalProtocol.approvedModel(",
+                       "KnowledgeE5DirectModelBuffer.readVerified(",
+                       "KnowledgeOnnxWorkerMemory.requireAvailableForDirect(",
+                       "KnowledgeE5OrtTensorRunner.run(",
+                       "Process.killProcess(Process.myPid())"):
+            self.assertIn(marker, service)
+        for marker in ("packages.e5OnnxEvidence(entry)",
+                       "packages.copyAuditedE5WeightToQuarantine(entry, sink)",
+                       "ParcelFileDescriptor.createPipe()", "CANCEL"):
+            self.assertIn(marker, client)
+        self.assertIn("KnowledgeModelCatalog.e5Companions(", protocol)
+        self.assertIn("KnowledgeOnnxSessionPipe.validSha256", protocol)
+        self.assertNotIn("getFilesDir(", service)
+        self.assertNotIn("http", service.lower())
+
     def test_ipc_is_scalar_only_with_cancellation_and_both_deadlines(self):
         base = "java/net/gsantner/markor/knowledge/"
         protocol = (APP / "main" / base / "KnowledgeOnnxIsolatedProtocol.java").read_text()

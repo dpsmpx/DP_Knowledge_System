@@ -110,10 +110,13 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
             sender = new Thread(() -> {
                 try (OutputStream sink = new ParcelFileDescriptor.AutoCloseOutputStream(outgoing)) {
                     packages.copyAuditedE5WeightToQuarantine(entry, sink);
-                    senderOk = true;
                 } catch (IOException | RuntimeException rejected) {
                     replies.offer(new Reply(id, DEAD, null));
+                    return;
                 }
+                // Do not report a successful transfer until closing the pipe
+                // has completed and the package sender's postflight succeeded.
+                senderOk = true;
             }, "dpks-e5-pinned-model-sender");
             sender.setDaemon(true);
             sender.start();
@@ -208,8 +211,13 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
                 connected.countDown();
             }
         };
-        bound = context.bindService(new Intent(context, KnowledgeE5LocalInferenceService.class),
-                connection, Context.BIND_AUTO_CREATE);
+        try {
+            bound = context.bindService(
+                    new Intent(context, KnowledgeE5LocalInferenceService.class),
+                    connection, Context.BIND_AUTO_CREATE);
+        } catch (RuntimeException unavailable) {
+            throw new IOException("E5 worker binding unavailable", unavailable);
+        }
         if (!bound) throw new IOException("E5 worker binding refused");
         try {
             if (!connected.await(BIND_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)

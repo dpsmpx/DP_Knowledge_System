@@ -4605,50 +4605,19 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final String modelKey = KnowledgeE5LocalProtocol.indexKey(entry.sha256,
                         metadata.manifestSha256);
                 final Set<String> done = index.embeddedPaths(modelKey);
-                final List<PreparedEmbedding> ready = new ArrayList<>();
+                // One manually started operation may cover the entire 20k-note
+                // snapshot. Only lightweight note references are retained:
+                // load/tokenize/checkpoint ONE source at a time after consent.
+                final List<KnowledgeVaultScanner.Note> ready = new ArrayList<>();
                 int rejected = 0;
-                final KnowledgeModelPackageStore.E5TokenizerFile tokenizerFile =
-                        modelPackages.e5Tokenizer(entry);
-                try (KnowledgeE5SentencePiece.Session tokenizer =
-                             KnowledgeE5SentencePiece.open(this, tokenizerFile.file,
-                                     tokenizerFile.bytes, tokenizerFile.sha256)) {
                 for (final KnowledgeVaultScanner.Note note : selectedSnapshot.notes) {
                     if (Thread.currentThread().isInterrupted()
                             || scanGeneration.get() != scan) return;
-                    if (note.sizeBytes > KnowledgeLocalIndex.MAX_INDEX_BYTES_PER_NOTE
-                            || done.contains(note.relativePath)) continue;
-                    try {
-                        if (note.file.lastModified() != note.modifiedAtMillis
-                                || note.file.length() != note.sizeBytes) {
-                            rejected++;
-                            continue;
-                        }
-                        final SelectedSource source = readSelectedSource(note.relativePath);
-                        if (!embeddingSourceUnchanged(note,
-                                KnowledgeLlmEvidence.rawSha256(source.bytes))) {
-                            rejected++;
-                            continue;
-                        }
-                        final byte[] sourceHash = KnowledgeLlmEvidence.rawSha256(source.bytes);
-                        final List<KnowledgeEmbeddingChunks.Chunk> chunks =
-                                KnowledgeE5LocalChunks.fromNote(source.text,
-                                        content -> tokenizer.tryEncode(
-                                                KnowledgeE5Text.Purpose.PASSAGE, content) != null);
-                        if (chunks.isEmpty()) continue;
-                        final boolean truncated = KnowledgeEmbeddingChunks.coverageTruncated(
-                                source.text, chunks);
-                        final int from = index.previewEmbeddingResumeOffset(
-                                note.relativePath, note.modifiedAtMillis, note.sizeBytes,
-                                modelKey, chunks.size(), truncated, sourceHash);
-                        if (from < chunks.size()) {
-                            ready.add(new PreparedEmbedding(note, sourceHash, chunks,
-                                    from, truncated));
-                        }
-                        if (ready.size() >= MAX_EMBED_NOTES_PER_RUN) break;
-                    } catch (Exception changed) {
+                    if (note.sizeBytes > KnowledgeLocalIndex.MAX_INDEX_BYTES_PER_NOTE) {
                         rejected++;
+                    } else if (!done.contains(note.relativePath)) {
+                        ready.add(note);
                     }
-                }
                 }
                 final int omitted = rejected;
                 runOnUiThread(() -> {
@@ -4679,7 +4648,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     private void startLocalEmbeddingBuild(final KnowledgeModelFiles.Entry entry,
                                           final String expectedKey,
-                                          final List<PreparedEmbedding> pending,
+                                          final List<KnowledgeVaultScanner.Note> pending,
                                           final int scan) {
         if (embeddingActive || scanGeneration.get() != scan) return;
         embeddingActive = true;
@@ -4703,73 +4672,84 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 try (KnowledgeE5SentencePiece.Session tokenSession =
                              KnowledgeE5SentencePiece.open(this, tokenizer.file,
                                      tokenizer.bytes, tokenizer.sha256)) {
-                for (int i = 0; i < pending.size(); i++) {
-                    if (Thread.currentThread().isInterrupted()
-                            || scanGeneration.get() != scan
-                            || embeddingGeneration.get() != operation) return;
-                    final PreparedEmbedding prepared = pending.get(i);
-                    final KnowledgeVaultScanner.Note note = prepared.note;
-                    try {
-                        if (!embeddingSourceUnchanged(note, prepared.sourceHash)) {
-                            throw new IOException("Source changed before local embedding");
-                        }
-                        final List<KnowledgeEmbeddingChunks.Chunk> chunks = prepared.chunks;
-                        final int from = index.beginEmbedding(note.relativePath,
-                                note.modifiedAtMillis, note.sizeBytes, expectedKey,
-                                chunks.size(), prepared.truncated, prepared.sourceHash);
-                        if (from != prepared.resumeFrom) {
-                            throw new IOException("Local E5 checkpoint changed");
-                        }
-                        for (int position = from; position < chunks.size();
-                             position += KnowledgeEmbeddingClient.MAX_BATCH) {
-                            if (Thread.currentThread().isInterrupted()
-                                    || scanGeneration.get() != scan
-                                    || embeddingGeneration.get() != operation) return;
-                            final int until = Math.min(chunks.size(),
-                                    position + KnowledgeEmbeddingClient.MAX_BATCH);
-                            final float[][] vectors = new float[until - position][];
-                            if (!embeddingSourceUnchanged(note, prepared.sourceHash)) {
-                                throw new IOException("Source changed during local embedding");
+                    for (int i = 0; i < pending.size(); i++) {
+                        if (Thread.currentThread().isInterrupted()
+                                || scanGeneration.get() != scan
+                                || embeddingGeneration.get() != operation) return;
+                        final KnowledgeVaultScanner.Note note = pending.get(i);
+                        try {
+                            if (note.file.lastModified() != note.modifiedAtMillis
+                                    || note.file.length() != note.sizeBytes) {
+                                throw new IOException("Source changed since manual scan");
                             }
-                            for (int j = position; j < until; j++) {
-                                final KnowledgeEmbeddingTensorContract.Inputs tokens =
-                                        tokenSession.encode(KnowledgeE5Text.Purpose.PASSAGE,
-                                                chunks.get(j).text);
-                                vectors[j - position] = client.embed(tokens);
+                            final SelectedSource source = readSelectedSource(note.relativePath);
+                            final byte[] sourceSha = KnowledgeLlmEvidence.rawSha256(source.bytes);
+                            if (!embeddingSourceUnchanged(note, sourceSha)) {
+                                throw new IOException("Source changed before local embedding");
                             }
-                            if (!embeddingSourceUnchanged(note, prepared.sourceHash)) {
-                                throw new IOException("Source changed before checkpoint");
+                            final List<KnowledgeEmbeddingChunks.Chunk> chunks =
+                                    KnowledgeE5LocalChunks.fromNote(source.text,
+                                            content -> tokenSession.tryEncode(
+                                                    KnowledgeE5Text.Purpose.PASSAGE, content) != null);
+                            if (chunks.isEmpty()) {
+                                skipped++;
+                                continue;
                             }
-                            index.appendEmbeddingBatch(note.relativePath, note.modifiedAtMillis,
-                                    note.sizeBytes, expectedKey, chunks, position, vectors,
-                                    prepared.sourceHash);
-                            final int indexed = until;
-                            final int current = i + 1;
-                            runOnUiThread(() -> {
-                                if (!isFinishing() && !isDestroyed()
-                                        && embeddingGeneration.get() == operation) {
-                                    showEmbeddingStatus(getString(
-                                            R.string.knowledge_embedding_chunk_progress,
-                                            current, pending.size(), indexed, chunks.size()));
+                            final boolean partial = KnowledgeEmbeddingChunks.coverageTruncated(
+                                    source.text, chunks);
+                            final int from = index.beginEmbedding(note.relativePath,
+                                    note.modifiedAtMillis, note.sizeBytes, expectedKey,
+                                    chunks.size(), partial, sourceSha);
+                            for (int position = from; position < chunks.size();
+                                 position += KnowledgeEmbeddingClient.MAX_BATCH) {
+                                if (Thread.currentThread().isInterrupted()
+                                        || scanGeneration.get() != scan
+                                        || embeddingGeneration.get() != operation) return;
+                                final int until = Math.min(chunks.size(),
+                                        position + KnowledgeEmbeddingClient.MAX_BATCH);
+                                final float[][] vectors = new float[until - position][];
+                                if (!embeddingSourceUnchanged(note, sourceSha)) {
+                                    throw new IOException("Source changed during local embedding");
                                 }
-                            });
+                                for (int j = position; j < until; j++) {
+                                    final KnowledgeEmbeddingTensorContract.Inputs tokens =
+                                            tokenSession.encode(KnowledgeE5Text.Purpose.PASSAGE,
+                                                    chunks.get(j).text);
+                                    vectors[j - position] = client.embed(tokens);
+                                }
+                                if (!embeddingSourceUnchanged(note, sourceSha)) {
+                                    throw new IOException("Source changed before checkpoint");
+                                }
+                                index.appendEmbeddingBatch(note.relativePath, note.modifiedAtMillis,
+                                        note.sizeBytes, expectedKey, chunks, position, vectors,
+                                        sourceSha);
+                                final int indexed = until;
+                                final int current = i + 1;
+                                runOnUiThread(() -> {
+                                    if (!isFinishing() && !isDestroyed()
+                                            && embeddingGeneration.get() == operation) {
+                                        showEmbeddingStatus(getString(
+                                                R.string.knowledge_embedding_chunk_progress,
+                                                current, pending.size(), indexed, chunks.size()));
+                                    }
+                                });
+                            }
+                            complete++;
+                            if (partial) truncated++;
+                        } catch (IOException | IllegalArgumentException invalidSourceOrTokenizer) {
+                            // Preserve committed chunks; an interrupted run can
+                            // resume with the exact same model + source identity.
+                            skipped++;
                         }
-                        complete++;
-                        if (prepared.truncated) truncated++;
-                    } catch (IOException | IllegalArgumentException invalidSourceOrTokenizer) {
-                        // Preserve already committed chunks. On the next manual
-                        // run the same content-hash checkpoint can be resumed.
-                        skipped++;
+                        final int progress = i + 1;
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && !isDestroyed()
+                                    && embeddingGeneration.get() == operation) {
+                                showEmbeddingStatus(getString(R.string.knowledge_embedding_running,
+                                        progress, pending.size()));
+                            }
+                        });
                     }
-                    final int progress = i + 1;
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()
-                                && embeddingGeneration.get() == operation) {
-                            showEmbeddingStatus(getString(R.string.knowledge_embedding_running,
-                                    progress, pending.size()));
-                        }
-                    });
-                }
                 }
                 final int passed = complete, omitted = skipped, partial = truncated;
                 runOnUiThread(() -> {
