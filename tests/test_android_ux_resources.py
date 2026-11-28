@@ -455,6 +455,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("KnowledgeE5GoldenQa.TEXTS[i]", smoke)
         self.assertIn("KnowledgeE5EmbeddingGoldenExport.json(", smoke)
         self.assertIn("KnowledgeE5RuntimeTimings.fourSampleRows(", smoke)
+        self.assertIn("KnowledgeE5RuntimeTimings.workerPssMiB(", smoke)
+        self.assertIn("KnowledgeE5RuntimeTimings.workerVmHwmMiB(", smoke)
         self.assertIn("SystemClock.elapsedRealtimeNanos() - tokenStarted", smoke)
         self.assertIn("SystemClock.elapsedRealtimeNanos() - inferenceStarted", smoke)
         self.assertIn("knowledge_models_e5_local_copy_golden", smoke)
@@ -467,10 +469,30 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             strings = {entry.attrib.get("name"): "".join(entry.itertext())
                        for entry in ET.parse(resource).getroot()}
             report = strings["knowledge_models_e5_local_smoke_report"]
-            for placeholder in ("%1$d", "%2$d", "%3$d", "%4$.3f", "%5$s"):
+            for placeholder in ("%1$d", "%2$d", "%3$d", "%4$.3f",
+                                "%5$s", "%6$s", "%7$s"):
                 self.assertIn(placeholder, report)
             self.assertIn("Binder", report)
+            self.assertIn("PSS", report)
+            self.assertIn("VmHWM", report)
             self.assertTrue("warm-up" in report or "прогрева" in report)
+
+    def test_real_e5_memory_ipc_is_sourced_from_isolated_worker_only(self):
+        base = ROOT.parent
+        service = (base / "flavorAtest/java/net/gsantner/markor/knowledge/"
+                   "KnowledgeE5LocalInferenceService.java").read_text()
+        client = (base / "flavorAtest/java/net/gsantner/markor/knowledge/"
+                  "KnowledgeE5LocalClient.java").read_text()
+        protocol = (ROOT / "java/net/gsantner/markor/knowledge/"
+                    "KnowledgeE5LocalProtocol.java").read_text()
+        self.assertIn("workerPssBeforeKiB = KnowledgeOnnxWorkerMemory.samplePssKiB()", service)
+        self.assertIn("KnowledgeOnnxRssHighWater.readSelf()", service)
+        for key in ("PSS_BEFORE_KIB", "PSS_CURRENT_KIB", "RSS_HIGH_WATER_KIB"):
+            self.assertIn(key, service)
+            self.assertIn(key, client)
+            self.assertIn(key, protocol)
+        self.assertIn("snapshot.valid()", client)
+        self.assertNotIn("readSelectedSource(", service)
 
     def test_llm_post_consent_source_revision_is_checked_before_network_send(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"

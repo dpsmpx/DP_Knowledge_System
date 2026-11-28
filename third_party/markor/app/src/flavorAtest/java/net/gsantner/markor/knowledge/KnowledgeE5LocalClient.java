@@ -35,10 +35,16 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
         final int id;
         final int type;
         final float[] values;
+        final KnowledgeE5LocalProtocol.Memory memory;
         Reply(final int request, final int kind, final float[] vector) {
+            this(request, kind, vector, null);
+        }
+        Reply(final int request, final int kind, final float[] vector,
+              final KnowledgeE5LocalProtocol.Memory snapshot) {
             id = request;
             type = kind;
             values = vector;
+            memory = snapshot;
         }
     }
 
@@ -53,6 +59,8 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
     private volatile ParcelFileDescriptor writer;
     private volatile boolean senderOk;
     private volatile KnowledgeModelPackageStore.E5AuditedMetadata openedEvidence;
+    private volatile KnowledgeE5LocalProtocol.Memory openMemory;
+    private volatile KnowledgeE5LocalProtocol.Memory lastMemory;
     private int nextId;
     private ServiceConnection connection;
     private IBinder binder;
@@ -67,6 +75,9 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
 
     /** Exact manifest and graph evidence from the already audited OPEN. */
     KnowledgeModelPackageStore.E5AuditedMetadata openedEvidence() { return openedEvidence; }
+
+    KnowledgeE5LocalProtocol.Memory openMemory() { return openMemory; }
+    KnowledgeE5LocalProtocol.Memory lastMemory() { return lastMemory; }
 
     /** A failed native session must abort the entire manual indexing job. */
     boolean isClosed() { return closed; }
@@ -140,6 +151,8 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
             if (finishing != null) finishing.join(60_000L);
             if (!senderOk || closed) throw new IOException("E5 sender postflight failed");
             openedEvidence = metadata;
+            openMemory = opened.memory;
+            lastMemory = opened.memory;
             return indexKey;
         } catch (RemoteException unavailable) {
             close();
@@ -178,6 +191,7 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
                     || !KnowledgeE5LocalProtocol.normalized(reply.values)) {
                 throw new IOException("E5 native inference refused input");
             }
+            lastMemory = reply.memory;
             return reply.values;
         } catch (RemoteException unavailable) {
             close();
@@ -247,6 +261,7 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
                 || message.what == KnowledgeE5LocalProtocol.FAILED
                 || message.what == KnowledgeE5LocalProtocol.VECTOR) {
             float[] values = null;
+            KnowledgeE5LocalProtocol.Memory memory = null;
             if (message.what == KnowledgeE5LocalProtocol.VECTOR) {
                 try {
                     values = message.getData().getFloatArray(KnowledgeE5LocalProtocol.EMBEDDING);
@@ -254,7 +269,21 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
                     // Force a failed request; never use malformed Binder data.
                 }
             }
-            replies.offer(new Reply(message.arg1, message.what, values));
+            if (message.what == KnowledgeE5LocalProtocol.READY
+                    || message.what == KnowledgeE5LocalProtocol.VECTOR) {
+                try {
+                    final Bundle data = message.getData();
+                    final KnowledgeE5LocalProtocol.Memory snapshot =
+                            new KnowledgeE5LocalProtocol.Memory(
+                                    data.getLong(KnowledgeE5LocalProtocol.PSS_BEFORE_KIB, -1L),
+                                    data.getLong(KnowledgeE5LocalProtocol.PSS_CURRENT_KIB, -1L),
+                                    data.getLong(KnowledgeE5LocalProtocol.RSS_HIGH_WATER_KIB, -1L));
+                    if (snapshot.valid()) memory = snapshot;
+                } catch (RuntimeException invalid) {
+                    // Diagnostics never make an otherwise valid vector unsafe.
+                }
+            }
+            replies.offer(new Reply(message.arg1, message.what, values, memory));
         }
         return true;
     }
@@ -272,6 +301,8 @@ final class KnowledgeE5LocalClient implements AutoCloseable {
         if (closed) return;
         closed = true;
         openedEvidence = null;
+        openMemory = null;
+        lastMemory = null;
         replies.offer(new Reply(-1, DEAD, null));
         final Messenger worker = remote;
         remote = null;

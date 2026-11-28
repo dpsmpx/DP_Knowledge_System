@@ -19,9 +19,36 @@ final class KnowledgeE5LocalProtocol {
     static final String IDS = "input_ids";
     static final String MASK = "attention_mask";
     static final String EMBEDDING = "embedding";
+    static final String PSS_BEFORE_KIB = "worker_pss_before_kib";
+    static final String PSS_CURRENT_KIB = "worker_pss_current_kib";
+    static final String RSS_HIGH_WATER_KIB = "worker_rss_high_water_kib";
     static final int DIMENSIONS = KnowledgeE5ConfigProfile.HIDDEN_SIZE;
     static final long OPEN_TIMEOUT_MILLIS = 240_000;
     static final long INFER_TIMEOUT_MILLIS = 120_000;
+
+    /** Isolated UID measurements only; PSS is sampled, VmHWM is process lifetime. */
+    static final class Memory {
+        static final long UNKNOWN = -1L;
+        private static final long MAX_KIB = 1L << 30;
+        final long beforePssKiB;
+        final long currentPssKiB;
+        final long rssHighWaterKiB;
+
+        Memory(final long before, final long current, final long highWater) {
+            beforePssKiB = before;
+            currentPssKiB = current;
+            rssHighWaterKiB = highWater;
+        }
+
+        boolean valid() {
+            return validPss(beforePssKiB) && validPss(currentPssKiB)
+                    && KnowledgeOnnxRssHighWater.valid(rssHighWaterKiB);
+        }
+
+        private static boolean validPss(final long kib) {
+            return kib == UNKNOWN || (kib >= 0 && kib <= MAX_KIB);
+        }
+    }
 
     private KnowledgeE5LocalProtocol() { }
 

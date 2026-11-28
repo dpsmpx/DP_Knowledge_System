@@ -15,6 +15,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Messenger;
+import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
 import android.os.RemoteException;
 
@@ -49,6 +50,34 @@ import static org.junit.Assert.*;
 public final class KnowledgeOnnxIsolatedLifecycleInstrumentedTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context context = instrumentation.getTargetContext();
+
+    @Test public void syntheticE5WorkerMemoryParcelHasOnlyBoundedScalarMetadata() {
+        final Bundle sent = new Bundle();
+        sent.putLong(KnowledgeE5LocalProtocol.PSS_BEFORE_KIB, 48 * 1024L);
+        sent.putLong(KnowledgeE5LocalProtocol.PSS_CURRENT_KIB, 320 * 1024L);
+        sent.putLong(KnowledgeE5LocalProtocol.RSS_HIGH_WATER_KIB, 430 * 1024L);
+        final Parcel packet = Parcel.obtain();
+        try {
+            packet.writeBundle(sent);
+            packet.setDataPosition(0);
+            final Bundle received = packet.readBundle(getClass().getClassLoader());
+            assertNotNull(received);
+            assertEquals(3, received.keySet().size());
+            final KnowledgeE5LocalProtocol.Memory decoded =
+                    new KnowledgeE5LocalProtocol.Memory(
+                            received.getLong(KnowledgeE5LocalProtocol.PSS_BEFORE_KIB, -1L),
+                            received.getLong(KnowledgeE5LocalProtocol.PSS_CURRENT_KIB, -1L),
+                            received.getLong(KnowledgeE5LocalProtocol.RSS_HIGH_WATER_KIB, -1L));
+            assertTrue(decoded.valid());
+            assertEquals("48.0 / 48.0 / 320.0",
+                    KnowledgeE5RuntimeTimings.workerPssMiB(
+                            new KnowledgeE5LocalProtocol.Memory(
+                                    decoded.beforePssKiB, decoded.beforePssKiB,
+                                    decoded.rssHighWaterKiB), decoded));
+        } finally {
+            packet.recycle();
+        }
+    }
 
     @Test public void manifestWorkerIsPrivateAndIsolated() throws Exception {
         assertEquals("com.dpsmpx.dpks", context.getPackageName());

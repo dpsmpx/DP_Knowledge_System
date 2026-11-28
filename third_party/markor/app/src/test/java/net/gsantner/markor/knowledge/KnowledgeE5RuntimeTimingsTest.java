@@ -27,4 +27,20 @@ public final class KnowledgeE5RuntimeTimingsTest {
                 KnowledgeE5RuntimeTimings.fourSampleRows(
                         new long[]{0, 0, -1, 0}, valid));
     }
+
+    @Test public void isolatedWorkerMemoryIsLabeledAndUnavailableIsNotZero() {
+        final KnowledgeE5LocalProtocol.Memory opened =
+                new KnowledgeE5LocalProtocol.Memory(48 * 1024L, 310 * 1024L, 400 * 1024L);
+        final KnowledgeE5LocalProtocol.Memory finished =
+                new KnowledgeE5LocalProtocol.Memory(48 * 1024L, 320 * 1024L, 430 * 1024L);
+        assertTrue(opened.valid());
+        assertTrue(finished.valid());
+        assertEquals("48.0 / 310.0 / 320.0",
+                KnowledgeE5RuntimeTimings.workerPssMiB(opened, finished));
+        assertEquals("430.0", KnowledgeE5RuntimeTimings.workerVmHwmMiB(opened, finished));
+        assertEquals("N/A / N/A / N/A", KnowledgeE5RuntimeTimings.workerPssMiB(null, null));
+        assertEquals("N/A", KnowledgeE5RuntimeTimings.workerVmHwmMiB(null, null));
+        assertEquals("N/A / N/A / 320.0",
+                KnowledgeE5RuntimeTimings.workerPssMiB(null, finished));
+    }
 }

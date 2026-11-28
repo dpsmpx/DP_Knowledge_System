@@ -944,7 +944,11 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final String summary = getString(R.string.knowledge_models_e5_local_smoke_report,
                         vectors[0].length, loaded - started, ended - loaded, similarity,
                         KnowledgeE5RuntimeTimings.fourSampleRows(
-                                tokenizerNanos, inferenceNanos));
+                                tokenizerNanos, inferenceNanos),
+                        KnowledgeE5RuntimeTimings.workerPssMiB(
+                                client.openMemory(), client.lastMemory()),
+                        KnowledgeE5RuntimeTimings.workerVmHwmMiB(
+                                client.openMemory(), client.lastMemory()));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
                     modelImportActive = false;

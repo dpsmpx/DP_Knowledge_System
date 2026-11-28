@@ -28,4 +28,29 @@ final class KnowledgeE5RuntimeTimings {
         }
         return rows.toString();
     }
+
+    /** PSS snapshots are not a continuous peak; missing worker data is explicit. */
+    static String workerPssMiB(final KnowledgeE5LocalProtocol.Memory opened,
+                               final KnowledgeE5LocalProtocol.Memory last) {
+        final long before = opened != null && opened.valid()
+                ? opened.beforePssKiB : KnowledgeE5LocalProtocol.Memory.UNKNOWN;
+        final long afterOpen = opened != null && opened.valid()
+                ? opened.currentPssKiB : KnowledgeE5LocalProtocol.Memory.UNKNOWN;
+        final long afterInference = last != null && last.valid()
+                ? last.currentPssKiB : KnowledgeE5LocalProtocol.Memory.UNKNOWN;
+        return mib(before) + " / " + mib(afterOpen) + " / " + mib(afterInference);
+    }
+
+    /** VmHWM is the worker's lifetime RSS maximum, not model-only allocation. */
+    static String workerVmHwmMiB(final KnowledgeE5LocalProtocol.Memory opened,
+                                 final KnowledgeE5LocalProtocol.Memory last) {
+        long maximum = KnowledgeE5LocalProtocol.Memory.UNKNOWN;
+        if (opened != null && opened.valid()) maximum = opened.rssHighWaterKiB;
+        if (last != null && last.valid()) maximum = Math.max(maximum, last.rssHighWaterKiB);
+        return mib(maximum);
+    }
+
+    private static String mib(final long kib) {
+        return kib < 0 ? "N/A" : String.format(Locale.ROOT, "%.1f", kib / 1024.0);
+    }
 }

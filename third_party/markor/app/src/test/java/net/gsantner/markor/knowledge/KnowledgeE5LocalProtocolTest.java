@@ -49,6 +49,16 @@ public class KnowledgeE5LocalProtocolTest {
         assertFalse(KnowledgeE5LocalProtocol.normalized(new float[383]));
     }
 
+    @Test public void workerMemoryDiagnosticsRejectCorruptOrNegativeIpcValues() {
+        assertTrue(new KnowledgeE5LocalProtocol.Memory(-1, -1, -1).valid());
+        assertTrue(new KnowledgeE5LocalProtocol.Memory(0, 12345, 50000).valid());
+        assertFalse(new KnowledgeE5LocalProtocol.Memory(-2, 0, 0).valid());
+        assertFalse(new KnowledgeE5LocalProtocol.Memory(0, -2, 10).valid());
+        assertFalse(new KnowledgeE5LocalProtocol.Memory(0, 100, 0).valid());
+        assertFalse(new KnowledgeE5LocalProtocol.Memory(0, 100,
+                (1L << 30) + 1).valid());
+    }
+
     @Test public void fixedOnnxSequencePadsWithoutTruncatingOrAffectingPooling() {
         final KnowledgeEmbeddingTensorContract.Inputs original =
                 KnowledgeE5LocalProtocol.fromWire(new long[]{0, 17, 2},

@@ -38,6 +38,7 @@ public final class KnowledgeE5LocalInferenceService extends Service {
     private KnowledgeE5DirectModelBuffer.Verified weights;
     private OrtSession session;
     private OrtEnvironment environment;
+    private volatile long workerPssBeforeKiB = KnowledgeE5LocalProtocol.Memory.UNKNOWN;
     private volatile KnowledgeE5OrtTensorRunner.StopSignal stop;
     private final Runnable killDeadline = this::killWorker;
 
@@ -90,6 +91,9 @@ public final class KnowledgeE5LocalInferenceService extends Service {
             executor.execute(() -> {
                 boolean success = false;
                 try (InputStream stream = new ParcelFileDescriptor.AutoCloseInputStream(incoming)) {
+                    // Sample inside the isolated UID before any model-sized
+                    // direct allocation. It is not the owning app's PSS.
+                    workerPssBeforeKiB = KnowledgeOnnxWorkerMemory.samplePssKiB();
                     KnowledgeOnnxWorkerMemory.requireAvailableForDirect(
                             this, size, false, false);
                     weights = KnowledgeE5DirectModelBuffer.readVerified(
@@ -167,15 +171,29 @@ public final class KnowledgeE5LocalInferenceService extends Service {
         return true;
     }
 
-    private static void answer(final Messenger to, final int id, final int code,
-                               final float[] result) {
+    private void answer(final Messenger to, final int id, final int code,
+                        final float[] result) {
         final Message response = Message.obtain(null, code);
         response.arg1 = id;
+        final Bundle data = new Bundle();
         if (result != null) {
-            final Bundle data = new Bundle();
             data.putFloatArray(KnowledgeE5LocalProtocol.EMBEDDING, result);
-            response.setData(data);
         }
+        if (code == KnowledgeE5LocalProtocol.READY
+                || code == KnowledgeE5LocalProtocol.VECTOR) {
+            final KnowledgeE5LocalProtocol.Memory memory =
+                    new KnowledgeE5LocalProtocol.Memory(workerPssBeforeKiB,
+                            KnowledgeOnnxWorkerMemory.samplePssKiB(),
+                            KnowledgeOnnxRssHighWater.readSelf());
+            // Unknown is preferable to an unbounded/corrupt IPC measurement.
+            data.putLong(KnowledgeE5LocalProtocol.PSS_BEFORE_KIB,
+                    memory.valid() ? memory.beforePssKiB : KnowledgeE5LocalProtocol.Memory.UNKNOWN);
+            data.putLong(KnowledgeE5LocalProtocol.PSS_CURRENT_KIB,
+                    memory.valid() ? memory.currentPssKiB : KnowledgeE5LocalProtocol.Memory.UNKNOWN);
+            data.putLong(KnowledgeE5LocalProtocol.RSS_HIGH_WATER_KIB,
+                    memory.valid() ? memory.rssHighWaterKiB : KnowledgeE5LocalProtocol.Memory.UNKNOWN);
+        }
+        response.setData(data);
         try { to.send(response); } catch (RemoteException ignored) { }
     }
 
