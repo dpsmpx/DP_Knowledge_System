@@ -27,8 +27,8 @@ public class KnowledgeNotesCryptoTest {
         final byte[] encrypted1 = KnowledgeNotesCrypto.encrypt(archive, password);
         final byte[] encrypted2 = KnowledgeNotesCrypto.encrypt(archive, password);
         assertFalse("fresh salt and nonce", Arrays.equals(encrypted1, encrypted2));
-        assertFalse(new String(encrypted1, StandardCharsets.ISO_8859_1)
-                .contains("Первая заметка"));
+        assertFalse("note body must not occur in the ciphertext",
+                contains(encrypted1, notes.get("Work/idea.md")));
         final Map<String, byte[]> opened = KnowledgeNotesArchive.decode(
                 KnowledgeNotesCrypto.decrypt(encrypted1, password));
         assertArrayEquals(notes.get("Work/idea.md"), opened.get("Work/idea.md"));
@@ -96,5 +96,19 @@ public class KnowledgeNotesCryptoTest {
             KnowledgeNotesCrypto.decrypt(data, password);
             fail("Authentication unexpectedly succeeded");
         } catch (GeneralSecurityException expected) { /* authenticated */ }
+    }
+
+    private static boolean contains(final byte[] haystack, final byte[] needle) {
+        for (int i = 0; i <= haystack.length - needle.length; i++) {
+            boolean matched = true;
+            for (int j = 0; j < needle.length; j++) {
+                if (haystack[i + j] != needle[j]) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched) return true;
+        }
+        return false;
     }
 }
