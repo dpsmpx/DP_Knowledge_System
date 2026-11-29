@@ -34,6 +34,24 @@ public class KnowledgeBookTextTest {
         assertEquals(0, result.search("", 5).size());
     }
 
+    @Test public void perBookSearchCountsAllMatchesButBoundsDisplayedHits() throws Exception {
+        final StringBuilder markdown = new StringBuilder("# Повторы\n");
+        for (int i = 0; i < 93; i++) markdown.append("Космос ").append(i).append('\n');
+        markdown.append("Земля\n");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                write("many.md", markdown.toString()), "md");
+        final KnowledgeBookText.Result.SearchSummary results =
+                book.searchWithCount("КОСМОС", 80);
+        assertEquals(93, results.totalMatches);
+        assertEquals(80, results.hits.size());
+        assertTrue(results.truncated());
+        assertEquals("Космос 0", results.hits.get(0).text);
+        assertEquals("Космос 79", results.hits.get(79).text);
+        assertEquals(1, book.searchWithCount("Земля", 80).totalMatches);
+        assertFalse(book.searchWithCount("Земля", 80).truncated());
+        assertEquals(0, book.searchWithCount("", 80).totalMatches);
+    }
+
     @Test public void epubSpineControlsCitationOrderAndIgnoresScripts() throws Exception {
         final Map<String, String> entries = new LinkedHashMap<>();
         entries.put("META-INF/container.xml", "<?xml version='1.0'?><container>"

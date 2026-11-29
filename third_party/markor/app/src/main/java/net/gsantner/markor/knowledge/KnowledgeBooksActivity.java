@@ -136,6 +136,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         bookTitle = label("", 20);
         reader.addView(bookTitle);
         reader.addView(button("Библиографическая карточка", this::showBibliography));
+        reader.addView(button("Разделы книги · перейти", this::showSections));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
         resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
@@ -322,12 +323,84 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (input.isEmpty()) {
             populate(extracted.passages.subList(0, Math.min(40, extracted.passages.size())),
                     "Начало книги. Введите слово или фразу для поиска.");
+        } else if (input.length() > 200) {
+            resultsStatus.setText("Поисковая фраза не должна превышать 200 символов.");
         } else {
-            final List<KnowledgeBookText.Passage> found = extracted.search(input, 80);
-            populate(found, "Найдено фрагментов: " + found.size()
-                    + (found.size() == 80 ? " (показаны первые 80)" : "")
+            final KnowledgeBookText.Result.SearchSummary found =
+                    extracted.searchWithCount(input, 80);
+            populate(found.hits, "Найдено фрагментов: " + found.totalMatches
+                    + (found.truncated() ? " (показаны первые " + found.hits.size() + ")" : "")
                     + ". Результаты — точные фрагменты книги, не ответы ИИ.");
         }
+    }
+
+    /** Parser-derived section navigation, not an externally verified table of contents. */
+    private void showSections() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал перед переходом по разделам…", () -> {
+            store.verify(book);
+            return KnowledgeBookSections.from(text);
+        }, sections -> showSectionsPage(book, text, sections, 0));
+    }
+
+    private void showSectionsPage(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Result text,
+                                  final List<KnowledgeBookSections.Section> sections,
+                                  final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final List<KnowledgeBookSections.Section> page = KnowledgeBookSections.page(sections, pageIndex);
+        if (page.isEmpty()) return;
+        final String[] labels = new String[page.size()];
+        for (int i = 0; i < page.size(); i++) {
+            final KnowledgeBookSections.Section section = page.get(i);
+            labels[i] = (section.firstPassageIndex + 1) + ". " + section.title
+                    + " · фрагментов: " + section.passageCount;
+        }
+        final int pages = KnowledgeBookSections.pageCount(sections);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Разделы · " + (pageIndex + 1) + "/" + pages)
+                .setItems(labels, (ignored, index) ->
+                        openSection(book, text, page.get(index)))
+                .setNegativeButton("Закрыть", null);
+        if (pageIndex > 0) {
+            dialog.setNeutralButton("Назад", (ignored, which) ->
+                    showSectionsPage(book, text, sections, pageIndex - 1));
+        }
+        if (pageIndex + 1 < pages) {
+            dialog.setPositiveButton("Далее", (ignored, which) ->
+                    showSectionsPage(book, text, sections, pageIndex + 1));
+        }
+        dialog.show();
+    }
+
+    private void openSection(final KnowledgeBookStore.Book book,
+                             final KnowledgeBookText.Result text,
+                             final KnowledgeBookSections.Section section) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final KnowledgeBookNoteLink.Reference reference;
+        try {
+            reference = KnowledgeBookNoteLink.parse(KnowledgeBookNoteLink.create(
+                    book.file.getName().substring(0, 64),
+                    text.passages.get(section.firstPassageIndex)));
+            if (reference == null) throw new IOException("Cannot resolve section reference");
+        } catch (IOException | RuntimeException invalid) {
+            resultsStatus.setText("Не удалось определить первый фрагмент раздела.");
+            return;
+        }
+        execute("Сверяю книгу и фрагмент раздела…", () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
+                    book.file, book.extension);
+            return new OpenedBook(checked,
+                    KnowledgeBookNoteLink.findVerifiedPassage(checked, reference));
+        }, opened -> {
+            extracted = opened.text;
+            showPassage(book, opened.linkedPassage);
+        });
     }
 
     private void showBibliography() {

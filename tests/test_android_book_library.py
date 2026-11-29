@@ -60,6 +60,23 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "Search cancelled", "boolean truncated()"):
             self.assertIn(invariant, search)
 
+    def test_book_sections_navigation_and_per_book_total_are_not_inferred(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        sections = (JAVA / "KnowledgeBookSections.java").read_text()
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        for invariant in ('reader.addView(button("Разделы книги · перейти", this::showSections))',
+                          "KnowledgeBookSections.page(sections, pageIndex)",
+                          "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)",
+                          "store.verify(book)", "KnowledgeBookReader.extract(",
+                          "extracted.searchWithCount(input, 80)",
+                          "found.totalMatches", "found.truncated()"):
+            self.assertIn(invariant, activity)
+        for invariant in ("PAGE_SIZE = 40", "firstPassageIndex", "passageCount",
+                          "pageCount(", "Collections.unmodifiableList(found)"):
+            self.assertIn(invariant, sections)
+        self.assertIn("int totalMatches", parser)
+        self.assertIn("if (results.size() < limit) results.add(part)", parser)
+
     def test_pdf_requires_real_text_layer_and_is_page_cited_without_ocr(self):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         reader = (JAVA / "KnowledgeBookReader.java").read_text()

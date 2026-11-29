@@ -70,22 +70,42 @@ public final class KnowledgeBookText {
     public static final class Result {
         public final List<Passage> passages;
 
+        public static final class SearchSummary {
+            public final List<Passage> hits;
+            public final int totalMatches;
+
+            private SearchSummary(final List<Passage> shown, final int total) {
+                hits = Collections.unmodifiableList(new ArrayList<>(shown));
+                totalMatches = total;
+            }
+
+            public boolean truncated() { return totalMatches > hits.size(); }
+        }
+
         Result(final List<Passage> items) {
             passages = Collections.unmodifiableList(new ArrayList<>(items));
         }
 
         /** Literal case-insensitive matching, never an ungrounded AI answer. */
         public List<Passage> search(final String query, final int limit) {
+            return searchWithCount(query, limit).hits;
+        }
+
+        /** Count all matches even when the UI can only show its first bounded page. */
+        public SearchSummary searchWithCount(final String query, final int limit) {
             final String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-            if (needle.isEmpty() || limit <= 0) return Collections.emptyList();
+            if (needle.isEmpty() || limit <= 0) {
+                return new SearchSummary(Collections.emptyList(), 0);
+            }
             final List<Passage> results = new ArrayList<>();
+            int total = 0;
             for (final Passage part : passages) {
                 if (part.text.toLowerCase(Locale.ROOT).contains(needle)) {
-                    results.add(part);
-                    if (results.size() == limit) break;
+                    total++;
+                    if (results.size() < limit) results.add(part);
                 }
             }
-            return results;
+            return new SearchSummary(results, total);
         }
     }
 
