@@ -43,17 +43,22 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
     private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
+    private final List<KnowledgeBookLibrarySearch.Hit> collectionHits = new ArrayList<>();
     private KnowledgeBookStore store;
     private KnowledgeBookStore.Book selected;
     private KnowledgeBookText.Result extracted;
     private ArrayAdapter<String> bookAdapter;
     private ArrayAdapter<String> resultAdapter;
+    private ArrayAdapter<String> collectionAdapter;
     private LinearLayout shelf;
     private LinearLayout reader;
+    private LinearLayout collectionResults;
     private TextView status;
     private TextView resultsStatus;
+    private TextView collectionStatus;
     private TextView bookTitle;
     private EditText query;
+    private EditText collectionQuery;
     private Button importButton;
     private int generation;
     private boolean busy;
@@ -89,6 +94,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 .setPositiveButton(android.R.string.ok, null).show()));
         importButton = button("Импортировать книгу", () -> chooseBook());
         shelf.addView(importButton);
+        final LinearLayout collectionControls = new LinearLayout(this);
+        collectionControls.setOrientation(LinearLayout.HORIZONTAL);
+        collectionQuery = new EditText(this);
+        collectionQuery.setSingleLine(true);
+        collectionQuery.setHint("Поиск по всей коллекции");
+        collectionControls.addView(collectionQuery, new LinearLayout.LayoutParams(0, -2, 1));
+        collectionControls.addView(button("Найти", this::searchCollection));
+        shelf.addView(collectionControls);
         status = label("Выберите книгу для чтения и поиска.", 14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         shelf.addView(status);
@@ -120,12 +133,28 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 new ArrayList<>());
         resultList.setAdapter(resultAdapter);
         resultList.setOnItemClickListener((parent, view, position, id) ->
-                showPassage(results.get(position)));
+                showPassage(selected, results.get(position)));
         reader.addView(resultList, new LinearLayout.LayoutParams(-1, 0, 1));
         reader.setVisibility(View.GONE);
 
+        collectionResults = column();
+        collectionResults.addView(button("Назад к библиотеке", this::showShelf));
+        collectionResults.addView(label("Результаты по книгам", 20));
+        collectionStatus = label("", 14);
+        collectionStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        collectionResults.addView(collectionStatus);
+        final ListView collectionList = new ListView(this);
+        collectionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        collectionList.setAdapter(collectionAdapter);
+        collectionList.setOnItemClickListener((parent, view, position, id) ->
+                openCollectionHit(collectionHits.get(position)));
+        collectionResults.addView(collectionList, new LinearLayout.LayoutParams(-1, 0, 1));
+        collectionResults.setVisibility(View.GONE);
+
         outer.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
         outer.addView(reader, new LinearLayout.LayoutParams(-1, 0, 1));
+        outer.addView(collectionResults, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(outer);
         if (!isAppAccessLocked()) reload();
     }
@@ -232,6 +261,52 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
     }
 
+    private void searchCollection() {
+        if (busy || isAppAccessLocked()) return;
+        final String phrase = collectionQuery.getText().toString();
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
+        if (sources.isEmpty()) {
+            status.setText("Сначала импортируйте хотя бы одну книгу.");
+            return;
+        }
+        execute("Проверяю оригиналы и ищу точные фрагменты…",
+                () -> KnowledgeBookLibrarySearch.search(store, sources, phrase), summary -> {
+                    collectionHits.clear();
+                    collectionHits.addAll(summary.hits);
+                    final List<String> rows = new ArrayList<>();
+                    for (final KnowledgeBookLibrarySearch.Hit hit : summary.hits) {
+                        final KnowledgeBookText.Passage passage = hit.passage;
+                        rows.add(hit.book.title + " · " + hit.sha256.substring(0, 12) + "…\n"
+                                + passage.section + " · ¶" + passage.number + "\n"
+                                + (passage.text.length() > 180
+                                ? passage.text.substring(0, 180) + "…" : passage.text));
+                    }
+                    collectionAdapter.clear();
+                    collectionAdapter.addAll(rows);
+                    collectionAdapter.notifyDataSetChanged();
+                    collectionStatus.setText("Проверено книг: " + summary.scannedBooks
+                            + ", с совпадениями: " + summary.matchingBooks
+                            + ", найдено абзацев: " + summary.totalMatchingPassages
+                            + (summary.truncated() ? ". Показаны первые "
+                            + summary.hits.size() + "; остальные не скрыты в счётчике." : ".")
+                            + " Локальный буквальный поиск, не ответы ИИ.");
+                    selected = null;
+                    extracted = null;
+                    reader.setVisibility(View.GONE);
+                    shelf.setVisibility(View.GONE);
+                    collectionResults.setVisibility(View.VISIBLE);
+                    back.setEnabled(true);
+                });
+    }
+
+    private void openCollectionHit(final KnowledgeBookLibrarySearch.Hit hit) {
+        if (busy || isAppAccessLocked()) return;
+        execute("Повторно проверяю источник выбранной цитаты…", () -> {
+            store.verify(hit.book);
+            return true;
+        }, checked -> showPassage(hit.book, hit.passage));
+    }
+
     private void populate(final List<KnowledgeBookText.Passage> passages, final String message) {
         results.clear();
         results.addAll(passages);
@@ -246,13 +321,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resultsStatus.setText(message);
     }
 
-    private void showPassage(final KnowledgeBookText.Passage part) {
-        if (selected == null || isAppAccessLocked()) return;
-        final String quote = part.text + "\n\nИсточник: " + part.citation(selected.title)
-                + "\nSHA-256 оригинала: " + selected.file.getName().substring(0, 64);
+    private void showPassage(final KnowledgeBookStore.Book book,
+                             final KnowledgeBookText.Passage part) {
+        if (book == null || isAppAccessLocked()) return;
+        final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
+                + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
         new AlertDialog.Builder(this).setTitle(part.section + " · абзац " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton("Создать .md", (dialog, which) -> prepareCitation(part))
+                .setNeutralButton("Создать .md", (dialog, which) -> prepareCitation(book, part))
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {
                     if (isAppAccessLocked()) return;
                     final ClipboardManager clipboard = (ClipboardManager)
@@ -262,17 +338,18 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 }).show();
     }
 
-    private void prepareCitation(final KnowledgeBookText.Passage passage) {
-        if (isAppAccessLocked() || selected == null || busy) return;
+    private void prepareCitation(final KnowledgeBookStore.Book book,
+                                 final KnowledgeBookText.Passage passage) {
+        if (isAppAccessLocked() || book == null || busy) return;
         clearPendingCitation();
-        final String digest = selected.file.getName().substring(0, 64);
+        final String digest = book.file.getName().substring(0, 64);
         try {
-            pendingCitation = KnowledgeBookCitation.markdown(selected.title, digest, passage)
+            pendingCitation = KnowledgeBookCitation.markdown(book.title, digest, passage)
                     .getBytes(StandardCharsets.UTF_8);
             pendingCitationName = KnowledgeBookCitation.suggestedName(digest, passage);
-            pendingCitationSource = selected;
+            pendingCitationSource = book;
         } catch (IOException invalid) {
-            resultsStatus.setText("Цитата слишком велика или недействительна для заметки.");
+            visibleResultStatus("Цитата слишком велика или недействительна для заметки.");
             return;
         }
         new AlertDialog.Builder(this)
@@ -307,7 +384,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 || source == null || isAppAccessLocked() || busy
                 || !"content".equals(destination.getScheme())) {
             if (draft != null) Arrays.fill(draft, (byte) 0);
-            resultsStatus.setText("Сохранение цитаты отменено или заблокировано. "
+            visibleResultStatus("Сохранение цитаты отменено или заблокировано. "
                     + "Если документ уже создан через SAF, проверьте, не остался ли он пустым.");
             return;
         }
@@ -323,7 +400,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             } finally {
                 Arrays.fill(draft, (byte) 0);
             }
-        }, written -> resultsStatus.setText("Цитата сохранена в выбранный .md. "
+        }, written -> visibleResultStatus("Цитата сохранена в выбранный .md. "
                 + "Для появления в библиотеке заметок обновите индекс DPKS."));
     }
 
@@ -347,12 +424,19 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void showShelf() {
+        if (busy) {
+            visibleResultStatus("Дождитесь завершения текущей операции.");
+            return;
+        }
         ++generation;
         selected = null;
         extracted = null;
         results.clear();
         resultAdapter.clear();
+        collectionHits.clear();
+        collectionAdapter.clear();
         reader.setVisibility(View.GONE);
+        collectionResults.setVisibility(View.GONE);
         shelf.setVisibility(View.VISIBLE);
         back.setEnabled(false);
         reload();
@@ -368,6 +452,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         status.setText(message);
         if (reader != null && reader.getVisibility() == View.VISIBLE) {
             resultsStatus.setText(message);
+        } else if (collectionResults != null
+                && collectionResults.getVisibility() == View.VISIBLE) {
+            collectionStatus.setText(message);
         }
         final int id = ++generation;
         worker.submit(() -> {
@@ -389,12 +476,22 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                         resultsStatus.setText("Операция не завершена: " + problem
                                 + ". После ошибки записи SAF проверьте выбранный файл: "
                                 + "он может быть неполным.");
+                    } else if (collectionResults.getVisibility() == View.VISIBLE) {
+                        collectionStatus.setText("Операция не завершена: " + problem);
                     }
                 } else {
                     done.accept(value);
                 }
             });
         });
+    }
+
+    private void visibleResultStatus(final String message) {
+        if (collectionResults != null && collectionResults.getVisibility() == View.VISIBLE) {
+            collectionStatus.setText(message);
+        } else {
+            resultsStatus.setText(message);
+        }
     }
 
     private LinearLayout column() {

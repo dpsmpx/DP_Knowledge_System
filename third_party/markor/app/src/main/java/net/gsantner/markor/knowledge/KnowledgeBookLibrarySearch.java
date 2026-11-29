@@ -1,0 +1,107 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+
+/** Complete, bounded cross-book literal search; no persistent plaintext index or model. */
+public final class KnowledgeBookLibrarySearch {
+    public static final int MAX_BOOKS = 40;
+    public static final long MAX_TOTAL_SOURCE_BYTES = 128L * 1024 * 1024;
+    public static final int MAX_DISPLAY_HITS = 80;
+    private static final int MAX_MATCHED_PASSAGE_CHARS = 20_000;
+    private static final int MAX_QUERY_CHARS = 200;
+
+    public static final class Hit {
+        public final KnowledgeBookStore.Book book;
+        public final KnowledgeBookText.Passage passage;
+        public final String sha256;
+
+        Hit(final KnowledgeBookStore.Book source, final KnowledgeBookText.Passage part) {
+            book = source;
+            passage = part;
+            sha256 = source.file.getName().substring(0, 64);
+        }
+
+        public String citation() {
+            return passage.citation(book.title) + " · SHA-256 " + sha256;
+        }
+    }
+
+    public static final class Summary {
+        public final List<Hit> hits;
+        public final int scannedBooks;
+        public final int matchingBooks;
+        public final int totalMatchingPassages;
+
+        Summary(final List<Hit> items, final int scanned, final int matching,
+                final int total) {
+            hits = Collections.unmodifiableList(new ArrayList<>(items));
+            scannedBooks = scanned;
+            matchingBooks = matching;
+            totalMatchingPassages = total;
+        }
+
+        public boolean truncated() { return totalMatchingPassages > hits.size(); }
+    }
+
+    private KnowledgeBookLibrarySearch() { }
+
+    public static Summary search(final KnowledgeBookStore store,
+                                 final List<KnowledgeBookStore.Book> sources,
+                                 final String query) throws IOException {
+        if (store == null || sources == null || query == null) {
+            throw new IOException("Missing book search inputs");
+        }
+        final String clean = query.trim();
+        final int codepoints = clean.codePointCount(0, clean.length());
+        if (codepoints < 2 || clean.length() > MAX_QUERY_CHARS || clean.indexOf('\0') >= 0) {
+            throw new IOException("Search phrase must contain 2–200 characters");
+        }
+        if (sources.size() > MAX_BOOKS) {
+            throw new IOException("Too many books for one complete search (maximum "
+                    + MAX_BOOKS + ")");
+        }
+        long bytes = 0;
+        final List<KnowledgeBookStore.Book> sorted = new ArrayList<>(sources);
+        sorted.sort(Comparator.comparing((KnowledgeBookStore.Book b) ->
+                        b.title.toLowerCase(Locale.ROOT))
+                .thenComparing(b -> b.file.getName()));
+        for (final KnowledgeBookStore.Book book : sorted) {
+            if (book == null || book.file.length() < 0
+                    || bytes > MAX_TOTAL_SOURCE_BYTES - book.file.length()) {
+                throw new IOException("Book collection exceeds 128 MiB search budget");
+            }
+            bytes += book.file.length();
+        }
+        final String needle = clean.toLowerCase(Locale.ROOT);
+        final List<Hit> displayed = new ArrayList<>();
+        int matchingBooks = 0;
+        int total = 0;
+        for (final KnowledgeBookStore.Book book : sorted) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Search cancelled");
+            store.verify(book);
+            final KnowledgeBookText.Result extracted = KnowledgeBookText.extract(
+                    book.file, book.extension);
+            int local = 0;
+            for (final KnowledgeBookText.Passage passage : extracted.passages) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Search cancelled");
+                if (!passage.text.toLowerCase(Locale.ROOT).contains(needle)) continue;
+                if (passage.text.length() > MAX_MATCHED_PASSAGE_CHARS) {
+                    throw new IOException("Matching paragraph too large; search this book separately");
+                }
+                local++;
+                total++;
+                if (displayed.size() < MAX_DISPLAY_HITS) {
+                    displayed.add(new Hit(book, passage));
+                }
+            }
+            if (local > 0) matchingBooks++;
+        }
+        return new Summary(displayed, sorted.size(), matchingBooks, total);
+    }
+}

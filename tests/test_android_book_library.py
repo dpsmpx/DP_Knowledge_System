@@ -27,6 +27,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("НЕЗАШИФРОВАННЫМ Markdown", activity)
         self.assertIn("store.verify(source)", activity)
         self.assertIn("clearPendingCitation()", activity)
+        self.assertIn("KnowledgeBookLibrarySearch.search(store, sources, phrase)", activity)
+        self.assertIn("store.verify(hit.book)", activity)
 
     def test_source_bounds_fail_closed_without_external_xml_or_zip_extraction(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
@@ -47,6 +49,14 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('walk(files, "files/", "open"', inventory)
         self.assertIn('DOWNLOADED_DIR = "dpks-models-v1"', inventory)
         self.assertNotIn('skipInternal.add("dpks-books-v1")', inventory)
+
+    def test_collection_search_is_complete_bounded_and_discloses_truncation(self):
+        search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
+        for invariant in ("MAX_BOOKS = 40", "MAX_TOTAL_SOURCE_BYTES",
+                          "MAX_DISPLAY_HITS = 80", "totalMatchingPassages",
+                          "store.verify(book)", "KnowledgeBookText.extract(",
+                          "Search cancelled", "boolean truncated()"):
+            self.assertIn(invariant, search)
 
 
 if __name__ == "__main__":
