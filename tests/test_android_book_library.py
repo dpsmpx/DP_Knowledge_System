@@ -139,6 +139,32 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("Сохранить заметку по книге", private)
         self.assertNotIn("intent.putExtra(Intent.EXTRA_TEXT", activity)
 
+    def test_book_backlinks_are_on_demand_and_private_only_after_unlock(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        links = (JAVA / "KnowledgeBookBacklinks.java").read_text()
+        for invariant in ("Заметки и аннотации по этой книге", "showRelatedNotes()",
+                          "store.verify(book)", "KnowledgeBookBacklinks.sharedNotebook(",
+                          "KnowledgeBookBacklinks.verifiedSharedNote(",
+                          "KnowledgeDocumentActivity.open(this, file)",
+                          "intent.putExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA, sha)"):
+            self.assertIn(invariant, books)
+        for invariant in ("source.removeExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA)",
+                          "KnowledgeNotesMode.isPrivate(this)",
+                          "sessionPassword == null", "pendingBookSha",
+                          "KnowledgeBookBacklinks.privateNotes(snapshot, sha)",
+                          "discardResult(snapshot)", "clearNotes();",
+                          "relatedDialog.dismiss()"):
+            self.assertIn(invariant, private)
+        for invariant in ("MAX_SHARED_NOTES = 20_000", "MAX_SHARED_BYTES",
+                          "MAX_LINK_CANDIDATES_PER_NOTE", "getCanonicalFile()",
+                          "KnowledgeBookNoteLink.parse(", "CodingErrorAction.REPORT",
+                          "Arrays.fill(content, (byte) 0)", "PAGE_SIZE = 40",
+                          "readMatchingNote(note, sha)", "Scan cancelled"):
+            self.assertIn(invariant, links)
+        self.assertNotIn("SharedPreferences", links)
+        self.assertNotIn("Intent.EXTRA_TEXT", books)
+
     def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
         manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
         gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()

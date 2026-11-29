@@ -64,7 +64,9 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     private EditText activeEditorText;
     private AlertDialog unlockDialog;
     private AlertDialog quoteDialog;
+    private AlertDialog relatedDialog;
     private KnowledgeBookQuoteTransfer.Pending pendingBookQuote;
+    private String pendingBookSha;
     private EditText unlockText;
     private EditText unlockConfirm;
     private Uri queuedUri;
@@ -81,6 +83,11 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         store = new KnowledgePrivateNotesStore(this);
         final Intent source = getIntent();
         if (source != null) {
+            final String linkSha = source.getStringExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA);
+            source.removeExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA);
+            if (KnowledgeNotesMode.isPrivate(this) && KnowledgeBookBacklinks.validSha(linkSha)) {
+                pendingBookSha = linkSha;
+            }
             final String token = source.getStringExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN);
             source.removeExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN);
             if (KnowledgeNotesMode.isPrivate(this)) {
@@ -259,6 +266,8 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                         status.setText("Хранилище открыто · " + notes.size() + " заметок");
                         if (pendingBookQuote != null) {
                             confirmPendingBookQuote();
+                        } else if (pendingBookSha != null) {
+                            showBookRelatedNotes();
                         } else if (queuedUri != null) {
                             final Uri uri = queuedUri;
                             final int action = queuedAction;
@@ -290,6 +299,57 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         titles.clear();
         titles.addAll(new TreeMap<>(notes).keySet());
         adapter.notifyDataSetChanged();
+    }
+
+    /** Search only already-decrypted session notes, after a successful password check. */
+    private void showBookRelatedNotes() {
+        if (pendingBookSha == null || sessionPassword == null || isAppAccessLocked() || busy) {
+            return;
+        }
+        final String sha = pendingBookSha;
+        pendingBookSha = null; // One-shot request, never persisted across process death.
+        final Map<String, byte[]> snapshot = new LinkedHashMap<>();
+        for (final Map.Entry<String, byte[]> item : notes.entrySet()) {
+            snapshot.put(item.getKey(), item.getValue().clone());
+        }
+        execute("Ищу точные ссылки на книгу в разблокированных заметках…", () -> {
+            try {
+                return KnowledgeBookBacklinks.privateNotes(snapshot, sha);
+            } finally {
+                discardResult(snapshot);
+            }
+        }, summary -> showPrivateRelatedPage(summary, 0), failure ->
+                message("Поиск связей не завершён: заметки не изменены"));
+    }
+
+    private void showPrivateRelatedPage(final KnowledgeBookBacklinks.Summary matches,
+                                        final int pageIndex) {
+        if (sessionPassword == null || isAppAccessLocked() || busy) return;
+        final int pages = KnowledgeBookBacklinks.pageCount(matches);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Заметки по книге · " + matches.names.size())
+                .setNegativeButton("Закрыть", null);
+        if (pages == 0) {
+            dialog.setMessage("В зашифрованном блокноте проверено заметок: "
+                    + matches.scannedNotes + ". Точных ссылок на книгу не найдено.");
+        } else {
+            final java.util.List<String> page = KnowledgeBookBacklinks.page(matches, pageIndex);
+            dialog.setTitle("Заметки по книге · " + matches.names.size() + " · "
+                    + (pageIndex + 1) + "/" + pages)
+                    .setItems(page.toArray(new String[0]), (ignored, index) -> {
+                        if (sessionPassword != null && !isAppAccessLocked()) editNote(page.get(index));
+                    });
+            if (pageIndex > 0) dialog.setNeutralButton("Назад", (ignored, which) ->
+                    showPrivateRelatedPage(matches, pageIndex - 1));
+            if (pageIndex + 1 < pages) dialog.setPositiveButton("Далее", (ignored, which) ->
+                    showPrivateRelatedPage(matches, pageIndex + 1));
+        }
+        final AlertDialog shown = dialog.create();
+        relatedDialog = shown;
+        shown.setOnDismissListener(d -> {
+            if (relatedDialog == shown) relatedDialog = null;
+        });
+        shown.show();
     }
 
     /** Explicit opt-in: only an unlocked session can commit the incoming book note. */
@@ -673,6 +733,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         if (unlockConfirm != null) unlockConfirm.getText().clear();
         if (unlockDialog != null) unlockDialog.dismiss();
         if (quoteDialog != null) quoteDialog.dismiss();
+        if (relatedDialog != null) relatedDialog.dismiss();
         clearPendingBookQuote();
         // Do not leave unlocked text/password in an Activity while in background.
         clearNotes();

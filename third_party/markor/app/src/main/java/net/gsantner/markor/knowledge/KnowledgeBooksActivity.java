@@ -28,6 +28,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import net.gsantner.markor.activity.MarkorBaseActivity;
+import net.gsantner.markor.model.AppSettings;
 
 import java.io.File;
 import java.io.IOException;
@@ -141,6 +142,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         bookTitle = label("", 20);
         reader.addView(bookTitle);
         reader.addView(button("Библиографическая карточка", this::showBibliography));
+        reader.addView(button("Заметки и аннотации по этой книге", this::showRelatedNotes));
         reader.addView(button("Разделы книги · перейти", this::showSections));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
@@ -442,6 +444,69 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private static void appendBibliographicField(final StringBuilder card,
                                                  final String label, final String value) {
         if (value != null) card.append(label).append(": ").append(value).append('\n');
+    }
+
+    /** Only the source digest crosses to the encrypted notebook, never its plaintext. */
+    private void showRelatedNotes() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final String sha = book.file.getName().substring(0, 64);
+        if (KnowledgeNotesMode.isPrivate(this)) {
+            execute("Проверяю книгу перед открытием зашифрованного блокнота…", () -> {
+                store.verify(book);
+                return true;
+            }, checked -> {
+                if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA, sha);
+                startActivity(intent);
+            });
+        } else {
+            final File notebook = AppSettings.get(this).getNotebookDirectory();
+            execute("Проверяю Markdown-ссылки в общей папке без создания индекса…", () -> {
+                store.verify(book);
+                return KnowledgeBookBacklinks.sharedNotebook(notebook, sha);
+            }, summary -> showSharedRelatedPage(book, notebook, sha, summary, 0));
+        }
+    }
+
+    private void showSharedRelatedPage(final KnowledgeBookStore.Book book,
+                                       final File notebook, final String sha,
+                                       final KnowledgeBookBacklinks.Summary matches,
+                                       final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final int pages = KnowledgeBookBacklinks.pageCount(matches);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Связанные заметки · " + matches.names.size())
+                .setNegativeButton("Закрыть", null);
+        if (pages == 0) {
+            dialog.setMessage("В общей папке проверено Markdown/TXT-файлов: "
+                    + matches.scannedNotes + ". Ссылок на эту книгу не найдено. "
+                    + "Экспортированные через SAF файлы вне общей папки не сканируются.");
+        } else {
+            final List<String> names = KnowledgeBookBacklinks.page(matches, pageIndex);
+            dialog.setTitle("Связанные заметки · " + matches.names.size() + " · "
+                    + (pageIndex + 1) + "/" + pages)
+                    .setItems(names.toArray(new String[0]), (ignored, index) ->
+                            openSharedRelatedNote(book, notebook, sha, names.get(index)));
+            if (pageIndex > 0) dialog.setNeutralButton("Назад", (ignored, which) ->
+                    showSharedRelatedPage(book, notebook, sha, matches, pageIndex - 1));
+            if (pageIndex + 1 < pages) dialog.setPositiveButton("Далее", (ignored, which) ->
+                    showSharedRelatedPage(book, notebook, sha, matches, pageIndex + 1));
+        }
+        dialog.show();
+    }
+
+    private void openSharedRelatedNote(final KnowledgeBookStore.Book book,
+                                       final File notebook, final String sha,
+                                       final String relativeName) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        execute("Повторно проверяю книгу и Markdown-ссылку…", () -> {
+            store.verify(book);
+            return KnowledgeBookBacklinks.verifiedSharedNote(notebook, relativeName, sha);
+        }, file -> KnowledgeDocumentActivity.open(this, file));
     }
 
     @Nullable
