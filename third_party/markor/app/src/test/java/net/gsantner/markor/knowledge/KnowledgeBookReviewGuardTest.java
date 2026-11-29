@@ -90,6 +90,24 @@ public class KnowledgeBookReviewGuardTest {
         assertTrue(KnowledgeBookReviewGuard.isBookGenerated("book-quote-old.md", "Не цитата"));
     }
 
+    @Test public void quotedBookUriCannotShadowCanonicalCitationLink() throws Exception {
+        final KnowledgeBookStore store = store();
+        final String decoy = KnowledgeBookNoteLink.create("a".repeat(64),
+                new KnowledgeBookText.Passage("Чужая глава", 1, "Другой текст"));
+        final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(
+                ("Буквальная ссылка из книги: " + decoy + "\n\nДругой абзац")
+                        .getBytes(StandardCharsets.UTF_8)), "Ссылки.md");
+        final String originalSha = book.file.getName().substring(0, 64);
+        final KnowledgeBookText.Passage first = passage(book);
+        final String markdown = KnowledgeBookDecisionDraft.markdown(book.title, originalSha,
+                first, "Смысл ссылки", "Проверить контекст");
+        assertEquals(decoy, KnowledgeBookNoteLink.findFirst(markdown).uri);
+        assertTrue(KnowledgeBookReviewGuard.verify(store, "book-review-links.md", markdown));
+
+        final String canonical = KnowledgeBookNoteLink.create(originalSha, first);
+        reject(store, "book-review-links.md", markdown.replace(canonical, decoy));
+    }
+
     private void reject(final KnowledgeBookStore store, final String path, final String markdown)
             throws Exception {
         try {
