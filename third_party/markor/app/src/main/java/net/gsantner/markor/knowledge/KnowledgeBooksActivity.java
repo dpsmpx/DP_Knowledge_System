@@ -749,8 +749,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                         final KnowledgeBookText.Passage passage = hit.passage;
                         rows.add(hit.book.title + " · " + hit.sha256.substring(0, 12) + "…\n"
                                 + passage.section + " · " + passage.unit + " " + passage.number + "\n"
-                                + (passage.text.length() > 180
-                                ? passage.text.substring(0, 180) + "…" : passage.text));
+                                + KnowledgeBookSearchSnippet.preview(passage.text, phrase, 180));
                     }
                     collectionAdapter.clear();
                     collectionAdapter.addAll(rows);
@@ -786,7 +785,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final List<String> rows = new ArrayList<>();
         for (final KnowledgeBookText.Passage p : passages) {
             rows.add(p.section + " · " + p.unit + " " + p.number + "\n"
-                    + (p.text.length() > 240 ? p.text.substring(0, 240) + "…" : p.text));
+                    + KnowledgeBookSearchSnippet.preview(p.text, activePassageQuery, 240));
         }
         resultAdapter.clear();
         resultAdapter.addAll(rows);

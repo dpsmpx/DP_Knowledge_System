@@ -28,6 +28,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("store.verify(source)", activity)
         self.assertIn("clearPendingCitation()", activity)
         self.assertIn("KnowledgeBookLibrarySearch.searchPage(store, sources, phrase,", activity)
+        self.assertIn("KnowledgeBookSearchSnippet.preview(passage.text, phrase, 180)", activity)
+        self.assertIn("KnowledgeBookSearchSnippet.preview(p.text, activePassageQuery, 240)", activity)
         self.assertIn("showCollectionPage(activeCollectionQuery, collectionPageIndex + 1)", activity)
         self.assertIn("showCollectionPage(activeCollectionQuery, collectionPageIndex - 1)", activity)
         self.assertIn("store.verify(hit.book)", activity)
