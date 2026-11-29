@@ -78,6 +78,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private KnowledgeBookStore.Book pendingCitationSource;
     private KnowledgeBookNoteLink.Reference pendingSourceLink;
     private EditText activeAnnotationInput;
+    private EditText activeDecisionChecksInput;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { showShelf(); }
     };
@@ -756,9 +757,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (busy || isAppAccessLocked()) return;
         new AlertDialog.Builder(this).setTitle("Создать заметку по фрагменту")
                 .setItems(new String[]{"Только подтверждённая цитата",
-                        "Цитата и моя аннотация"}, (dialog, choice) -> {
+                        "Цитата и моя аннотация",
+                        "Черновик утверждения для проверки в DPKS"}, (dialog, choice) -> {
                     if (choice == 0) chooseNoteDestination(book, passage, null);
-                    else promptAnnotation(book, passage);
+                    else if (choice == 1) promptAnnotation(book, passage);
+                    else promptDecisionDraft(book, passage);
                 }).show();
     }
 
@@ -771,14 +774,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         input.setHint("Ваши мысли, вопросы или выводы — отдельно от цитаты");
         input.setMinLines(4);
         input.setMaxLines(8);
-        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
-                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
-                KnowledgeBookAnnotation.MAX_CHARS)});
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-            input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        }
+        configureProtectedInput(input, KnowledgeBookAnnotation.MAX_CHARS);
         new AlertDialog.Builder(this).setTitle("Моя аннотация · до 4000 символов")
                 .setMessage("Аннотация сохраняется как ваш текст, а не факт из книги или ответ ИИ. "
                         + "Сначала выберите приватный или открытый путь сохранения.")
@@ -797,26 +793,92 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 }).setOnDismissListener(dialog -> clearAnnotationDraft()).show();
     }
 
+    /** A human-authored candidate: no automatic entry in the authoritative decision journal. */
+    private void promptDecisionDraft(final KnowledgeBookStore.Book book,
+                                     final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        clearAnnotationDraft();
+        final LinearLayout fields = column();
+        final EditText claim = new EditText(this);
+        claim.setHint("Ваше утверждение или гипотеза · до 1500 символов");
+        claim.setMinLines(3);
+        claim.setMaxLines(6);
+        configureProtectedInput(claim, KnowledgeBookDecisionDraft.MAX_CLAIM_CHARS);
+        activeAnnotationInput = claim;
+        fields.addView(claim);
+        final EditText checks = new EditText(this);
+        checks.setHint("Что нужно проверить, контраргументы · до 2000 (необязательно)");
+        checks.setMinLines(3);
+        checks.setMaxLines(6);
+        configureProtectedInput(checks, KnowledgeBookDecisionDraft.MAX_CHECKS_CHARS);
+        activeDecisionChecksInput = checks;
+        fields.addView(checks);
+        new AlertDialog.Builder(this)
+                .setTitle("Черновик для проверки, не принятое решение")
+                .setMessage("Источник и цитата будут проверены при сохранении. "
+                        + "Заметка не попадёт в журнал решений и не станет доказанным фактом. "
+                        + "Для подтверждения потребуется отдельная ручная проверка DPKS.")
+                .setView(fields)
+                .setNegativeButton("Отменить", (dialog, which) -> clearAnnotationDraft())
+                .setOnCancelListener(dialog -> clearAnnotationDraft())
+                .setPositiveButton("Продолжить", (dialog, which) -> {
+                    final String userClaim = claim.getText().toString();
+                    final String userChecks = checks.getText().toString();
+                    clearAnnotationDraft();
+                    try {
+                        KnowledgeBookDecisionDraft.validatedClaim(userClaim);
+                        KnowledgeBookDecisionDraft.validatedChecks(userChecks);
+                        chooseNoteDestination(book, passage, null, userClaim, userChecks);
+                    } catch (IOException invalid) {
+                        visibleResultStatus("Черновик должен содержать утверждение до 1500 "
+                                + "символов; план проверки — до 2000.");
+                    }
+                }).setOnDismissListener(dialog -> clearAnnotationDraft()).show();
+    }
+
+    private void configureProtectedInput(final EditText input, final int maxChars) {
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxChars)});
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        }
+    }
+
     private void clearAnnotationDraft() {
         if (activeAnnotationInput != null) {
             activeAnnotationInput.setText("");
             activeAnnotationInput = null;
+        }
+        if (activeDecisionChecksInput != null) {
+            activeDecisionChecksInput.setText("");
+            activeDecisionChecksInput = null;
         }
     }
 
     private void chooseNoteDestination(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage,
                                        @Nullable final String annotation) {
+        chooseNoteDestination(book, passage, annotation, null, null);
+    }
+
+    private void chooseNoteDestination(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim,
+                                       @Nullable final String checks) {
         if (busy || isAppAccessLocked()) return;
         if (!KnowledgeNotesMode.isPrivate(this)) {
-            prepareCitation(book, passage, annotation);
+            prepareCitation(book, passage, annotation, userClaim, checks);
             return;
         }
         new AlertDialog.Builder(this).setTitle("Куда сохранить заметку?")
                 .setItems(new String[]{"В зашифрованные заметки DPKS",
                         "Открытый .md через SAF"}, (dialog, choice) -> {
-                    if (choice == 0) sendCitationToPrivate(book, passage, annotation);
-                    else prepareCitation(book, passage, annotation);
+                    if (choice == 0) sendCitationToPrivate(book, passage,
+                            annotation, userClaim, checks);
+                    else prepareCitation(book, passage, annotation, userClaim, checks);
                 }).show();
     }
 
@@ -834,10 +896,29 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 : KnowledgeBookAnnotation.suggestedName(sha256, passage);
     }
 
+    private static String noteMarkdown(final String title, final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim,
+                                       @Nullable final String checks) throws IOException {
+        return userClaim == null ? noteMarkdown(title, sha256, passage, annotation)
+                : KnowledgeBookDecisionDraft.markdown(title, sha256, passage, userClaim, checks);
+    }
+
+    private static String noteFilename(final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim) throws IOException {
+        return userClaim == null ? noteFilename(sha256, passage, annotation)
+                : KnowledgeBookDecisionDraft.suggestedName(sha256, passage);
+    }
+
     /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
     private void sendCitationToPrivate(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage,
-                                       @Nullable final String annotation) {
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim,
+                                       @Nullable final String checks) {
         if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
         execute("Проверяю SHA-256 первоисточника…", () -> {
             store.verify(book);
@@ -848,17 +929,18 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             byte[] markdown = null;
             String token = null;
             try {
-                markdown = noteMarkdown(book.title, digest, passage, annotation)
+                markdown = noteMarkdown(book.title, digest, passage,
+                        annotation, userClaim, checks)
                         .getBytes(StandardCharsets.UTF_8);
                 token = KnowledgeBookQuoteTransfer.stage(
-                        noteFilename(digest, passage, annotation), markdown);
+                        noteFilename(digest, passage, annotation, userClaim), markdown);
                 final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
                 intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
                 startActivity(intent);
                 visibleResultStatus("Откройте зашифрованный блокнот и подтвердите сохранение.");
             } catch (IOException | RuntimeException failed) {
                 if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
-                visibleResultStatus("Не удалось передать цитату в приватные заметки.");
+                visibleResultStatus("Не удалось передать заметку в приватный блокнот.");
             } finally {
                 if (markdown != null) Arrays.fill(markdown, (byte) 0);
             }
@@ -867,14 +949,17 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void prepareCitation(final KnowledgeBookStore.Book book,
                                  final KnowledgeBookText.Passage passage,
-                                 @Nullable final String annotation) {
+                                 @Nullable final String annotation,
+                                 @Nullable final String userClaim,
+                                 @Nullable final String checks) {
         if (isAppAccessLocked() || book == null || busy) return;
         clearPendingCitation();
         final String digest = book.file.getName().substring(0, 64);
         try {
-            pendingCitation = noteMarkdown(book.title, digest, passage, annotation)
+            pendingCitation = noteMarkdown(book.title, digest, passage,
+                    annotation, userClaim, checks)
                     .getBytes(StandardCharsets.UTF_8);
-            pendingCitationName = noteFilename(digest, passage, annotation);
+            pendingCitationName = noteFilename(digest, passage, annotation, userClaim);
             pendingCitationSource = book;
         } catch (IOException invalid) {
             visibleResultStatus("Цитата или аннотация слишком велика или недействительна.");

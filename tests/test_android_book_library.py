@@ -165,6 +165,26 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("SharedPreferences", links)
         self.assertNotIn("Intent.EXTRA_TEXT", books)
 
+    def test_decision_draft_from_book_never_auto_commits_authoritative_knowledge(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        draft = (JAVA / "KnowledgeBookDecisionDraft.java").read_text()
+        for invariant in ("Черновик утверждения для проверки в DPKS",
+                          "promptDecisionDraft(book, passage)",
+                          "KnowledgeBookDecisionDraft.validatedClaim(userClaim)",
+                          "KnowledgeBookDecisionDraft.validatedChecks(userChecks)",
+                          "KnowledgeBookDecisionDraft.markdown(title, sha256, passage, userClaim, checks)",
+                          "KnowledgeBookDecisionDraft.suggestedName(sha256, passage)",
+                          "sendCitationToPrivate(book, passage,", "Intent.ACTION_CREATE_DOCUMENT",
+                          "clearAnnotationDraft();", "@Override protected void onStop()"):
+            self.assertIn(invariant, books)
+        for invariant in ("MAX_CLAIM_CHARS = 1_500", "MAX_CHECKS_CHARS = 2_000",
+                          "MAX_MARKDOWN_BYTES = 96_000", "KnowledgeBookCitation.markdown(",
+                          "KnowledgeBookCitation.escape(line)",
+                          "черновик; не принято и не доказано", "вне журнала решений"):
+            self.assertIn(invariant, draft)
+        self.assertNotIn("KnowledgePythonBridge", draft)
+        self.assertNotIn("KnowledgePythonBridge.confirm", books)
+
     def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
         manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
         gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()
