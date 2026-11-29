@@ -45,7 +45,7 @@ cp ks.example.json ks.json
 
 Android-приложение для управления крупной Markdown-библиотекой, редактором, поиском, связями и проверяемыми решениями. Интеграционная ветка объединяет Android-форк Markor, Python-ядро и журнал ручных решений, офлайн-индексацию, опциональные эмбеддинги M3, системную блокировку приложения, общие или зашифрованные заметки, SAF-миграцию, ручные обновления и библиотеку книг с цитатами. **Автоматическое принятие фактов запрещено**; исходник и интерпретация пользователя разделены.
 
-Стек [#7](https://github.com/dpsmpx/DP_Knowledge_System/pull/7) → [#76](https://github.com/dpsmpx/DP_Knowledge_System/pull/76) → [#292–296](https://github.com/dpsmpx/DP_Knowledge_System/pull/292) → [#298](https://github.com/dpsmpx/DP_Knowledge_System/pull/298) остаётся **кандидатом на интеграцию**, пока не пройдены реальные UI/SAF, приватные и аппаратные проверки. DPLearn не объединяется с DPKS без отдельного решения владельца. Подробности — [план Android](docs/ANDROID_ROADMAP.md) и [книги](docs/BOOK_LIBRARY.md).
+Стек [#7](https://github.com/dpsmpx/DP_Knowledge_System/pull/7) → [#76](https://github.com/dpsmpx/DP_Knowledge_System/pull/76) → [#292–296](https://github.com/dpsmpx/DP_Knowledge_System/pull/292) → [#298](https://github.com/dpsmpx/DP_Knowledge_System/pull/298) остаётся **кандидатом на интеграцию**, пока не пройдены реальные UI/SAF, приватные и аппаратные проверки. DPLearn не объединяется с DPKS без отдельного решения владельца. Подробности — [единая приёмка](docs/INTEGRATION_ACCEPTANCE.md), [план Android](docs/ANDROID_ROADMAP.md) и [книги](docs/BOOK_LIBRARY.md).
 
 ## Безопасность и происхождение
 

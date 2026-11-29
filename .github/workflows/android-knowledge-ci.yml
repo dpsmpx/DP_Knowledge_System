@@ -85,6 +85,8 @@ jobs:
           package_name="$("${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools/35.0.0/aapt" \
             dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
           test "$package_name" = 'com.dpsmpx.dpks'
+      - name: Reject user data, secret keys and downloaded models in debug APK
+        run: python3 scripts/ci_verify_apk_privacy.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
       - name: Verify embedded Python runtime payload
         run: |
           apk=$(find third_party/markor/app/build/outputs/apk/flavorDefault/debug -name '*.apk' -print -quit)
