@@ -102,7 +102,7 @@ jobs:
           mkdir -p "$output"
           cp -- "${apks[0]}" "$output/dpks-integration-debug.apk"
           (cd "$output" && sha256sum dpks-integration-debug.apk > SHA256SUMS)
-          printf '%s\\n' "$GITHUB_SHA" > "$output/SOURCE_COMMIT"
+          printf '%s\n' "$GITHUB_SHA" > "$output/SOURCE_COMMIT"
       - name: Upload verified debug QA candidate (not a release)
         uses: actions/upload-artifact@v4
         with:
