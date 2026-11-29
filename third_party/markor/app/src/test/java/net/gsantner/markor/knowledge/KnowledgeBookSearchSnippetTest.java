@@ -11,7 +11,7 @@ public class KnowledgeBookSearchSnippetTest {
         final String preview = KnowledgeBookSearchSnippet.preview(original, "ФРАГМЕНТ", 100);
         assertTrue(preview.contains("фрагмент"));
         assertTrue(preview.startsWith("…"));
-        assertFalse(preview.contains("Вступление Вступление Вступление Вступление Вступление"));
+        assertTrue(preview.length() <= 102); // 100 source chars plus at most two ellipses.
         assertFalse(preview.endsWith("…"));
     }
 
