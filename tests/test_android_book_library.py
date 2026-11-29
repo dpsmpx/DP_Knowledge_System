@@ -175,6 +175,19 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn('http://', metadata)
         self.assertNotIn('HttpsURLConnection', metadata)
 
+    def test_pdf_bibliography_reuses_bounded_private_pdf_parser(self):
+        pdf = (JAVA / "KnowledgePdfText.java").read_text()
+        metadata = (JAVA / "KnowledgeBookMetadata.java").read_text()
+        self.assertIn('if ("pdf".equals(extension)) return KnowledgePdfText.readMetadata(source)', metadata)
+        for invariant in ("PDDocument.load(source, memory)", "MAX_SCRATCH_BYTES",
+                          "document.isEncrypted()", "canExtractContent()",
+                          "KnowledgeBookPdfPages.MAX_PAGES", "Thread.currentThread().isInterrupted()",
+                          "PDDocumentInformation", "getCreationDate()", "getLanguage()",
+                          "KnowledgeBookMetadata.cleanEmbeddedField("):
+            self.assertIn(invariant, pdf)
+        self.assertNotIn("getProducer()", pdf)
+        self.assertNotIn("getCreator()", pdf)
+        self.assertIn("MAX_VALUE_CHARS", metadata)
 
 if __name__ == "__main__":
     unittest.main()

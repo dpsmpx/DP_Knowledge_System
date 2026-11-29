@@ -82,12 +82,21 @@ public final class KnowledgeBookMetadata {
                 return handler.result();
             }
         }
+        if ("pdf".equals(extension)) return KnowledgePdfText.readMetadata(source);
         // Plain text / Markdown have no standard embedded bibliography in this slice.
-        // PDF document properties are a future, separately bounded PdfBox-Android step.
         return empty();
     }
 
     private static Fields empty() { return new Fields(null, null, null, null, null); }
+
+    /** Sanitize bounded, untrusted PDF properties exactly as XML bibliographic fields. */
+    static String cleanEmbeddedField(final String value) throws IOException {
+        if (value == null) return null;
+        if (value.length() > MAX_VALUE_CHARS) {
+            throw new IOException("Bibliographic field exceeds length limit");
+        }
+        return MetadataHandler.safeText(value);
+    }
 
     private static String tag(final String local, final String qname) {
         if (local != null && !local.isEmpty()) return local;

@@ -91,6 +91,18 @@ public class KnowledgeBookMetadataTest {
         reject(zip("unsafe.docx", entries), "docx");
     }
 
+
+    @Test public void untrustedPdfFieldsAreBoundedAndSafeForDisplay() throws Exception {
+        assertEquals("ABC Title", KnowledgeBookMetadata.cleanEmbeddedField(
+                "  ABC\u202e\n Title  "));
+        assertNull(KnowledgeBookMetadata.cleanEmbeddedField(" \u202e "));
+        assertNull(KnowledgeBookMetadata.cleanEmbeddedField(null));
+        try {
+            KnowledgeBookMetadata.cleanEmbeddedField("X".repeat(241));
+            fail("Overlong PDF title accepted");
+        } catch (IOException expected) { /* Fail closed. */ }
+    }
+
     private File write(final String name, final String text) throws Exception {
         final File file = temp.newFile(name);
         try (FileOutputStream out = new FileOutputStream(file)) {
