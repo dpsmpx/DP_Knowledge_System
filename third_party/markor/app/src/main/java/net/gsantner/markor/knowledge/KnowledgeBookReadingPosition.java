@@ -1,7 +1,7 @@
 /* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
 package net.gsantner.markor.knowledge;
 
-/** Bounded, content-addressed identity for the last opened book fragment, not a read receipt. */
+/** Content-addressed identity for the last opened book fragment, not a read receipt. */
 public final class KnowledgeBookReadingPosition {
     private KnowledgeBookReadingPosition() { }
 
@@ -12,8 +12,9 @@ public final class KnowledgeBookReadingPosition {
         return "last_opened_" + bookFileName;
     }
 
-    /** Invalid or obsolete positions never open another fragment by accident. */
-    public static int validIndex(final int savedIndex, final int passageCount) {
-        return savedIndex >= 0 && savedIndex < passageCount ? savedIndex : -1;
+    /** A cross-book or malformed reference must never restore a fragment. */
+    public static boolean matchesSource(final String bookFileName, final String sourceSha256) {
+        return key(bookFileName) != null && sourceSha256 != null
+                && bookFileName.substring(0, 64).equals(sourceSha256);
     }
 }

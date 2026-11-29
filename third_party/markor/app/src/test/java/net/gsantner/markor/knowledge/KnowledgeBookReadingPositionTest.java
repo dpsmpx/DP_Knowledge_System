@@ -21,12 +21,12 @@ public class KnowledgeBookReadingPositionTest {
         assertNull(KnowledgeBookReadingPosition.key(HASH.toUpperCase() + ".epub"));
     }
 
-    @Test public void invalidOrStalePositionNeverPointsAtWrongPassage() {
-        assertEquals(0, KnowledgeBookReadingPosition.validIndex(0, 1));
-        assertEquals(9, KnowledgeBookReadingPosition.validIndex(9, 10));
-        assertEquals(-1, KnowledgeBookReadingPosition.validIndex(-1, 10));
-        assertEquals(-1, KnowledgeBookReadingPosition.validIndex(10, 10));
-        assertEquals(-1, KnowledgeBookReadingPosition.validIndex(0, 0));
-        assertEquals(-1, KnowledgeBookReadingPosition.validIndex(Integer.MAX_VALUE, 10));
+    @Test public void staleOrCrossBookReferenceNeverRestoresAnotherOriginal() {
+        assertTrue(KnowledgeBookReadingPosition.matchesSource(HASH + ".epub", HASH));
+        assertFalse(KnowledgeBookReadingPosition.matchesSource(HASH + ".epub",
+                "0".repeat(64)));
+        assertFalse(KnowledgeBookReadingPosition.matchesSource("Private.epub", HASH));
+        assertFalse(KnowledgeBookReadingPosition.matchesSource(HASH + ".epub", "short"));
+        assertFalse(KnowledgeBookReadingPosition.matchesSource(HASH + ".epub", null));
     }
 }

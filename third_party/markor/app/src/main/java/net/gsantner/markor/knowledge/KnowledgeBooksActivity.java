@@ -321,23 +321,37 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
     }
 
-    private int savedReadingIndex(final KnowledgeBookStore.Book book,
-                                  final KnowledgeBookText.Result text) {
+    @Nullable
+    private KnowledgeBookText.Passage savedReadingPassage(final KnowledgeBookStore.Book book,
+                                                          final KnowledgeBookText.Result text) {
         final String key = KnowledgeBookReadingPosition.key(book.file.getName());
-        if (key == null || text == null) return -1;
-        return KnowledgeBookReadingPosition.validIndex(
-                getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE).getInt(key, -1),
-                text.passages.size());
+        if (key == null || text == null) return null;
+        final String uri;
+        try {
+            uri = getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                    .getString(key, null);
+        } catch (ClassCastException obsoleteOrDamaged) {
+            // Older snapshots may have stored an index; never guess which passage it was.
+            return null;
+        }
+        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(uri);
+        if (reference == null || !KnowledgeBookReadingPosition.matchesSource(
+                book.file.getName(), reference.originalSha256)) return null;
+        try {
+            // Verify the complete passage fingerprint, not its position in a parser revision.
+            return KnowledgeBookNoteLink.findVerifiedPassage(text, reference);
+        } catch (IOException stale) {
+            return null;
+        }
     }
 
     private void updateReadingPosition(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Result text) {
-        final int position = savedReadingIndex(book, text);
-        resumeButton.setEnabled(position >= 0);
-        if (position < 0) {
+        final KnowledgeBookText.Passage passage = savedReadingPassage(book, text);
+        resumeButton.setEnabled(passage != null);
+        if (passage == null) {
             readingPosition.setText("Место чтения ещё не сохранено. Откройте фрагмент.");
         } else {
-            final KnowledgeBookText.Passage passage = text.passages.get(position);
             readingPosition.setText("Последний открытый фрагмент: " + passage.section
                     + " · " + passage.unit + " " + passage.number
                     + ". Это не отметка об освоении или прочтении всей книги.");
@@ -346,23 +360,28 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void resumeReading() {
         if (busy || selected == null || extracted == null || isAppAccessLocked()) return;
-        final int index = savedReadingIndex(selected, extracted);
-        if (index < 0) {
+        final KnowledgeBookText.Passage passage = savedReadingPassage(selected, extracted);
+        if (passage == null) {
             updateReadingPosition(selected, extracted);
             return;
         }
-        showPassage(selected, extracted.passages.get(index));
+        showPassage(selected, passage);
     }
 
     private void rememberOpenedPassage(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage) {
         if (selected == null || extracted == null || isAppAccessLocked()
                 || !selected.file.getName().equals(book.file.getName())) return;
-        final int index = extracted.passages.indexOf(passage);
         final String key = KnowledgeBookReadingPosition.key(book.file.getName());
-        if (index < 0 || key == null) return;
+        if (!extracted.passages.contains(passage) || key == null) return;
+        final String reference;
+        try {
+            reference = KnowledgeBookNoteLink.create(book.file.getName().substring(0, 64), passage);
+        } catch (IOException invalid) {
+            return;
+        }
         getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
-                .edit().putInt(key, index).apply();
+                .edit().putString(key, reference).apply();
         updateReadingPosition(book, extracted);
     }
 
