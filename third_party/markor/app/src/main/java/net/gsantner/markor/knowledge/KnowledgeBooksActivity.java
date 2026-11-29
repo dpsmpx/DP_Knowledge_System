@@ -32,7 +32,9 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -137,6 +139,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
         resumeButton.setEnabled(false);
         reader.addView(resumeButton);
+        reader.addView(button("Закладки этой книги", this::showBookmarks));
         query = new EditText(this);
         query.setSingleLine(true);
         query.setHint("Найти слова в этой книге");
@@ -151,6 +154,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resultList.setAdapter(resultAdapter);
         resultList.setOnItemClickListener((parent, view, position, id) ->
                 showPassage(selected, results.get(position)));
+        resultList.setOnItemLongClickListener((parent, view, position, id) -> {
+            toggleBookmark(selected, results.get(position));
+            return true;
+        });
         reader.addView(resultList, new LinearLayout.LayoutParams(-1, 0, 1));
         reader.setVisibility(View.GONE);
 
@@ -368,6 +375,100 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         showPassage(selected, passage);
     }
 
+    /** Stored bookmarks are opaque, app-private references and are validated on each display. */
+    private Set<String> savedBookmarks(final KnowledgeBookStore.Book book) throws IOException {
+        final String key = KnowledgeBookBookmarks.key(book.file.getName());
+        if (key == null) throw new IOException("Invalid book identity");
+        try {
+            final Set<String> stored = getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES,
+                    MODE_PRIVATE).getStringSet(key, null);
+            return stored == null ? new HashSet<>() : new HashSet<>(stored);
+        } catch (ClassCastException malformed) {
+            throw new IOException("Invalid saved bookmarks", malformed);
+        }
+    }
+
+    private void toggleBookmark(final KnowledgeBookStore.Book book,
+                                final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null
+                || book == null || !selected.file.getName().equals(book.file.getName())
+                || !extracted.passages.contains(passage)) return;
+        execute("Проверяю книгу перед изменением закладки…", () -> {
+            store.verify(book);
+            return KnowledgeBookBookmarks.reference(book.file.getName(), passage);
+        }, reference -> {
+            final String key = KnowledgeBookBookmarks.key(book.file.getName());
+            if (key == null) return;
+            final Set<String> saved;
+            try { saved = savedBookmarks(book); }
+            catch (IOException invalid) {
+                resultsStatus.setText("Данные закладок повреждены: " + invalid.getMessage());
+                return;
+            }
+            final boolean removed = saved.remove(reference);
+            if (!removed && saved.size() >= KnowledgeBookBookmarks.MAX_BOOKMARKS) {
+                resultsStatus.setText("Не более " + KnowledgeBookBookmarks.MAX_BOOKMARKS
+                        + " закладок на книгу. Удалите ненужные или устаревшие.");
+                return;
+            }
+            if (!removed) saved.add(reference);
+            getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                    .edit().putStringSet(key, saved).apply();
+            resultsStatus.setText((removed ? "Закладка удалена." : "Закладка добавлена.")
+                    + " Откройте «Закладки этой книги» для перехода к сохранённым местам.");
+        });
+    }
+
+    private void showBookmarks() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал и отпечатки закладок…", () -> {
+            store.verify(book);
+            return KnowledgeBookBookmarks.resolve(book.file.getName(), text, savedBookmarks(book));
+        }, checked -> {
+            final List<KnowledgeBookText.Passage> passages = checked.passages;
+            final String[] labels = new String[passages.size()];
+            for (int i = 0; i < passages.size(); i++) {
+                final KnowledgeBookText.Passage passage = passages.get(i);
+                labels[i] = passage.section + " · " + passage.unit + " " + passage.number;
+            }
+            final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle("Закладки · " + passages.size())
+                    .setNegativeButton(android.R.string.cancel, null);
+            if (labels.length > 0) dialog.setItems(labels,
+                    (ignored, index) -> showPassage(book, passages.get(index)));
+            else dialog.setMessage("Закладок с проверяемыми фрагментами пока нет. "
+                    + "Удерживайте нужный фрагмент в списке результатов книги.");
+            if (checked.staleCount > 0) {
+                resultsStatus.setText("Недоступных или устаревших закладок: "
+                        + checked.staleCount + ". Они не показаны как проверенные.");
+                dialog.setNeutralButton("Очистить устаревшие…", (ignored, which) ->
+                        confirmCleanStaleBookmarks(book, checked));
+            }
+            dialog.show();
+        });
+    }
+
+    private void confirmCleanStaleBookmarks(final KnowledgeBookStore.Book book,
+                                            final KnowledgeBookBookmarks.Checked checked) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        new AlertDialog.Builder(this).setTitle("Удалить недоступные закладки?")
+                .setMessage("Будут сохранены только " + checked.validReferences.size()
+                        + " закладок, совпадающих с проверенными фрагментами этой книги. "
+                        + "Оригинал книги и заметки не изменятся.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Удалить недоступные", (dialog, which) -> {
+                    if (isAppAccessLocked()) return;
+                    final String key = KnowledgeBookBookmarks.key(book.file.getName());
+                    if (key == null) return;
+                    getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                            .edit().putStringSet(key, new HashSet<>(checked.validReferences)).apply();
+                    resultsStatus.setText("Недоступные закладки удалены по вашему подтверждению.");
+                }).show();
+    }
+
     private void rememberOpenedPassage(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage) {
         if (selected == null || extracted == null || isAppAccessLocked()
@@ -442,7 +543,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resultAdapter.clear();
         resultAdapter.addAll(rows);
         resultAdapter.notifyDataSetChanged();
-        resultsStatus.setText(message);
+        resultsStatus.setText(message + " Удерживайте фрагмент для добавления или удаления закладки.");
     }
 
     private void showPassage(final KnowledgeBookStore.Book book,
@@ -596,6 +697,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     final String key = KnowledgeBookReadingPosition.key(book.file.getName());
                     if (key != null) getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
                             .edit().remove(key).apply();
+                    final String bookmarksKey = KnowledgeBookBookmarks.key(book.file.getName());
+                    if (bookmarksKey != null) getSharedPreferences(
+                            KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                            .edit().remove(bookmarksKey).apply();
                     reload();
                 })).show();
     }

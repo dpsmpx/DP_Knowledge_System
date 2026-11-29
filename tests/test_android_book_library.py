@@ -142,6 +142,23 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn('part.text', position)
         self.assertIn('prefs.encrypted.dpksn', migration)
 
+    def test_bookmarks_are_bounded_explicit_private_and_revalidated(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        bookmarks = (JAVA / "KnowledgeBookBookmarks.java").read_text()
+        self.assertIn('MAX_BOOKMARKS = 32', bookmarks)
+        self.assertIn('KnowledgeBookReadingPosition.matchesSource(', bookmarks)
+        self.assertIn('KnowledgeBookNoteLink.create(', bookmarks)
+        self.assertIn('Thread.currentThread().isInterrupted()', bookmarks)
+        self.assertIn('Set<String> validReferences', bookmarks)
+        self.assertNotIn('passage.text +', bookmarks)
+        self.assertNotIn('book.title', bookmarks)
+        for snippet in ('setOnItemLongClickListener', 'toggleBookmark(selected, results.get(position))',
+                        'store.verify(book)', 'KnowledgeBookBookmarks.resolve(',
+                        'getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES,',
+                        'confirmCleanStaleBookmarks(book, checked)',
+                        '.edit().remove(bookmarksKey).apply()'):
+            self.assertIn(snippet, books)
+
 
 if __name__ == "__main__":
     unittest.main()
