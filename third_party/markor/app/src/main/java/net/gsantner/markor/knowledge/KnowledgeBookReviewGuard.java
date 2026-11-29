@@ -42,7 +42,8 @@ public final class KnowledgeBookReviewGuard {
     static boolean verify(final KnowledgeBookStore store, final String relativePath,
                           final String markdown) throws IOException {
         if (!isBookGenerated(relativePath, markdown)) return false;
-        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.findFirst(markdown);
+        final KnowledgeBookNoteLink.Reference reference =
+                KnowledgeBookNoteLink.findGeneratedCitation(markdown);
         if (reference == null) {
             throw new SourceVerificationException("Book note has no valid original citation link");
         }
