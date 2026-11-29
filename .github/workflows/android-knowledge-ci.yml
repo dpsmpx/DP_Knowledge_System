@@ -92,6 +92,24 @@ jobs:
           apk=$(find third_party/markor/app/build/outputs/apk/flavorDefault/debug -name '*.apk' -print -quit)
           test -n "$apk"
           unzip -Z1 "$apk" | grep -q '^assets/chaquopy/'
+      - name: Package verified integration debug APK for device QA
+        run: |
+          set -euo pipefail
+          apk_dir=third_party/markor/app/build/outputs/apk/flavorAtest/debug
+          mapfile -d '' apks < <(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 1
+          output="$RUNNER_TEMP/dpks-integration-device-qa"
+          mkdir -p "$output"
+          cp -- "${apks[0]}" "$output/dpks-integration-debug.apk"
+          (cd "$output" && sha256sum dpks-integration-debug.apk > SHA256SUMS)
+          printf '%s\\n' "$GITHUB_SHA" > "$output/SOURCE_COMMIT"
+      - name: Upload verified debug QA candidate (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dpks-integration-debug-${{ github.sha }}
+          path: ${{ runner.temp }}/dpks-integration-device-qa/
+          if-no-files-found: error
+          retention-days: 7
 
   python-core:
     runs-on: ubuntu-latest
