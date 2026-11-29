@@ -28,9 +28,14 @@ class IsolatedOnnxInstrumentationContract(unittest.TestCase):
         self.assertIn("target: default", action)
         self.assertIn("name: onnx-emulator-api${{ matrix.api }}-instrumented-results", action)
         self.assertIn("arch: x86_64", action)
-        self.assertIn("connectedFlavorAtestDebugAndroidTest", action)
-        self.assertIn("bash -lc 'cd third_party/markor && chmod +x gradlew &&", action)
+        self.assertIn("bash scripts/ci-onnx-emulator-gradle.sh", action)
+        gradle_runner = (ROOT / "scripts/ci-onnx-emulator-gradle.sh").read_text()
+        self.assertIn("connectedFlavorAtestDebugAndroidTest", gradle_runner)
+        self.assertIn("Received status code 429", gradle_runner)
+        self.assertIn("set -euo pipefail", gradle_runner)
+        self.assertIn("attempt", gradle_runner)
         self.assertNotIn("connectedFlavorDefaultDebugAndroidTest", action)
+        self.assertNotIn("connectedFlavorDefaultDebugAndroidTest", gradle_runner)
 
     def test_app_runner_is_only_test_dependency(self):
         gradle = (APP / "build.gradle").read_text()
