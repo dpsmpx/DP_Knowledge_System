@@ -79,6 +79,25 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "PDF has no text layer"):
             self.assertIn(invariant, pages)
 
+    def test_private_quote_transfer_never_puts_plaintext_in_intent(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        vault = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        bridge = (JAVA / "KnowledgeBookQuoteTransfer.java").read_text()
+        for required in ("store.verify(book)", "KnowledgeNotesMode.isPrivate(this)",
+                         "KnowledgeBookQuoteTransfer.stage(",
+                         "intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token)"):
+            self.assertIn(required, books)
+        self.assertNotIn("intent.putExtra(Intent.EXTRA_TEXT", books)
+        for required in ("KnowledgeBookQuoteTransfer.consume(token)",
+                         "source.removeExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN)",
+                         "confirmPendingBookQuote()", "sessionPassword == null",
+                         "KnowledgeBookQuoteTransfer.availableName(",
+                         "clearPendingBookQuote();", "saveNext(updated)"):
+            self.assertIn(required, vault)
+        for required in ("markdown.clone()", "UUID.randomUUID()", "queued = null",
+                         "EXPIRES_AFTER_MS = 120_000", "Arrays.fill(markdown, (byte) 0)"):
+            self.assertIn(required, bridge)
+
 
 if __name__ == "__main__":
     unittest.main()

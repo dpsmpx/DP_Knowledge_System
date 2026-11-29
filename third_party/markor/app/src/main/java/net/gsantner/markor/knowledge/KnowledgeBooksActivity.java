@@ -336,7 +336,18 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
         new AlertDialog.Builder(this).setTitle(part.section + " · " + part.unit + " " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton("Создать .md", (dialog, which) -> prepareCitation(book, part))
+                .setNeutralButton("Сохранить…", (dialog, which) -> {
+                    if (!KnowledgeNotesMode.isPrivate(this)) {
+                        prepareCitation(book, part);
+                        return;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Куда сохранить цитату?")
+                            .setItems(new String[]{"В зашифрованные заметки DPKS",
+                                    "Открытый .md через SAF"}, (choiceDialog, choice) -> {
+                                if (choice == 0) sendCitationToPrivate(book, part);
+                                else prepareCitation(book, part);
+                            }).show();
+                })
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {
                     if (isAppAccessLocked()) return;
                     final ClipboardManager clipboard = (ClipboardManager)
@@ -344,6 +355,36 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (clipboard != null) clipboard.setPrimaryClip(
                             ClipData.newPlainText("Цитата из книги DPKS", quote));
                 }).show();
+    }
+
+    /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
+    private void sendCitationToPrivate(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        execute("Проверяю SHA-256 первоисточника…", () -> {
+            store.verify(book);
+            return true;
+        }, checked -> {
+            if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+            final String digest = book.file.getName().substring(0, 64);
+            byte[] markdown = null;
+            String token = null;
+            try {
+                markdown = KnowledgeBookCitation.markdown(book.title, digest, passage)
+                        .getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(
+                        KnowledgeBookCitation.suggestedName(digest, passage), markdown);
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                startActivity(intent);
+                visibleResultStatus("Откройте зашифрованный блокнот и подтвердите сохранение.");
+            } catch (IOException | RuntimeException failed) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                visibleResultStatus("Не удалось передать цитату в приватные заметки.");
+            } finally {
+                if (markdown != null) Arrays.fill(markdown, (byte) 0);
+            }
+        });
     }
 
     private void prepareCitation(final KnowledgeBookStore.Book book,

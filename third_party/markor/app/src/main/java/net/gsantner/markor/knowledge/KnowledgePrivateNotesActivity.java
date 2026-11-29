@@ -63,6 +63,8 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     private AlertDialog activeEditorDialog;
     private EditText activeEditorText;
     private AlertDialog unlockDialog;
+    private AlertDialog quoteDialog;
+    private KnowledgeBookQuoteTransfer.Pending pendingBookQuote;
     private EditText unlockText;
     private EditText unlockConfirm;
     private Uri queuedUri;
@@ -77,6 +79,16 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         store = new KnowledgePrivateNotesStore(this);
+        final Intent source = getIntent();
+        if (source != null) {
+            final String token = source.getStringExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN);
+            source.removeExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN);
+            if (KnowledgeNotesMode.isPrivate(this)) {
+                pendingBookQuote = KnowledgeBookQuoteTransfer.consume(token);
+            } else {
+                KnowledgeBookQuoteTransfer.cancel(token);
+            }
+        }
 
         final LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -245,7 +257,9 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                         notes.putAll(result);
                         refreshList();
                         status.setText("Хранилище открыто · " + notes.size() + " заметок");
-                        if (queuedUri != null) {
+                        if (pendingBookQuote != null) {
+                            confirmPendingBookQuote();
+                        } else if (queuedUri != null) {
                             final Uri uri = queuedUri;
                             final int action = queuedAction;
                             queuedUri = null;
@@ -276,6 +290,54 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         titles.clear();
         titles.addAll(new TreeMap<>(notes).keySet());
         adapter.notifyDataSetChanged();
+    }
+
+    /** Explicit opt-in: only an unlocked session can commit the incoming citation. */
+    private void confirmPendingBookQuote() {
+        if (pendingBookQuote == null || sessionPassword == null || isAppAccessLocked()) return;
+        final KnowledgeBookQuoteTransfer.Pending quote = pendingBookQuote;
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("Сохранить цитату в зашифрованных заметках?")
+                .setMessage("Источник: библиотека книг DPKS.\n\nНовая Markdown-заметка: "
+                        + quote.name + "\n\nЦитата будет зашифрована паролем вашего "
+                        + "приватного блокнота. Исходная книга сохранится отдельно и "
+                        + "остаётся незашифрованной. Передача работает только в памяти; "
+                        + "при отмене или уходе из приложения текст будет отброшен.")
+                .setNegativeButton("Отменить", (d, w) -> clearPendingBookQuote())
+                .setPositiveButton("Зашифровать и сохранить", (d, w) -> {
+                    if (pendingBookQuote != quote || sessionPassword == null
+                            || isAppAccessLocked() || busy) {
+                        clearPendingBookQuote();
+                        return;
+                    }
+                    final String name;
+                    try {
+                        name = KnowledgeBookQuoteTransfer.availableName(quote.name, notes.keySet());
+                    } catch (IOException invalid) {
+                        message("Не удалось подобрать безопасное имя заметки");
+                        clearPendingBookQuote();
+                        return;
+                    }
+                    final Map<String, byte[]> updated = new LinkedHashMap<>(notes);
+                    final byte[] value = quote.markdown.clone();
+                    updated.put(name, value);
+                    try { saveNext(updated); }
+                    finally {
+                        Arrays.fill(value, (byte) 0);
+                        clearPendingBookQuote();
+                    }
+                }).create();
+        quoteDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (quoteDialog == dialog) quoteDialog = null;
+            clearPendingBookQuote();
+        });
+        dialog.show();
+    }
+
+    private void clearPendingBookQuote() {
+        if (pendingBookQuote != null) pendingBookQuote.clear();
+        pendingBookQuote = null;
     }
 
     private void editNote(@Nullable final String existingName) {
@@ -573,6 +635,8 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         if (unlockText != null) unlockText.getText().clear();
         if (unlockConfirm != null) unlockConfirm.getText().clear();
         if (unlockDialog != null) unlockDialog.dismiss();
+        if (quoteDialog != null) quoteDialog.dismiss();
+        clearPendingBookQuote();
         // Do not leave unlocked text/password in an Activity while in background.
         clearNotes();
         if (sessionPassword != null) Arrays.fill(sessionPassword, '\0');
