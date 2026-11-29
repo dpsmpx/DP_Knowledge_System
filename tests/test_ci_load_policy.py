@@ -1,0 +1,42 @@
+"""Keep PR checks current without duplicating expensive Android/ONNX jobs."""
+from pathlib import Path
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1] / ".github/workflows"
+
+
+class CiLoadPolicyTests(unittest.TestCase):
+    def test_python_matrix_does_not_duplicate_push_and_pr_checks(self):
+        workflow = (ROOT / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("      - main", workflow)
+        self.assertIn("  pull_request:", workflow)
+        self.assertIn("  workflow_dispatch:", workflow)
+        self.assertIn('fromJSON(github.event_name == \'pull_request\' && \'["3.11"]\'', workflow)
+        self.assertIn('"3.11","3.12","3.13"', workflow)
+        self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", workflow)
+        self.assertIn("actions/checkout@v7", workflow)
+        self.assertIn("actions/setup-python@v7", workflow)
+
+    def test_android_build_only_runs_for_relevant_pr_paths(self):
+        workflow = (ROOT / "android-knowledge-ci.yml").read_text(encoding="utf-8")
+        for expected in ("'third_party/markor/**'", "'ksys/**'", "'schemas/**'",
+                         "'scripts/ci_verify_apk_privacy.py'", "'.github/workflows/android-knowledge-ci.yml'",
+                         "actions/checkout@v7", "actions/setup-java@v6",
+                         "actions/setup-python@v7", "actions/upload-artifact@v7",
+                         "problem-matcher: true", "cancel-in-progress:"):
+            self.assertIn(expected, workflow)
+        self.assertNotIn("  python-core:", workflow)
+        self.assertIn("Reject user data, secret keys", workflow)
+
+    def test_onnx_matrix_keeps_all_api_levels_and_cancels_superseded_prs(self):
+        workflow = (ROOT / "android-onnx-isolated-emulator.yml").read_text(encoding="utf-8")
+        for expected in ("api: 35", "api: 28", "api: 27", "max-parallel: 1",
+                         "workflow_dispatch:", "cancel-in-progress:", "problem-matcher: true",
+                         "actions/checkout@v7", "actions/setup-python@v7"):
+            self.assertIn(expected, workflow)
+        self.assertIn("bash scripts/ci-onnx-emulator-gradle.sh", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main()

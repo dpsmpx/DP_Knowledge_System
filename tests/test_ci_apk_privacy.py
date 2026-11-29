@@ -101,7 +101,7 @@ class ApkPrivacyGateTests(unittest.TestCase):
         workflow = (root / ".github/workflows/android-knowledge-ci.yml").read_text()
         self.assertIn("scripts/ci_verify_apk_privacy.py", workflow)
         self.assertLess(workflow.index("Unit tests and unsigned debug build"),
-                        workflow.index("scripts/ci_verify_apk_privacy.py"))
+                        workflow.index("- name: Reject user data, secret keys"))
         self.assertIn("docs/INTEGRATION_ACCEPTANCE.md",
                       (root / "README.md").read_text())
 

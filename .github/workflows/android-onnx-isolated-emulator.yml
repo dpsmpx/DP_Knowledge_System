@@ -12,6 +12,10 @@ on:
       - 'third_party/markor/app/src/main/java/net/gsantner/markor/knowledge/KnowledgeOnnx*'
       - 'third_party/markor/app/src/main/java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
@@ -42,15 +46,16 @@ jobs:
             # Google APIs x86_64 image is unavailable for API 27; AOSP x86_64 exists.
             target: default
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-python@v5
+          problem-matcher: true
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
       - uses: android-actions/setup-android@v4
@@ -75,7 +80,7 @@ jobs:
             bash scripts/ci-onnx-emulator-gradle.sh
       - name: Preserve synthetic instrumentation failures
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: onnx-emulator-api${{ matrix.api }}-instrumented-results
           path: |
