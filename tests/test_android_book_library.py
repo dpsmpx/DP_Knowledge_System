@@ -185,6 +185,25 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("KnowledgePythonBridge", draft)
         self.assertNotIn("KnowledgePythonBridge.confirm", books)
 
+    def test_book_generated_notes_are_reverified_at_each_manual_journal_boundary(self):
+        guard = (JAVA / "KnowledgeBookReviewGuard.java").read_text()
+        hub = (JAVA / "KnowledgeHubActivity.java").read_text()
+        for boundary in ("inspectWithCore", "previewFragment",
+                         "previewManualInterpretation", "recordDecision"):
+            fragment = hub[hub.index("private void " + boundary + "("):]
+            self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, relativePath,",
+                          fragment[:4500], boundary)
+        for invariant in ("store.verify(book)",
+                          "KnowledgeBookNoteLink.findVerifiedPassage(",
+                          "KnowledgeBookCitation.markdown(book.title,",
+                          "markdown.startsWith(literalQuote)",
+                          "KnowledgePdfText.initialize(context.getApplicationContext())",
+                          "SourceVerificationException", 'filename.startsWith("book-review-")'):
+            self.assertIn(invariant, guard)
+        self.assertNotIn("KnowledgePythonBridge", guard)
+        self.assertNotIn("SharedPreferences", guard)
+        self.assertIn("R.string.knowledge_book_source_unverified", hub)
+
     def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
         manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
         gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()

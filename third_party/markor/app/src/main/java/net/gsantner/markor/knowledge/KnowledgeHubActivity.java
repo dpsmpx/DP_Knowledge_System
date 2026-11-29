@@ -3421,6 +3421,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         worker.submit(() -> {
             try {
                 final String source = readSelectedNote(relativePath);
+                KnowledgeBookReviewGuard.verifyForReview(this, relativePath, source);
                 final JSONObject result = KnowledgePythonBridge.inspect(this, relativePath, source);
                 final String formatted = formatCoreResult(result);
                 runOnUiThread(() -> {
@@ -3437,11 +3438,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         }
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception error) {
                 // Never print source text or engine exceptions into public logs.
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        status.setText(R.string.knowledge_analysis_failed);
+                        status.setText(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                                ? R.string.knowledge_book_source_unverified
+                                : R.string.knowledge_analysis_failed);
                     }
                 });
             }
@@ -3568,6 +3571,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         sha256Hex(savedMarkdown.getBytes(java.nio.charset.StandardCharsets.UTF_8)))) {
                     throw new IOException("Editor selection source changed before review");
                 }
+                KnowledgeBookReviewGuard.verifyForReview(this, relativePath, savedMarkdown);
                 final JSONObject preview = KnowledgePythonBridge.preview(this, workspacePath(),
                         relativePath, savedMarkdown, fragmentId);
                 runOnUiThread(() -> {
@@ -3578,13 +3582,17 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         }
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        status.setText(R.string.knowledge_analysis_failed);
+                        status.setText(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                                ? R.string.knowledge_book_source_unverified
+                                : R.string.knowledge_analysis_failed);
                         if (workspaceNavigation.page() == R.id.knowledge_nav_decisions) {
                             ((TextView) findViewById(R.id.knowledge_decisions_status))
-                                    .setText(R.string.knowledge_editor_save_first);
+                                    .setText(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                                            ? R.string.knowledge_book_source_unverified
+                                            : R.string.knowledge_editor_save_first);
                         }
                     }
                 });
@@ -3687,6 +3695,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         sha256Hex(saved.getBytes(java.nio.charset.StandardCharsets.UTF_8)))) {
                     throw new IOException("Source changed since original interpretation");
                 }
+                KnowledgeBookReviewGuard.verifyForReview(this, relativePath, saved);
                 final JSONObject packet = KnowledgePythonBridge.previewManual(this,
                         workspacePath(), relativePath, saved, fragmentId, statement);
                 runOnUiThread(() -> {
@@ -3694,10 +3703,12 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         chooseReading(relativePath, fragmentId, packet);
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        status.setText(R.string.knowledge_manual_preview_failed);
+                        status.setText(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                                ? R.string.knowledge_book_source_unverified
+                                : R.string.knowledge_manual_preview_failed);
                     }
                 });
             }
@@ -3784,6 +3795,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final String head = packet.isNull("journal_head")
                         ? null : packet.getString("journal_head");
                 final String saved = readSelectedNote(relativePath);
+                // Recheck the original immediately before the authoritative journal write.
+                KnowledgeBookReviewGuard.verifyForReview(this, relativePath, saved);
                 final JSONObject result = packet.optBoolean("manual_interpretation")
                         ? KnowledgePythonBridge.decideManual(this, workspacePath(),
                                 relativePath, saved, fragmentId,
@@ -3805,10 +3818,12 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         }
                     }
                 });
-            } catch (Exception ignored) {
+            } catch (Exception error) {
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        status.setText(R.string.knowledge_decision_failed);
+                        status.setText(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                                ? R.string.knowledge_book_source_unverified
+                                : R.string.knowledge_decision_failed);
                     }
                 });
             }

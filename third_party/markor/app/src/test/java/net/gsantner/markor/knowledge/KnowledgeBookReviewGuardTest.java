@@ -1,0 +1,102 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.Assert.*;
+
+public class KnowledgeBookReviewGuardTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+    private KnowledgeBookStore store() throws Exception {
+        return new KnowledgeBookStore(temp.newFolder());
+    }
+
+    private KnowledgeBookStore.Book importBook(final KnowledgeBookStore store) throws Exception {
+        return store.importBook(new ByteArrayInputStream(
+                "Первый абзац книги.\n\nВторой абзац книги."
+                        .getBytes(StandardCharsets.UTF_8)), "Личная книга.md");
+    }
+
+    private KnowledgeBookText.Passage passage(final KnowledgeBookStore.Book book) throws Exception {
+        return KnowledgeBookReader.extract(book.file, book.extension).passages.get(0);
+    }
+
+    private String draft(final KnowledgeBookStore.Book book) throws Exception {
+        return KnowledgeBookDecisionDraft.markdown(book.title,
+                book.file.getName().substring(0, 64), passage(book),
+                "Гипотеза пользователя", "Сверить с независимым изданием");
+    }
+
+    @Test public void verifiedLiteralQuoteEntersReviewButDoesNotWriteJournal() throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book book = importBook(store);
+        final String markdown = draft(book);
+        assertTrue(KnowledgeBookReviewGuard.verify(store, "book-review-example.md", markdown));
+        assertTrue(KnowledgeBookReviewGuard.verify(store, "renamed.md", markdown));
+        assertTrue(KnowledgeBookReviewGuard.verify(store, "renamed.md",
+                markdown.replace("Гипотеза пользователя", "Новая гипотеза пользователя")));
+        assertEquals(1, store.list().size());
+    }
+
+    @Test public void alteredQuoteOrLocatorMustNeverPassReview() throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book book = importBook(store);
+        final String markdown = draft(book);
+        reject(store, "book-review-example.md", markdown.replace(
+                "Первый абзац книги.", "Подменённый текст."));
+        reject(store, "book-review-example.md", markdown.replace(
+                "**SHA-256 оригинала:**", "**Другой SHA-256:**"));
+        reject(store, "book-review-example.md", markdown.replace("?id=", "?wrong="));
+        reject(store, "book-review-example.md", "Произвольное утверждение без цитаты");
+        reject(store, "book-note-example.md", "Только моя аннотация");
+    }
+
+    @Test public void damagedOrDeletedBookAndChangedTitleFailClosed() throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book book = importBook(store);
+        final String markdown = draft(book);
+        final File title = new File(book.file.getParentFile(), book.file.getName() + ".name");
+        try (FileOutputStream out = new FileOutputStream(title)) {
+            out.write("Подменённое название.md".getBytes(StandardCharsets.UTF_8));
+        }
+        reject(store, "book-review-example.md", markdown);
+        try (FileOutputStream out = new FileOutputStream(title)) {
+            out.write(book.title.getBytes(StandardCharsets.UTF_8));
+        }
+        try (FileOutputStream out = new FileOutputStream(book.file, true)) {
+            out.write('X');
+        }
+        reject(store, "book-review-example.md", markdown);
+        assertTrue(book.file.delete());
+        reject(store, "book-review-example.md", markdown);
+    }
+
+    @Test public void unrelatedNotesAndOrdinaryBookLinksAreNotReclassified() throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book book = importBook(store);
+        final String uri = KnowledgeBookNoteLink.create(
+                book.file.getName().substring(0, 64), passage(book));
+        assertFalse(KnowledgeBookReviewGuard.verify(store, "thoughts.md",
+                "Общие мысли и дополнительная ссылка " + uri));
+        assertFalse(KnowledgeBookReviewGuard.isBookGenerated("notes.md", "Обычная заметка"));
+        assertTrue(KnowledgeBookReviewGuard.isBookGenerated("book-quote-old.md", "Не цитата"));
+    }
+
+    private void reject(final KnowledgeBookStore store, final String path, final String markdown)
+            throws Exception {
+        try {
+            KnowledgeBookReviewGuard.verify(store, path, markdown);
+            fail("Unverified book quotation entered review: " + path);
+        } catch (KnowledgeBookReviewGuard.SourceVerificationException expected) {
+            assertNotNull(expected.getMessage());
+        }
+    }
+}
