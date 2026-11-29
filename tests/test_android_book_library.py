@@ -159,6 +159,22 @@ class AndroidBookLibraryTests(unittest.TestCase):
                         '.edit().remove(bookmarksKey).apply()'):
             self.assertIn(snippet, books)
 
+    def test_bibliography_is_source_verified_local_and_cannot_promote_file_claims_to_facts(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        metadata = (JAVA / "KnowledgeBookMetadata.java").read_text()
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        self.assertIn('button("Библиографическая карточка", this::showBibliography)', books)
+        self.assertIn('store.verify(book)', books)
+        self.assertIn('KnowledgeBookMetadata.read(book.file, book.extension)', books)
+        self.assertIn('не принимает как ', books)
+        self.assertIn('KnowledgeBookText.parseXml(', metadata)
+        self.assertIn('KnowledgeBookText.safeZip(', metadata)
+        self.assertIn('MAX_VALUE_CHARS = 240', metadata)
+        self.assertIn('path.size() >= 16', metadata)
+        self.assertIn('Thread.currentThread().isInterrupted()', parser)
+        self.assertNotIn('http://', metadata)
+        self.assertNotIn('HttpsURLConnection', metadata)
+
 
 if __name__ == "__main__":
     unittest.main()

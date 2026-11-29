@@ -1,0 +1,254 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.xml.sax.Attributes;
+import org.xml.sax.SAXException;
+import org.xml.sax.helpers.DefaultHandler;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/** Self-declared bibliographic fields only. Never a verified identity or external catalog lookup. */
+public final class KnowledgeBookMetadata {
+    private static final int MAX_PART_BYTES = 256_000;
+    private static final int MAX_OPF_BYTES = 1_048_576;
+    private static final int MAX_VALUE_CHARS = 240;
+
+    public static final class Fields {
+        public final String title;
+        public final String authors;
+        public final String language;
+        public final String publisher;
+        public final String date;
+
+        Fields(final String title, final String authors, final String language,
+               final String publisher, final String date) {
+            this.title = title;
+            this.authors = authors;
+            this.language = language;
+            this.publisher = publisher;
+            this.date = date;
+        }
+
+        public boolean hasFields() {
+            return title != null || authors != null || language != null
+                    || publisher != null || date != null;
+        }
+    }
+
+    private KnowledgeBookMetadata() { }
+
+    public static Fields read(final File source, final String extension) throws IOException {
+        if (source == null || !source.isFile() || source.length() == 0
+                || source.length() > KnowledgeBookText.MAX_SOURCE_BYTES
+                || !KnowledgeBookText.supported(extension)) {
+            throw new IOException("Invalid bibliographic source");
+        }
+        if ("fb2".equals(extension)) {
+            final MetadataHandler handler = new MetadataHandler("FictionBook", "fb2");
+            try (FileInputStream input = new FileInputStream(source)) {
+                KnowledgeBookText.parseXml(input, handler);
+            }
+            return handler.result();
+        }
+        if ("epub".equals(extension)) {
+            try (ZipFile zip = KnowledgeBookText.safeZip(source)) {
+                final RootPath root = new RootPath();
+                KnowledgeBookText.parseXml(new ByteArrayInputStream(KnowledgeBookText.readEntry(
+                        zip, KnowledgeBookText.required(zip, "META-INF/container.xml"),
+                        MAX_PART_BYTES)), root);
+                if (root.path == null) throw new IOException("EPUB package location missing");
+                final MetadataHandler handler = new MetadataHandler("package", "epub");
+                KnowledgeBookText.parseXml(new ByteArrayInputStream(KnowledgeBookText.readEntry(
+                        zip, KnowledgeBookText.required(zip, root.path), MAX_OPF_BYTES)), handler);
+                return handler.result();
+            }
+        }
+        if ("docx".equals(extension)) {
+            try (ZipFile zip = KnowledgeBookText.safeZip(source)) {
+                final ZipEntry properties = zip.getEntry("docProps/core.xml");
+                if (properties == null) return empty(); // DOCX metadata is optional.
+                if (properties.isDirectory()) throw new IOException("Invalid DOCX properties");
+                final MetadataHandler handler = new MetadataHandler("coreProperties", "docx");
+                KnowledgeBookText.parseXml(new ByteArrayInputStream(
+                        KnowledgeBookText.readEntry(zip, properties, MAX_PART_BYTES)), handler);
+                return handler.result();
+            }
+        }
+        // Plain text / Markdown have no standard embedded bibliography in this slice.
+        // PDF document properties are a future, separately bounded PdfBox-Android step.
+        return empty();
+    }
+
+    private static Fields empty() { return new Fields(null, null, null, null, null); }
+
+    private static String tag(final String local, final String qname) {
+        if (local != null && !local.isEmpty()) return local;
+        final int colon = qname.lastIndexOf(':');
+        return qname.substring(colon + 1);
+    }
+
+    private static final class RootPath extends DefaultHandler {
+        String path;
+
+        @Override public void startElement(final String uri, final String local,
+                                           final String qname, final Attributes attrs) {
+            if ("rootfile".equals(tag(local, qname)) && path == null) {
+                path = attrs.getValue("full-path");
+            }
+        }
+    }
+
+    /** Parse only paths inside metadata; never read body text into bibliographic fields. */
+    private static final class MetadataHandler extends DefaultHandler {
+        final String root;
+        final String type;
+        final ArrayDeque<String> path = new ArrayDeque<>();
+        final StringBuilder captured = new StringBuilder();
+        final List<String> authorNames = new ArrayList<>();
+        String capturePath;
+        String title;
+        String language;
+        String publisher;
+        String date;
+        String first;
+        String middle;
+        String last;
+        String nickname;
+        boolean moreAuthors;
+
+        MetadataHandler(final String root, final String type) {
+            this.root = root;
+            this.type = type;
+        }
+
+        @Override public void startElement(final String uri, final String local,
+                                           final String qname, final Attributes attrs)
+                throws SAXException {
+            if (path.size() >= 16) throw new SAXException("Bibliography nesting limit");
+            final String element = tag(local, qname);
+            if (path.isEmpty() && !root.equals(element)) {
+                throw new SAXException("Unexpected bibliography document root");
+            }
+            path.addLast(element);
+            final String full = String.join("/", path);
+            if (capturePath == null && fieldFor(full) != null) {
+                capturePath = full;
+                captured.setLength(0);
+            }
+        }
+
+        @Override public void characters(final char[] chars, final int start, final int length)
+                throws SAXException {
+            if (capturePath == null) return;
+            if (length > MAX_VALUE_CHARS - captured.length()) {
+                throw new SAXException("Bibliographic field exceeds length limit");
+            }
+            captured.append(chars, start, length);
+        }
+
+        @Override public void endElement(final String uri, final String local,
+                                         final String qname) throws SAXException {
+            final String full = String.join("/", path);
+            if (full.equals(capturePath)) {
+                final String value = safeText(captured.toString());
+                final String field = fieldFor(full);
+                if (value != null) {
+                    switch (field) {
+                        case "title": if (title == null) title = value; break;
+                        case "language": if (language == null) language = value; break;
+                        case "publisher": if (publisher == null) publisher = value; break;
+                        case "date": if (date == null) date = value; break;
+                        case "creator": addAuthor(value); break;
+                        case "first": first = value; break;
+                        case "middle": middle = value; break;
+                        case "last": last = value; break;
+                        case "nickname": nickname = value; break;
+                        default: break;
+                    }
+                }
+                capturePath = null;
+                captured.setLength(0);
+            }
+            if ("fb2".equals(type) && "FictionBook/description/title-info/author".equals(full)) {
+                final String name = joinNames(first, middle, last);
+                if (name != null) addAuthor(name);
+                else if (nickname != null) addAuthor(nickname);
+                first = middle = last = nickname = null;
+            }
+            path.removeLast();
+        }
+
+        private String fieldFor(final String full) {
+            final String stem;
+            switch (type) {
+                case "fb2":
+                    stem = "FictionBook/description/title-info/";
+                    if (full.equals(stem + "book-title")) return "title";
+                    if (full.equals(stem + "lang")) return "language";
+                    if (full.equals("FictionBook/description/publish-info/publisher")) return "publisher";
+                    if (full.equals("FictionBook/description/publish-info/year")) return "date";
+                    if (full.equals(stem + "author/first-name")) return "first";
+                    if (full.equals(stem + "author/middle-name")) return "middle";
+                    if (full.equals(stem + "author/last-name")) return "last";
+                    if (full.equals(stem + "author/nickname")) return "nickname";
+                    break;
+                case "epub":
+                    stem = "package/metadata/";
+                    if (full.equals(stem + "title")) return "title";
+                    if (full.equals(stem + "creator")) return "creator";
+                    if (full.equals(stem + "language")) return "language";
+                    if (full.equals(stem + "publisher")) return "publisher";
+                    if (full.equals(stem + "date")) return "date";
+                    break;
+                case "docx":
+                    stem = "coreProperties/";
+                    if (full.equals(stem + "title")) return "title";
+                    if (full.equals(stem + "creator")) return "creator";
+                    if (full.equals(stem + "language")) return "language";
+                    if (full.equals(stem + "lastModifiedBy")) return null; // Not an author.
+                    if (full.equals(stem + "created")) return "date";
+                    break;
+                default: break;
+            }
+            return null;
+        }
+
+        private void addAuthor(final String value) {
+            if (authorNames.size() < 3) authorNames.add(value);
+            else moreAuthors = true;
+        }
+
+        private Fields result() {
+            final String authors = authorNames.isEmpty() ? null
+                    : String.join(", ", authorNames) + (moreAuthors ? ", …" : "");
+            return new Fields(title, authors, language, publisher, date);
+        }
+
+        private static String joinNames(final String a, final String b, final String c) {
+            final List<String> pieces = new ArrayList<>();
+            if (a != null) pieces.add(a);
+            if (b != null) pieces.add(b);
+            if (c != null) pieces.add(c);
+            return pieces.isEmpty() ? null : String.join(" ", pieces);
+        }
+
+        private static String safeText(final String source) {
+            final StringBuilder clean = new StringBuilder();
+            for (int i = 0; i < source.length(); i++) {
+                final char ch = source.charAt(i);
+                if (Character.getType(ch) == Character.FORMAT) continue;
+                clean.append(Character.isISOControl(ch) ? ' ' : ch);
+            }
+            final String result = clean.toString().replaceAll("\\s+", " ").trim();
+            return result.isEmpty() ? null : result;
+        }
+    }
+}

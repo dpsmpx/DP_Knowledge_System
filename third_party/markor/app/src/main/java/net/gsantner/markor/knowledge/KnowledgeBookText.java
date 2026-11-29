@@ -185,7 +185,8 @@ public final class KnowledgeBookText {
         }
     }
 
-    private static ZipFile safeZip(final File file) throws IOException {
+    /** Shared with bounded bibliographic metadata parsing; never open ZIPs unchecked. */
+    static ZipFile safeZip(final File file) throws IOException {
         final ZipFile zip = new ZipFile(file);
         try {
             final Enumeration<? extends ZipEntry> entries = zip.entries();
@@ -256,14 +257,14 @@ public final class KnowledgeBookText {
         }
     }
 
-    private static ZipEntry required(final ZipFile zip, final String path) throws IOException {
+    static ZipEntry required(final ZipFile zip, final String path) throws IOException {
         if (!validZipPath(path)) throw new IOException("Unsafe book path");
         final ZipEntry entry = zip.getEntry(path);
         if (entry == null || entry.isDirectory()) throw new IOException("Missing book part: " + path);
         return entry;
     }
 
-    private static byte[] readEntry(final ZipFile zip, final ZipEntry entry, final int limit)
+    static byte[] readEntry(final ZipFile zip, final ZipEntry entry, final int limit)
             throws IOException {
         if (entry.getSize() > limit) throw new IOException("Book section is too large");
         try (InputStream in = zip.getInputStream(entry)) {
@@ -284,7 +285,8 @@ public final class KnowledgeBookText {
         return buffer.toByteArray();
     }
 
-    private static void parseXml(final InputStream input, final DefaultHandler handler)
+    /** Hardened SAX parser: no DTD, external entities, network or file entity loading. */
+    static void parseXml(final InputStream input, final DefaultHandler handler)
             throws IOException {
         try {
             final SAXParserFactory factory = SAXParserFactory.newInstance();

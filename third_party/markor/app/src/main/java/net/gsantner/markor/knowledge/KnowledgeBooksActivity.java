@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -134,6 +135,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Назад к книгам", this::showShelf));
         bookTitle = label("", 20);
         reader.addView(bookTitle);
+        reader.addView(button("Библиографическая карточка", this::showBibliography));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
         resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
@@ -326,6 +328,42 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     + (found.size() == 80 ? " (показаны первые 80)" : "")
                     + ". Результаты — точные фрагменты книги, не ответы ИИ.");
         }
+    }
+
+    private void showBibliography() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final int passageCount = extracted.passages.size();
+        execute("Проверяю оригинал и метаданные без сети…", () -> {
+            store.verify(book);
+            return KnowledgeBookMetadata.read(book.file, book.extension);
+        }, metadata -> {
+            final StringBuilder card = new StringBuilder();
+            card.append("Имя импортированного файла: ").append(book.title)
+                    .append("\nФормат: ").append(book.extension.toUpperCase(Locale.ROOT))
+                    .append("\nРазмер оригинала: ").append(book.file.length()).append(" байт")
+                    .append("\nИзвлечено текстовых фрагментов: ").append(passageCount)
+                    .append("\nSHA-256 оригинала: ")
+                    .append(book.file.getName(), 0, 64).append("\n\n")
+                    .append("Поля, заявленные самим файлом:\n");
+            if (!metadata.hasFields()) card.append("Не указаны или пока не извлекаются для формата.");
+            appendBibliographicField(card, "Название", metadata.title);
+            appendBibliographicField(card, "Автор(ы)", metadata.authors);
+            appendBibliographicField(card, "Язык", metadata.language);
+            appendBibliographicField(card, "Издатель", metadata.publisher);
+            appendBibliographicField(card, "Дата", metadata.date);
+            card.append("\n\nМетаданные могут быть ошибочными или подделанными. "
+                    + "DPKS не проверяет их по внешнему каталогу и не принимает как "
+                    + "подтверждённые факты. Оригинал остаётся локальным.");
+            new AlertDialog.Builder(this).setTitle("Сведения о книге")
+                    .setMessage(card.toString())
+                    .setPositiveButton(android.R.string.ok, null).show();
+        });
+    }
+
+    private static void appendBibliographicField(final StringBuilder card,
+                                                 final String label, final String value) {
+        if (value != null) card.append(label).append(": ").append(value).append('\n');
     }
 
     @Nullable
