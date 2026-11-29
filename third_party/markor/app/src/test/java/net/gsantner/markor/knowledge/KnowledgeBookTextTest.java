@@ -52,6 +52,34 @@ public class KnowledgeBookTextTest {
         assertEquals(0, book.searchWithCount("", 80).totalMatches);
     }
 
+    @Test public void perBookSearchPagesReachLaterMatchesWithoutChangingOrder() throws Exception {
+        final StringBuilder markdown = new StringBuilder("# Страница\n");
+        for (int i = 0; i < 103; i++) {
+            markdown.append(i % 2 == 0 ? "Искомое " : "Пропустить ").append(i).append('\n');
+        }
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                write("paged.md", markdown.toString()), "md");
+        final KnowledgeBookText.Result.SearchSummary first = book.searchPage("ИСКОМОЕ", 0, 20);
+        final KnowledgeBookText.Result.SearchSummary second = book.searchPage("искомое", 1, 20);
+        final KnowledgeBookText.Result.SearchSummary last = book.searchPage("искомое", 2, 20);
+        assertEquals(52, first.totalMatches);
+        assertEquals(52, second.totalMatches);
+        assertEquals(52, last.totalMatches);
+        assertEquals(20, first.hits.size());
+        assertEquals("Искомое 0", first.hits.get(0).text);
+        assertEquals("Искомое 38", first.hits.get(19).text);
+        assertEquals("Искомое 40", second.hits.get(0).text);
+        assertEquals("Искомое 102", last.hits.get(11).text);
+        assertEquals(12, last.hits.size());
+        assertTrue(book.searchPage("искомое", 3, 20).hits.isEmpty());
+        assertEquals(52, book.searchPage("искомое", 3, 20).totalMatches);
+        assertTrue(book.searchPage("искомое", Integer.MAX_VALUE, Integer.MAX_VALUE)
+                .hits.isEmpty());
+        assertEquals(0, book.searchPage("искомое", -1, 20).totalMatches);
+        assertEquals(0, book.searchPage("искомое", 0, 0).totalMatches);
+        assertEquals(0, book.searchPage("", 0, 20).totalMatches);
+    }
+
     @Test public void epubSpineControlsCitationOrderAndIgnoresScripts() throws Exception {
         final Map<String, String> entries = new LinkedHashMap<>();
         entries.put("META-INF/container.xml", "<?xml version='1.0'?><container>"

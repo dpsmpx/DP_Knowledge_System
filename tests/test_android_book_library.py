@@ -68,14 +68,18 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "KnowledgeBookSections.page(sections, pageIndex)",
                           "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)",
                           "store.verify(book)", "KnowledgeBookReader.extract(",
-                          "extracted.searchWithCount(input, 80)",
-                          "found.totalMatches", "found.truncated()"):
+                          "extracted.searchPage(phrase, pageIndex, PASSAGE_PAGE_SIZE)",
+                          "showPassagesPage(activePassageQuery, passagePageIndex + 1)",
+                          "showPassagesPage(activePassageQuery, passagePageIndex - 1)",
+                          "nextPassages.setEnabled(last < total)",
+                          "found.totalMatches"):
             self.assertIn(invariant, activity)
         for invariant in ("PAGE_SIZE = 40", "firstPassageIndex", "passageCount",
                           "pageCount(", "Collections.unmodifiableList(found)"):
             self.assertIn(invariant, sections)
         self.assertIn("int totalMatches", parser)
-        self.assertIn("if (results.size() < limit) results.add(part)", parser)
+        self.assertIn("final long first = (long) pageIndex * pageSize", parser)
+        self.assertIn("if (total >= first && total < end) results.add(part)", parser)
 
     def test_pdf_requires_real_text_layer_and_is_page_cited_without_ocr(self):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()

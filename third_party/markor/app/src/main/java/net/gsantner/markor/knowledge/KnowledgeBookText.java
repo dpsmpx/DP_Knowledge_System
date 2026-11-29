@@ -93,16 +93,24 @@ public final class KnowledgeBookText {
 
         /** Count all matches even when the UI can only show its first bounded page. */
         public SearchSummary searchWithCount(final String query, final int limit) {
+            return searchPage(query, 0, limit);
+        }
+
+        /** Stable, bounded page of literal matches; a page never changes citation order. */
+        public SearchSummary searchPage(final String query, final int pageIndex,
+                                        final int pageSize) {
             final String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
-            if (needle.isEmpty() || limit <= 0) {
+            if (needle.isEmpty() || pageIndex < 0 || pageSize <= 0) {
                 return new SearchSummary(Collections.emptyList(), 0);
             }
+            final long first = (long) pageIndex * pageSize;
+            final long end = first + pageSize;
             final List<Passage> results = new ArrayList<>();
             int total = 0;
             for (final Passage part : passages) {
                 if (part.text.toLowerCase(Locale.ROOT).contains(needle)) {
+                    if (total >= first && total < end) results.add(part);
                     total++;
-                    if (results.size() < limit) results.add(part);
                 }
             }
             return new SearchSummary(results, total);

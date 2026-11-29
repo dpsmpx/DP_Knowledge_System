@@ -48,6 +48,7 @@ import java.util.concurrent.Executors;
 public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private static final int PICK_BOOK = 7401;
     private static final int CREATE_CITATION = 7402;
+    private static final int PASSAGE_PAGE_SIZE = 40;
     private static final String PROGRESS_PREFERENCES = "dpks-book-reading-position-v1";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
@@ -68,6 +69,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView bookTitle;
     private TextView readingPosition;
     private Button resumeButton;
+    private Button previousPassages;
+    private Button nextPassages;
+    private String activePassageQuery = "";
+    private int passagePageIndex;
     private EditText query;
     private EditText collectionQuery;
     private Button importButton;
@@ -159,6 +164,17 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resultsStatus = label("", 13);
         resultsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         reader.addView(resultsStatus);
+        final LinearLayout pageControls = new LinearLayout(this);
+        pageControls.setOrientation(LinearLayout.HORIZONTAL);
+        previousPassages = button("← Предыдущие", () ->
+                showPassagesPage(activePassageQuery, passagePageIndex - 1));
+        previousPassages.setEnabled(false);
+        pageControls.addView(previousPassages, new LinearLayout.LayoutParams(0, -2, 1));
+        nextPassages = button("Следующие →", () ->
+                showPassagesPage(activePassageQuery, passagePageIndex + 1));
+        nextPassages.setEnabled(false);
+        pageControls.addView(nextPassages, new LinearLayout.LayoutParams(0, -2, 1));
+        reader.addView(pageControls);
         final ListView resultList = new ListView(this);
         resultAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
                 new ArrayList<>());
@@ -317,29 +333,49 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     reader.setVisibility(View.VISIBLE);
                     shelf.setVisibility(View.GONE);
                     back.setEnabled(true);
-                    populate(opened.text.passages.subList(0,
-                                    Math.min(40, opened.text.passages.size())),
-                            "Первые " + Math.min(40, opened.text.passages.size()) + " из "
-                                    + opened.text.passages.size() + " абзацев. Для остальных используйте поиск.");
+                    showPassagesPage("", 0);
                     if (opened.linkedPassage != null) showPassage(book, opened.linkedPassage);
                 });
     }
 
     private void search() {
-        if (extracted == null || selected == null || isAppAccessLocked()) return;
+        if (extracted == null || selected == null || busy || isAppAccessLocked()) return;
         final String input = query.getText().toString().trim();
-        if (input.isEmpty()) {
-            populate(extracted.passages.subList(0, Math.min(40, extracted.passages.size())),
-                    "Начало книги. Введите слово или фразу для поиска.");
-        } else if (input.length() > 200) {
+        if (input.length() > 200) {
             resultsStatus.setText("Поисковая фраза не должна превышать 200 символов.");
         } else {
-            final KnowledgeBookText.Result.SearchSummary found =
-                    extracted.searchWithCount(input, 80);
-            populate(found.hits, "Найдено фрагментов: " + found.totalMatches
-                    + (found.truncated() ? " (показаны первые " + found.hits.size() + ")" : "")
-                    + ". Результаты — точные фрагменты книги, не ответы ИИ.");
+            showPassagesPage(input, 0);
         }
+    }
+
+    private void showPassagesPage(final String phrase, final int pageIndex) {
+        if (extracted == null || selected == null || busy || isAppAccessLocked()
+                || pageIndex < 0) return;
+        final List<KnowledgeBookText.Passage> page;
+        final int total;
+        if (phrase.isEmpty()) {
+            total = extracted.passages.size();
+            final long first = (long) pageIndex * PASSAGE_PAGE_SIZE;
+            if (first >= total) return;
+            page = extracted.passages.subList((int) first,
+                    Math.min((int) first + PASSAGE_PAGE_SIZE, total));
+        } else {
+            final KnowledgeBookText.Result.SearchSummary found =
+                    extracted.searchPage(phrase, pageIndex, PASSAGE_PAGE_SIZE);
+            total = found.totalMatches;
+            if (pageIndex > 0 && found.hits.isEmpty()) return;
+            page = found.hits;
+        }
+        activePassageQuery = phrase;
+        passagePageIndex = pageIndex;
+        previousPassages.setEnabled(pageIndex > 0);
+        final long last = (long) (pageIndex + 1) * PASSAGE_PAGE_SIZE;
+        nextPassages.setEnabled(last < total);
+        final long firstShown = total == 0 ? 0 : (long) pageIndex * PASSAGE_PAGE_SIZE + 1;
+        populate(page, (phrase.isEmpty() ? "Чтение книги" : "Буквальный поиск: «" + phrase + "»")
+                + " · фрагменты " + firstShown + "–" + Math.min(last, total) + " из " + total
+                + ". " + (phrase.isEmpty() ? "Поиск найдёт фразу во всей книге."
+                : "Результаты — точные фрагменты книги, не ответы ИИ."));
     }
 
     /** Parser-derived section navigation, not an externally verified table of contents. */
@@ -1055,6 +1091,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         extracted = null;
         results.clear();
         resultAdapter.clear();
+        previousPassages.setEnabled(false);
+        nextPassages.setEnabled(false);
+        activePassageQuery = "";
+        passagePageIndex = 0;
         collectionHits.clear();
         collectionAdapter.clear();
         reader.setVisibility(View.GONE);
