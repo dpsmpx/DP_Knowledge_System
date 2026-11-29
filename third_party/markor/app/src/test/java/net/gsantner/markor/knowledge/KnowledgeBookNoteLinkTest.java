@@ -1,0 +1,62 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Test;
+
+import java.io.IOException;
+import java.util.Arrays;
+
+import static org.junit.Assert.*;
+
+public class KnowledgeBookNoteLinkTest {
+    private static final String ORIGINAL_SHA = "a".repeat(64);
+
+    @Test public void linkContainsNoPlaintextAndTargetsExactPageAndFragment() throws Exception {
+        final KnowledgeBookText.Passage page = new KnowledgeBookText.Passage(
+                "Страница 12", 3, "Конфиденциальная цитата", "фрагмент");
+        final String uri = KnowledgeBookNoteLink.create(ORIGINAL_SHA, page);
+        assertFalse(uri.contains("Конфиденциальная"));
+        assertEquals(ORIGINAL_SHA, KnowledgeBookNoteLink.parse(uri).originalSha256);
+        assertNotNull(KnowledgeBookNoteLink.findFirst("[Источник](" + uri + ")"));
+
+        final KnowledgeBookText.Result book = new KnowledgeBookText.Result(Arrays.asList(
+                new KnowledgeBookText.Passage("Страница 12", 2, "Перед цитатой", "фрагмент"),
+                page,
+                new KnowledgeBookText.Passage("Страница 13", 3,
+                        "Конфиденциальная цитата", "фрагмент")));
+        assertSame(page, KnowledgeBookNoteLink.findVerifiedPassage(
+                book, KnowledgeBookNoteLink.parse(uri)));
+    }
+
+    @Test public void changedSourceDoesNotMasqueradeAsVerifiedCitation() throws Exception {
+        final KnowledgeBookText.Passage original = new KnowledgeBookText.Passage(
+                "Глава", 1, "Важный текст");
+        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, original));
+        final KnowledgeBookText.Result changed = new KnowledgeBookText.Result(Arrays.asList(
+                new KnowledgeBookText.Passage("Глава", 1, "Изменённый текст")));
+        try {
+            KnowledgeBookNoteLink.findVerifiedPassage(changed, reference);
+            fail("Tampered quote was accepted");
+        } catch (IOException expected) { /* Fail closed. */ }
+    }
+
+    @Test public void malformedUriNeverTriggersBookLookup() throws Exception {
+        final String valid = KnowledgeBookNoteLink.create(ORIGINAL_SHA,
+                new KnowledgeBookText.Passage("Раздел", 1, "Текст"));
+        assertNull(KnowledgeBookNoteLink.parse(valid.replace("source/", "../")));
+        assertNull(KnowledgeBookNoteLink.parse(valid + "&outside=true"));
+        assertNull(KnowledgeBookNoteLink.parse(valid.replace("dpksbook:", "https:")));
+        assertNull(KnowledgeBookNoteLink.parse(valid.toUpperCase()));
+        assertNull(KnowledgeBookNoteLink.findFirst("Незавершённая [ссылка](dpksbook://source/bad)"));
+    }
+
+    @Test public void citationMarkdownIncludesAnObsidianClickableSourceLink() throws Exception {
+        final KnowledgeBookText.Passage passage = new KnowledgeBookText.Passage(
+                "Раздел", 1, "Цитата & <скрипт>");
+        final String markdown = KnowledgeBookCitation.markdown("Книга", ORIGINAL_SHA, passage);
+        assertTrue(markdown.contains("[Открыть источник и проверить цитату в DPKS](dpksbook://source/"));
+        assertNotNull(KnowledgeBookNoteLink.findFirst(markdown));
+        assertTrue(markdown.contains("&lt;скрипт&gt;"));
+    }
+}

@@ -9,6 +9,8 @@ You should have received a copy of the CC0 legalcode along with this
 work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="knowledge_books_title">Book library</string>
+    <string name="knowledge_books_open">Books · import and source-based search</string>
     <string name="settings">Settings</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>
@@ -522,4 +524,35 @@ work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
     <string name="static_cursor">Static cursor</string>
     <string name="disable_cursor_blinking">Disable cursor blinking</string>
     <string name="folder_local">Folder local</string>
+    <!-- DPKS: optional system credential gate; no custom password is stored. -->
+    <string name="pref_key__dpks_app_setup" translatable="false">pref_key__dpks_app_setup</string>
+    <string name="app_setup_title">App setup and privacy</string>
+    <string name="app_setup_welcome_title">Set up DPKS</string>
+    <string name="app_setup_settings_summary">Device lock and screenshot protection</string>
+    <string name="app_setup_enabled_summary">Device lock enabled · tap to change</string>
+    <string name="app_setup_disabled_summary">Device lock disabled · tap to configure</string>
+    <string name="app_setup_privacy_intro">Your notes are personal. Choose how DPKS should protect its interface. You can change these choices later in Settings.</string>
+    <string name="app_setup_device_lock">Require device screen lock to open DPKS</string>
+    <string name="app_setup_device_lock_detail">Ask for the device PIN, password or pattern when entering or returning to DPKS. This locks the app interface, not the files in shared storage. Nothing is enabled automatically.</string>
+    <string name="app_setup_screenshots">Block screenshots and recent-app previews</string>
+    <string name="app_setup_screenshots_detail">When the app lock is enabled, previews and screenshots are blocked regardless of this separate option.</string>
+    <string name="app_setup_save">Save settings</string>
+    <string name="app_setup_later">Not now</string>
+    <string name="app_setup_save_failed">Could not save the protection setting. No change was made.</string>
+    <string name="app_setup_no_device_lock_title">Set up a device screen lock</string>
+    <string name="app_setup_no_device_lock_message">Android does not have a secure PIN, pattern or password set up. Configure one in system settings, then enable the app lock here.</string>
+    <string name="app_lock_auth_title">Unlock DPKS</string>
+    <string name="app_lock_auth_message">Confirm your device screen lock to access your notes.</string>
+    <string name="app_lock_locked_title">DPKS is locked</string>
+    <string name="app_lock_locked_message">Confirm the device screen lock to open your personal notes.</string>
+    <string name="app_lock_unlock">Unlock</string>
+    <string name="app_lock_device_settings">Device security settings</string>
+    <string name="app_lock_exit">Exit DPKS</string>
+    <string name="app_setup_no_tasks">No tasks</string>
+    <string name="private_notes_title">Private encrypted notes</string>
+    <string name="private_notes_toggle">Open private encrypted notes on startup</string>
+    <string name="private_notes_toggle_detail">Off (default): ordinary Markdown files in your chosen shared folder, accessible to Obsidian and other apps. On: a separate password-encrypted, app-private Markdown notebook. Import existing notes explicitly; original shared files are not silently deleted. Password: at least 5 characters (a longer phrase is strongly recommended). The private notebook does not yet provide knowledge indexing.</string>
+    <string name="private_settings_transfer_title">Import/export safe UI settings</string>
+    <string name="knowledge_migration_title">Full DPKS migration package (SAF)</string>
+    <string name="knowledge_update_title">Check and install DPKS updates (GitHub Releases)</string>
 </resources>

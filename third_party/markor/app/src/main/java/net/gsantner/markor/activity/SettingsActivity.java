@@ -178,6 +178,16 @@ public class SettingsActivity extends MarkorBaseActivity {
             }
 
             setPreferenceVisible(R.string.pref_key__is_multi_window_enabled, Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP);
+            final Context settingsContext = getContext();
+            final boolean dpksSettings = settingsContext != null
+                    && AppLockManager.isDpks(settingsContext);
+            setPreferenceVisible(R.string.pref_key__dpks_app_setup, dpksSettings);
+            if (dpksSettings) {
+                updateSummary(R.string.pref_key__dpks_app_setup,
+                        getString(AppLockManager.isEnabled(settingsContext)
+                                ? R.string.app_setup_enabled_summary
+                                : R.string.app_setup_disabled_summary));
+            }
 
             setPreferenceVisible(R.string.pref_key__set_encryption_password, Build.VERSION.SDK_INT >= Build.VERSION_CODES.M);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && _appSettings.isDefaultPasswordSet()) {
@@ -253,6 +263,13 @@ public class SettingsActivity extends MarkorBaseActivity {
         public Boolean onPreferenceClicked(Preference preference, String key, int keyResId) {
             final FragmentManager fragManager = getActivity().getSupportFragmentManager();
             switch (keyResId) {
+                case R.string.pref_key__dpks_app_setup: {
+                    if (getActivity() instanceof MarkorBaseActivity) {
+                        AppSetupDialog.show((MarkorBaseActivity) getActivity(), false,
+                                this::doUpdatePreferences);
+                    }
+                    return true;
+                }
                 case R.string.pref_key__request_external_storage: {
                     GsContextUtils.instance.requestExternalStoragePermission(getActivity());
                     return true;

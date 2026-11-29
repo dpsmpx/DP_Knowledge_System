@@ -7,7 +7,7 @@
             ничего из full не становится знанием без решения человека.
 
 Любое изменение — только через журнал (append-only) и только явным вызовом
-accept/reject/defer/retract/revise/resolve/bind/label/alias. Перед записью узлы
+accept/reject/defer/retract/revise/split/merge/resolve/bind/label/alias. Перед записью узлы
 проверяются структурно (ir.validate) и по схеме (validation.schema).
 """
 from __future__ import annotations
@@ -294,6 +294,29 @@ class KnowledgeBase:
             res.full.merge(df)
         return res
 
+    def batch_accept_claims(self, items: list[dict], *, note: str | None = None) -> CommitResult:
+        """One journal event for 2–8 explicitly reviewed, distinct claims.
+
+        Caller validates live Markdown and selected readings. No individual
+        accept entries may be written before the entire batch is validated.
+        """
+        if not 2 <= len(items) <= 8:
+            raise KSError(ErrorKind.LOGIC_ERROR, "batch requires 2..8 claims")
+        nodes = [convert_role(item["node"], "claim") for item in items]
+        if len({node.id for node in nodes}) != len(nodes):
+            raise KSError(ErrorKind.LOGIC_ERROR, "duplicate nodes in batch")
+        for node in nodes:
+            errors = [d for d in check_node(node) if d.severity == Severity.ERROR]
+            if errors or node.id in self.state.rejected or node.id in self.state.records:
+                raise KSError(ErrorKind.LOGIC_ERROR, "batch contains invalid/rejected/active claim")
+        payload = [
+            {"node": node.to_dict(), "role": "claim", "provenance": item["provenance"],
+             "confidence": None, "candidates": []}
+            for node, item in zip(nodes, items)
+        ]
+        e, da, df = self._commit("batch_accept", {"items": payload}, note)
+        return CommitResult([e], da, df, self._decision_impact(da))
+
     def accept_text(self, text: str, *, reading: str | None = None, role: str | None = None,
                     confidence: str | None = None, origin: str | None = None, note: str | None = None,
                     override_rejection: bool = False) -> CommitResult:
@@ -399,6 +422,50 @@ class KnowledgeBase:
                                             "confidence": confidence})
         return CommitResult([e], da, df, self._decision_impact(da))
 
+    def split(self, target: str, new_nodes: list[Node], reason: str | None = None,
+              provenance: dict | None = None) -> CommitResult:
+        """One atomic, explicit journal transition: old active record → two successors."""
+        target = self.resolve_id(target)
+        old = self.state.records[target]
+        if not self.state.active(target) or old.role not in ("fact", "claim", "hypothesis"):
+            raise KSError(ErrorKind.LOGIC_ERROR, "split requires an active human-reviewed statement")
+        if len(new_nodes) != 2 or len({node.id for node in new_nodes}) != 2:
+            raise KSError(ErrorKind.LOGIC_ERROR, "split requires two distinct successors")
+        for node in new_nodes:
+            if node.TYPE != old.role or node.id in self.state.records or node.id in self.state.rejected:
+                raise KSError(ErrorKind.LOGIC_ERROR, "split successor is not new and role-matched")
+            errors = [d for d in check_node(node) if d.severity == Severity.ERROR]
+            if errors:
+                raise KSError(errors[0].kind, errors[0].message)
+        e, da, df = self._commit("split", {
+            "target": target, "nodes": [node.to_dict() for node in new_nodes],
+            "reason": reason, "provenance": provenance or {"source_type": "human_input"},
+        })
+        return CommitResult([e], da, df, self._decision_impact(da))
+
+    def merge_records(self, targets: list[str], new_node: Node, reason: str | None = None,
+                      provenance: dict | None = None) -> CommitResult:
+        """Two separately approved records → one explicitly human-reviewed successor."""
+        if len(targets) != 2 or targets[0] == targets[1]:
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge requires two different records")
+        targets = [self.resolve_id(target) for target in targets]
+        if targets[0] == targets[1] or not all(self.state.active(target) for target in targets):
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge requires two active records")
+        roles = {self.state.records[target].role for target in targets}
+        if len(roles) != 1 or roles.pop() not in ("fact", "claim", "hypothesis") \
+                or new_node.TYPE != self.state.records[targets[0]].role:
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge requires one human-selected role")
+        if new_node.id in self.state.records or new_node.id in self.state.rejected:
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge successor must be new and unrejected")
+        errors = [d for d in check_node(new_node) if d.severity == Severity.ERROR]
+        if errors:
+            raise KSError(errors[0].kind, errors[0].message)
+        e, da, df = self._commit("merge", {
+            "targets": targets, "node": new_node.to_dict(), "reason": reason,
+            "provenance": provenance or {"source_type": "human_input"},
+        })
+        return CommitResult([e], da, df, self._decision_impact(da))
+
     def resolve(self, origin: str, reading_id: str) -> Entry:
         return self._commit("resolve", {"origin": origin, "reading_id": reading_id})[0]
 
@@ -410,6 +477,18 @@ class KnowledgeBase:
 
     def alias(self, alias: str, canonical: str) -> Entry:
         return self._commit("alias", {"alias": alias, "canonical": canonical})[0]
+
+    def alias_reviewed(self, alias: str, canonical: str, evidence: list[dict],
+                       reason: str) -> Entry:
+        return self._commit("alias", {"alias": alias, "canonical": canonical,
+                                      "evidence": evidence, "review": "android_manual_v1"},
+                            note=reason or "Explicit Android entity match")[0]
+
+    def unalias(self, alias: str, canonical: str, decision_id: str) -> Entry:
+        if self.state.alias_decisions.get(alias) != (canonical, decision_id, self.journal.actor):
+            raise KSError(ErrorKind.JOURNAL_ERROR, "alias decision is no longer active")
+        return self._commit("unalias", {"alias": alias, "canonical": canonical,
+                                        "decision_id": decision_id})[0]
 
     def add_schema(self, schema: dict) -> Entry:
         return self._commit("schema", {"schema": schema})[0]

@@ -32,6 +32,7 @@ class Record:
     supersedes: list = field(default_factory=list)
     superseded_by: str | None = None
     obsoleted_by: str | None = None   # J:-решение, сделавшее запись OBSOLETE
+    superseded_by_many: list = field(default_factory=list)  # split → all successor record ids
 
     @property
     def authoritative(self) -> bool:
@@ -42,7 +43,8 @@ class Record:
                 "knowledge_type": self.knowledge_type, "confidence": self.confidence.value,
                 "provenance": self.provenance, "created_at": self.created_at, "updated_at": self.updated_at,
                 "journal": self.journal, "supersedes": self.supersedes, "superseded_by": self.superseded_by,
-                "obsoleted_by": self.obsoleted_by, "ksf": self.node.ksf()}
+                "obsoleted_by": self.obsoleted_by, "superseded_by_many": self.superseded_by_many,
+                "ksf": self.node.ksf()}
 
 
 @dataclass
@@ -65,6 +67,7 @@ class KnowledgeState:
         self.labels: dict[str, str] = {}
         self.auto_labels: dict[str, str] = {}       # поверхностные формы из принятых текстов
         self.aliases: dict[str, str] = {}
+        self.alias_decisions: dict[str, tuple[str, str, str]] = {}
         self.schema_ext: list = []
         self.head: str | None = None
         self.entries: list[Entry] = []
@@ -114,6 +117,20 @@ class KnowledgeState:
                 self.rejected.pop(node.id, None)
                 for key, text in (d.get("surface") or {}).items():
                     self.auto_labels.setdefault(key, text)
+        elif e.op == "batch_accept":
+            # A single, human-authorized journal event activates the entire
+            # bounded batch. Each record retains its own source provenance.
+            items = d.get("items", [])
+            nodes = [node_from_dict(item["node"]) for item in items]
+            if (not 2 <= len(nodes) <= 8
+                    or len({node.id for node in nodes}) != len(nodes)
+                    or any(node.TYPE != "claim" or node.id in self.records
+                           or node.id in self.rejected for node in nodes)):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid atomic batch acceptance", location=e.id))
+            else:
+                for node, item in zip(nodes, items):
+                    self._accept(node, item, e, ch)
         elif e.op == "reject":
             for cid in d.get("candidates", []):
                 self.rejected_candidates[cid] = e.id
@@ -136,6 +153,34 @@ class KnowledgeState:
             else:
                 self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR, f"revise of unknown {d['target']}",
                                                    location=e.id))
+        elif e.op == "split":
+            target = d["target"]
+            nodes = [node_from_dict(item) for item in d["nodes"]]
+            if self.active(target) and len(nodes) == 2 and len({node.id for node in nodes}) == 2 \
+                    and all(node.id not in self.records and node.id not in self.rejected for node in nodes):
+                self._obsolete(target, e, ch, nodes[0].id)
+                self.records[target].superseded_by_many = [node.id for node in nodes]
+                for node in nodes:
+                    self._accept(node, d, e, ch, supersedes=target)
+            else:
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "split target inactive or successors invalid", location=e.id))
+        elif e.op == "merge":
+            targets = d["targets"]
+            node = node_from_dict(d["node"])
+            if len(targets) == 2 and len(set(targets)) == 2 \
+                    and all(self.active(target) for target in targets) \
+                    and len({self.records[target].role for target in targets}) == 1 \
+                    and node.TYPE == self.records[targets[0]].role \
+                    and node.id not in self.records and node.id not in self.rejected:
+                for target in targets:
+                    self._obsolete(target, e, ch, node.id)
+                    self.records[target].superseded_by_many = [node.id]
+                self._accept(node, d, e, ch)
+                self.records[node.id].supersedes.extend(targets)
+            else:
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "merge targets or successor invalid", location=e.id))
         elif e.op == "resolve":
             self.choices[d["origin"]] = d["reading_id"]
         elif e.op == "bind":
@@ -143,7 +188,21 @@ class KnowledgeState:
         elif e.op == "label":
             self.labels[d["key"]] = d["label"]
         elif e.op == "alias":
+            if self.aliases.get(d["alias"]) != d["canonical"]:
+                self.alias_decisions[d["alias"]] = (d["canonical"], e.id, e.actor)
             self.aliases[d["alias"]] = d["canonical"]
+        elif e.op == "unalias":
+            # The matching owner and original decision ID are mandatory.
+            # Imported/foreign or stale revocations have no effect on replay.
+            if self.alias_decisions.get(d.get("alias")) == (
+                    d.get("canonical"), d.get("decision_id"), e.actor):
+                self.aliases.pop(d["alias"], None)
+                self.alias_decisions.pop(d["alias"], None)
+        elif e.op in ("source_link", "source_unlink", "source_assess", "source_unassess",
+                      "version_review", "version_unreview"):
+            # A separate human provenance annotation. Never change claims,
+            # alias identity, authoritative facts or inference engines.
+            pass
         elif e.op == "schema":
             self.schema_ext.append(d["schema"])
         self.head = e.id
