@@ -32,15 +32,31 @@ public final class KnowledgeBookLibrarySearch {
         }
     }
 
+    /** Verified per-book literal count, including books with zero matches. */
+    public static final class BookCount {
+        public final KnowledgeBookStore.Book book;
+        public final int matches;
+        public final Hit firstHit;
+
+        BookCount(final KnowledgeBookStore.Book source, final int count,
+                  final KnowledgeBookText.Passage first) {
+            book = source;
+            matches = count;
+            firstHit = first == null ? null : new Hit(source, first);
+        }
+    }
+
     public static final class Summary {
         public final List<Hit> hits;
         public final int scannedBooks;
         public final int matchingBooks;
         public final int totalMatchingPassages;
+        public final List<BookCount> bookCounts;
 
         Summary(final List<Hit> items, final int scanned, final int matching,
-                final int total) {
+                final int total, final List<BookCount> byBook) {
             hits = Collections.unmodifiableList(new ArrayList<>(items));
+            bookCounts = Collections.unmodifiableList(new ArrayList<>(byBook));
             scannedBooks = scanned;
             matchingBooks = matching;
             totalMatchingPassages = total;
@@ -102,6 +118,7 @@ public final class KnowledgeBookLibrarySearch {
         final long first = (long) pageIndex * pageSize;
         final long end = first + pageSize;
         final List<Hit> displayed = new ArrayList<>();
+        final List<BookCount> byBook = new ArrayList<>();
         int matchingBooks = 0;
         int total = 0;
         for (final KnowledgeBookStore.Book book : sorted) {
@@ -110,6 +127,7 @@ public final class KnowledgeBookLibrarySearch {
             final KnowledgeBookText.Result extracted = KnowledgeBookReader.extract(
                     book.file, book.extension);
             int local = 0;
+            KnowledgeBookText.Passage firstPassage = null;
             for (final KnowledgeBookText.Passage passage : extracted.passages) {
                 if (Thread.currentThread().isInterrupted()) throw new IOException("Search cancelled");
                 if (!passage.text.toLowerCase(Locale.ROOT).contains(needle)) continue;
@@ -117,13 +135,15 @@ public final class KnowledgeBookLibrarySearch {
                     throw new IOException("Matching paragraph too large; search this book separately");
                 }
                 local++;
+                if (firstPassage == null) firstPassage = passage;
                 total++;
                 if (total > first && total <= end) {
                     displayed.add(new Hit(book, passage));
                 }
             }
             if (local > 0) matchingBooks++;
+            byBook.add(new BookCount(book, local, firstPassage));
         }
-        return new Summary(displayed, sorted.size(), matchingBooks, total);
+        return new Summary(displayed, sorted.size(), matchingBooks, total, byBook);
     }
 }

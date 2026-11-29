@@ -33,6 +33,11 @@ public class KnowledgeBookLibrarySearchTest {
         assertEquals("A.md", result.hits.get(0).book.title);
         assertEquals("B.md", result.hits.get(1).book.title);
         assertEquals("Глава A", result.hits.get(0).passage.section);
+        assertEquals(2, result.bookCounts.size());
+        assertEquals("A.md", result.bookCounts.get(0).book.title);
+        assertEquals(1, result.bookCounts.get(0).matches);
+        assertEquals("Общая тема и идея.", result.bookCounts.get(0).firstHit.passage.text);
+        assertEquals("B.md", result.bookCounts.get(1).book.title);
         assertEquals(64, result.hits.get(0).sha256.length());
         assertTrue(result.hits.get(0).citation().contains("абзац 1 · SHA-256 "));
     }
@@ -65,6 +70,9 @@ public class KnowledgeBookLibrarySearchTest {
         assertEquals(13, last.hits.size());
         assertEquals("Результат 80", last.hits.get(0).passage.text);
         assertEquals("Результат 92", last.hits.get(12).passage.text);
+        assertEquals(1, last.bookCounts.size());
+        assertEquals(93, last.bookCounts.get(0).matches);
+        assertEquals("Результат 0", last.bookCounts.get(0).firstHit.passage.text);
         assertTrue(KnowledgeBookLibrarySearch.searchPage(store, input,
                 "результат", 3, 40).hits.isEmpty());
         assertTrue(KnowledgeBookLibrarySearch.searchPage(store, input,
@@ -76,6 +84,27 @@ public class KnowledgeBookLibrarySearchTest {
                 fail("Invalid page accepted");
             } catch (IOException expected) { /* Invalid pagination is rejected. */ }
         }
+    }
+
+    @Test public void bookComparisonIncludesVerifiedZeroMatchSources() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("comparison"));
+        final KnowledgeBookStore.Book absent = importMd(store, "A.md", "Нет этой темы.");
+        final KnowledgeBookStore.Book found = importMd(store, "B.md", "Искомая тема.\nИскомая мысль.");
+        final KnowledgeBookLibrarySearch.Summary report = KnowledgeBookLibrarySearch.searchPage(
+                store, Arrays.asList(found, absent), "искомая", 1, 1);
+        assertEquals(2, report.scannedBooks);
+        assertEquals(1, report.matchingBooks);
+        assertEquals(2, report.totalMatchingPassages);
+        assertEquals(2, report.bookCounts.size());
+        assertEquals(0, report.bookCounts.get(0).matches);
+        assertNull(report.bookCounts.get(0).firstHit);
+        assertEquals(2, report.bookCounts.get(1).matches);
+        assertEquals("Искомая тема.", report.bookCounts.get(1).firstHit.passage.text);
+        assertEquals("Искомая мысль.", report.hits.get(0).passage.text);
+        try (FileOutputStream output = new FileOutputStream(absent.file, true)) {
+            output.write('X');
+        }
+        reject(store, Arrays.asList(found, absent), "искомая");
     }
 
     @Test public void invalidInputsAndOversizedCollectionFailWithoutPartialResults()

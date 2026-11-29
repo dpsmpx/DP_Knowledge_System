@@ -55,6 +55,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
     private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
     private final List<KnowledgeBookLibrarySearch.Hit> collectionHits = new ArrayList<>();
+    private final List<KnowledgeBookLibrarySearch.BookCount> collectionBookCounts = new ArrayList<>();
     private KnowledgeBookStore store;
     private KnowledgeBookStore.Book selected;
     private KnowledgeBookText.Result extracted;
@@ -74,6 +75,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button nextPassages;
     private Button previousCollection;
     private Button nextCollection;
+    private Button compareCollection;
     private String activeCollectionQuery = "";
     private int collectionPageIndex;
     private String activePassageQuery = "";
@@ -199,6 +201,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionStatus = label("", 14);
         collectionStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         collectionResults.addView(collectionStatus);
+        compareCollection = button("Сводка совпадений по книгам", this::showCollectionComparison);
+        compareCollection.setEnabled(false);
+        collectionResults.addView(compareCollection);
         final LinearLayout collectionPages = new LinearLayout(this);
         collectionPages.setOrientation(LinearLayout.HORIZONTAL);
         previousCollection = button("← Предыдущие", () ->
@@ -744,6 +749,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     nextCollection.setEnabled(last < summary.totalMatchingPassages);
                     collectionHits.clear();
                     collectionHits.addAll(summary.hits);
+                    collectionBookCounts.clear();
+                    collectionBookCounts.addAll(summary.bookCounts);
+                    compareCollection.setEnabled(!collectionBookCounts.isEmpty());
                     final List<String> rows = new ArrayList<>();
                     for (final KnowledgeBookLibrarySearch.Hit hit : summary.hits) {
                         final KnowledgeBookText.Passage passage = hit.passage;
@@ -777,6 +785,26 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(hit.book);
             return true;
         }, checked -> showPassage(hit.book, hit.passage));
+    }
+
+    /** Counts are literal occurrences of a phrase across verified sources, not a comparison of claims. */
+    private void showCollectionComparison() {
+        if (busy || isAppAccessLocked() || collectionBookCounts.isEmpty()) return;
+        final String[] rows = new String[collectionBookCounts.size()];
+        for (int i = 0; i < collectionBookCounts.size(); i++) {
+            final KnowledgeBookLibrarySearch.BookCount count = collectionBookCounts.get(i);
+            rows[i] = count.book.title + " · " + count.matches + " совпадений · "
+                    + count.book.file.getName().substring(0, 12) + "…";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Точные совпадения по книгам")
+                .setItems(rows, (dialog, which) -> {
+                    if (which < 0 || which >= collectionBookCounts.size()) return;
+                    final KnowledgeBookLibrarySearch.Hit hit = collectionBookCounts.get(which).firstHit;
+                    if (hit != null) openCollectionHit(hit);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void populate(final List<KnowledgeBookText.Passage> passages, final String message) {
@@ -1126,6 +1154,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         passagePageIndex = 0;
         collectionHits.clear();
         collectionAdapter.clear();
+        collectionBookCounts.clear();
+        compareCollection.setEnabled(false);
         activeCollectionQuery = "";
         collectionPageIndex = 0;
         previousCollection.setEnabled(false);

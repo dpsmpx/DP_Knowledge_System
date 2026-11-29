@@ -28,6 +28,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("store.verify(source)", activity)
         self.assertIn("clearPendingCitation()", activity)
         self.assertIn("KnowledgeBookLibrarySearch.searchPage(store, sources, phrase,", activity)
+        self.assertIn("showCollectionComparison", activity)
+        self.assertIn("collectionBookCounts.addAll(summary.bookCounts)", activity)
         self.assertIn("KnowledgeBookSearchSnippet.preview(passage.text, phrase, 180)", activity)
         self.assertIn("KnowledgeBookSearchSnippet.preview(p.text, activePassageQuery, 240)", activity)
         self.assertIn("showCollectionPage(activeCollectionQuery, collectionPageIndex + 1)", activity)
@@ -60,6 +62,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
         for invariant in ("MAX_BOOKS = 40", "MAX_TOTAL_SOURCE_BYTES",
                           "MAX_DISPLAY_HITS = 80", "totalMatchingPassages",
+                          "Collections.unmodifiableList(new ArrayList<>(byBook))",
                           "searchPage(final KnowledgeBookStore store,",
                           "final long first = (long) pageIndex * pageSize",
                           "store.verify(book)", "KnowledgeBookReader.extract(",
