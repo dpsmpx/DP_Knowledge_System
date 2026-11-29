@@ -204,6 +204,34 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("SharedPreferences", guard)
         self.assertIn("R.string.knowledge_book_source_unverified", hub)
 
+    def test_book_source_guard_also_covers_batch_acceptance_and_provenance_journals(self):
+        hub = (JAVA / "KnowledgeHubActivity.java").read_text()
+        assessment = (JAVA / "KnowledgeSourceAssessmentDialog.java").read_text()
+        lineage = (JAVA / "KnowledgeSourceReviewDialog.java").read_text()
+        self.assertIn("void verifyBookSourceInNotebook(final File expectedNotebook,", hub)
+        self.assertIn("notebook.getCanonicalFile().equals(expectedNotebook.getCanonicalFile())", hub)
+        self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, relativePath, readSelectedNote(relativePath))", hub)
+        for boundary, end in (("previewClaimBatch", "KnowledgePythonBridge.previewClaimBatch"),
+                              ("commitClaimBatch", "KnowledgePythonBridge.acceptClaimBatch")):
+            start = hub.index("private void " + boundary + "(")
+            location = hub.index(end, start)
+            excerpt = hub[start:location]
+            self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, path, markdown)", excerpt)
+            self.assertIn("readSelectedNote(path)", excerpt)
+        for content, expected_count, first_bridge, confirm_bridge in (
+                (assessment, 2, "KnowledgePythonBridge.previewSourceAssessment",
+                 "KnowledgePythonBridge.confirmSourceAssessment"),
+                (lineage, 4, "KnowledgePythonBridge.previewSourceLink",
+                 "KnowledgePythonBridge.confirmSourceLink")):
+            self.assertEqual(content.count("activity.verifyBookSourceInNotebook(notebook,"),
+                             expected_count)
+            self.assertLess(content.index("activity.verifyBookSourceInNotebook(notebook,"),
+                            content.index(first_bridge))
+            prior_to_confirm = content[:content.index(confirm_bridge)]
+            self.assertEqual(prior_to_confirm.count("activity.verifyBookSourceInNotebook(notebook,"),
+                             expected_count)
+            self.assertIn("knowledge_book_source_unverified", content)
+
     def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
         manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
         gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()
