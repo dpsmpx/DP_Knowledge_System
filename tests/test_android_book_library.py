@@ -95,7 +95,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
                          "clearPendingBookQuote();", "saveNext(updated)"):
             self.assertIn(required, vault)
         for required in ("markdown.clone()", "UUID.randomUUID()", "queued = null",
-                         "EXPIRES_AFTER_MS = 120_000", "Arrays.fill(markdown, (byte) 0)"):
+                         "EXPIRES_AFTER_MS = 120_000", "Arrays.fill(markdown, (byte) 0)",
+                         "cleanup.schedule(() -> cancel(token)"):
             self.assertIn(required, bridge)
 
 
