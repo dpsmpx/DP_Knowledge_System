@@ -126,6 +126,22 @@
             android:label="@string/knowledge_books_title"
             android:theme="@style/Theme.Dpks.Knowledge" />
 
+        <!-- Only the DPKS flavor handles user-clicked links from Markdown/Obsidian.
+             The exported gateway accepts hashes only; private notes remain unexported. -->
+        <activity
+            android:name=".knowledge.KnowledgeBookLinkActivity"
+            android:enabled="@bool/knowledge_dpks_launcher_enabled"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.Dpks.Knowledge">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dpksbook" android:host="source" />
+            </intent-filter>
+        </activity>
+
         <!-- The existing Markdown engine remains, with DPKS-owned editor chrome. -->
         <activity
             android:name=".knowledge.KnowledgeDocumentActivity"

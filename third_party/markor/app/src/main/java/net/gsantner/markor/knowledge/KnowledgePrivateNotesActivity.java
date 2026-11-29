@@ -358,6 +358,18 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.addView(nameInput);
         content.addView(editor);
+        // The button is never added for ordinary notes. No private text or path
+        // enters the external Intent; only a validated book/citation digest pair.
+        final KnowledgeBookNoteLink.Reference linkedSource = existingName == null ? null
+                : KnowledgeBookNoteLink.findFirst(editor.getText().toString());
+        final Button sourceButton;
+        if (linkedSource != null) {
+            sourceButton = new Button(this);
+            sourceButton.setText("Открыть книгу-источник в DPKS");
+            content.addView(sourceButton);
+        } else {
+            sourceButton = null;
+        }
         final AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(existingName == null ? "Новая заметка" : "Изменить заметку")
                 .setView(content)
@@ -367,6 +379,30 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
             builder.setNeutralButton("Удалить", (d, w) -> confirmDelete(existingName));
         }
         final AlertDialog dialog = builder.create();
+        if (sourceButton != null) {
+            sourceButton.setOnClickListener(view -> {
+                if (sessionPassword == null || isAppAccessLocked()) return;
+                final KnowledgeBookNoteLink.Reference link = KnowledgeBookNoteLink.findFirst(
+                        editor.getText().toString());
+                if (link == null) {
+                    message("В заметке больше нет корректной ссылки на книгу");
+                    return;
+                }
+                new AlertDialog.Builder(this)
+                        .setTitle("Открыть книгу-источник?")
+                        .setMessage("Несохранённые правки этой заметки будут потеряны. "
+                                + "DPKS сверит SHA-256 оригинала и точный фрагмент перед показом. "
+                                + "Сам текст приватной заметки никуда не передаётся.")
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton("Проверить источник", (confirmationDialog, which) -> {
+                            if (isAppAccessLocked() || sessionPassword == null) return;
+                            final Intent intent = new Intent(this, KnowledgeBooksActivity.class);
+                            intent.putExtra(KnowledgeBookNoteLink.EXTRA_URI, link.uri);
+                            dialog.dismiss();
+                            startActivity(intent);
+                        }).show();
+            });
+        }
         activeEditorDialog = dialog;
         activeEditorText = editor;
         dialog.setOnDismissListener(d -> {

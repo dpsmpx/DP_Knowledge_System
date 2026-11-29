@@ -65,6 +65,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private byte[] pendingCitation;
     private String pendingCitationName;
     private KnowledgeBookStore.Book pendingCitationSource;
+    private KnowledgeBookNoteLink.Reference pendingSourceLink;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { showShelf(); }
     };
@@ -75,6 +76,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         KnowledgePdfText.initialize(getApplicationContext());
         store = new KnowledgeBookStore(new File(getFilesDir(), KnowledgeBookStore.DIRECTORY));
+        final Intent sourceIntent = getIntent();
+        if (sourceIntent != null) {
+            pendingSourceLink = KnowledgeBookNoteLink.parse(
+                    sourceIntent.getStringExtra(KnowledgeBookNoteLink.EXTRA_URI));
+            sourceIntent.removeExtra(KnowledgeBookNoteLink.EXTRA_URI);
+        }
         getOnBackPressedDispatcher().addCallback(this, back);
 
         final LinearLayout outer = column();
@@ -158,10 +165,30 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         outer.addView(reader, new LinearLayout.LayoutParams(-1, 0, 1));
         outer.addView(collectionResults, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(outer);
-        if (!isAppAccessLocked()) reload();
+        if (!isAppAccessLocked()) {
+            reload();
+            openLinkedSource();
+        }
     }
 
-    @Override protected void onAppUnlocked() { reload(); }
+    @Override protected void onAppUnlocked() {
+        reload();
+        openLinkedSource();
+    }
+
+    private void openLinkedSource() {
+        if (isAppAccessLocked() || pendingSourceLink == null || busy) return;
+        final KnowledgeBookNoteLink.Reference link = pendingSourceLink;
+        pendingSourceLink = null; // One-shot navigation, including rotation and authentication.
+        for (final KnowledgeBookStore.Book book : books) {
+            if (book.file.getName().startsWith(link.originalSha256 + ".")) {
+                open(book, link);
+                return;
+            }
+        }
+        status.setText("Книга-источник ещё не импортирована. "
+                + "Выберите оригинал через SAF, затем откройте ссылку снова.");
+    }
 
     private void reload() {
         if (isAppAccessLocked()) return;
@@ -231,22 +258,43 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void open(final KnowledgeBookStore.Book book) {
+        open(book, null);
+    }
+
+    private static final class OpenedBook {
+        final KnowledgeBookText.Result text;
+        final KnowledgeBookText.Passage linkedPassage;
+
+        OpenedBook(final KnowledgeBookText.Result text,
+                   final KnowledgeBookText.Passage linkedPassage) {
+            this.text = text;
+            this.linkedPassage = linkedPassage;
+        }
+    }
+
+    private void open(final KnowledgeBookStore.Book book,
+                      @Nullable final KnowledgeBookNoteLink.Reference reference) {
         if (busy || isAppAccessLocked()) return;
         execute("Извлекаю текст без передачи в сеть…",
                 () -> {
                     store.verify(book);
-                    return KnowledgeBookReader.extract(book.file, book.extension);
-                }, text -> {
+                    final KnowledgeBookText.Result text = KnowledgeBookReader.extract(
+                            book.file, book.extension);
+                    return new OpenedBook(text, reference == null ? null
+                            : KnowledgeBookNoteLink.findVerifiedPassage(text, reference));
+                }, opened -> {
                     selected = book;
-                    extracted = text;
+                    extracted = opened.text;
                     bookTitle.setText(book.title);
                     query.setText("");
                     reader.setVisibility(View.VISIBLE);
                     shelf.setVisibility(View.GONE);
                     back.setEnabled(true);
-                    populate(text.passages.subList(0, Math.min(40, text.passages.size())),
-                            "Первые " + Math.min(40, text.passages.size()) + " из "
-                                    + text.passages.size() + " абзацев. Для остальных используйте поиск.");
+                    populate(opened.text.passages.subList(0,
+                                    Math.min(40, opened.text.passages.size())),
+                            "Первые " + Math.min(40, opened.text.passages.size()) + " из "
+                                    + opened.text.passages.size() + " абзацев. Для остальных используйте поиск.");
+                    if (opened.linkedPassage != null) showPassage(book, opened.linkedPassage);
                 });
     }
 

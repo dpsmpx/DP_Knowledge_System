@@ -99,6 +99,27 @@ class AndroidBookLibraryTests(unittest.TestCase):
                          "cleanup.schedule(() -> cancel(token)"):
             self.assertIn(required, bridge)
 
+    def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
+        manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
+        gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        citation = (JAVA / "KnowledgeBookCitation.java").read_text()
+        self.assertIn('android:name=".knowledge.KnowledgeBookLinkActivity"', manifest)
+        self.assertIn('android:enabled="@bool/knowledge_dpks_launcher_enabled"', manifest)
+        self.assertIn('android:scheme="dpksbook" android:host="source"', manifest)
+        self.assertIn('AppLockManager.isDpks(this)', gateway)
+        self.assertIn('isAppAccessLocked()', gateway)
+        self.assertIn('KnowledgeBookNoteLink.parse(intent.getDataString())', gateway)
+        self.assertIn('KnowledgeBookNoteLink.create(sha256, quote)', citation)
+        self.assertIn('store.verify(book)', books)
+        self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(text, reference)', books)
+        self.assertIn('sourceIntent.removeExtra(KnowledgeBookNoteLink.EXTRA_URI)', books)
+        self.assertIn('KnowledgeBookNoteLink.findFirst(editor.getText().toString())', private)
+        self.assertIn('intent.putExtra(KnowledgeBookNoteLink.EXTRA_URI, link.uri)', private)
+        self.assertIn('Length-prefixed fields', links)
+
 
 if __name__ == "__main__":
     unittest.main()

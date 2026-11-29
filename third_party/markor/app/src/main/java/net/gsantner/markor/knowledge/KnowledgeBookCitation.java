@@ -30,7 +30,9 @@ public final class KnowledgeBookCitation {
                         ? quote.section.replaceFirst("^Страница\\s+", "") : quote.section))
                 .append("\n**").append("фрагмент".equals(quote.unit) ? "Фрагмент" : "Абзац")
                 .append(":** ").append(quote.number)
-                .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n");
+                .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n")
+                .append("\n[Открыть источник и проверить цитату в DPKS](")
+                .append(KnowledgeBookNoteLink.create(sha256, quote)).append(")\n");
         if (result.toString().getBytes(StandardCharsets.UTF_8).length > 96_000) {
             throw new IOException("Citation Markdown is too large");
         }
