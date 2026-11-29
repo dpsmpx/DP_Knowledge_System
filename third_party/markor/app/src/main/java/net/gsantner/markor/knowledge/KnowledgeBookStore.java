@@ -126,6 +126,41 @@ public final class KnowledgeBookStore {
         return books;
     }
 
+    /** Revalidate the imported original before presenting or exporting evidence. */
+    public void verify(final Book book) throws IOException {
+        if (book == null || !book.file.isFile()
+                || !root.getCanonicalFile().equals(book.file.getCanonicalFile().getParentFile())) {
+            throw new IOException("Book is outside the private library");
+        }
+        final String name = book.file.getName();
+        if (!name.matches("[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown)")
+                || !name.endsWith("." + book.extension)
+                || book.file.length() > KnowledgeBookText.MAX_SOURCE_BYTES) {
+            throw new IOException("Invalid stored book identity");
+        }
+        final MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException missing) { throw new IOException(missing); }
+        long readTotal = 0;
+        try (InputStream input = new FileInputStream(book.file)) {
+            final byte[] bytes = new byte[8192];
+            int read;
+            while ((read = input.read(bytes)) != -1) {
+                if (Thread.currentThread().isInterrupted()
+                        || readTotal > KnowledgeBookText.MAX_SOURCE_BYTES - read) {
+                    throw new IOException("Book hash validation cancelled or oversized");
+                }
+                digest.update(bytes, 0, read);
+                readTotal += read;
+            }
+        }
+        final StringBuilder hex = new StringBuilder(64);
+        for (final byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+        if (!name.substring(0, 64).equals(hex.toString())) {
+            throw new IOException("Imported book changed or was damaged; reimport it");
+        }
+    }
+
     public void remove(final Book book) throws IOException {
         if (book == null || !listContains(book.file.getName())) throw new IOException("Invalid book");
         if (!book.file.delete()) throw new IOException("Cannot remove book");

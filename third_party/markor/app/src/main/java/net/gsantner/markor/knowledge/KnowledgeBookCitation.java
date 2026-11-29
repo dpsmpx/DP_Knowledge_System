@@ -1,0 +1,66 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/** Literal book quote → safe, transparent Markdown note. No inferred facts or AI. */
+public final class KnowledgeBookCitation {
+    private static final int MAX_QUOTE_CHARS = 20_000;
+
+    private KnowledgeBookCitation() { }
+
+    public static String markdown(final String bookTitle, final String sha256,
+                                  final KnowledgeBookText.Passage quote) throws IOException {
+        validate(sha256, quote);
+        if (bookTitle == null || bookTitle.isEmpty() || bookTitle.length() > 250
+                || quote.section == null || quote.section.length() > 500
+                || quote.text == null || quote.text.length() > MAX_QUOTE_CHARS) {
+            throw new IOException("Citation too large or missing source details");
+        }
+        final StringBuilder result = new StringBuilder();
+        result.append("# Цитата из книги\n\n");
+        final String normalized = quote.text.replace("\r\n", "\n").replace('\r', '\n');
+        for (final String line : normalized.split("\n", -1)) {
+            result.append("> ").append(escape(line)).append('\n');
+        }
+        result.append("\n**Книга:** ").append(escape(bookTitle))
+                .append("\n**Раздел:** ").append(escape(quote.section))
+                .append("\n**Абзац:** ").append(quote.number)
+                .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n");
+        if (result.toString().getBytes(StandardCharsets.UTF_8).length > 96_000) {
+            throw new IOException("Citation Markdown is too large");
+        }
+        return result.toString();
+    }
+
+    public static String suggestedName(final String sha256,
+                                       final KnowledgeBookText.Passage quote) throws IOException {
+        validate(sha256, quote);
+        return "book-quote-" + sha256.substring(0, 12) + "-p" + quote.number + ".md";
+    }
+
+    private static void validate(final String sha256, final KnowledgeBookText.Passage quote)
+            throws IOException {
+        if (sha256 == null || !sha256.matches("[0-9a-f]{64}")
+                || quote == null || quote.number <= 0) {
+            throw new IOException("Invalid book citation identity");
+        }
+    }
+
+    /** Markdown + HTML-entity escaping preserves visible text and disables inline HTML. */
+    private static String escape(final String value) {
+        final StringBuilder out = new StringBuilder();
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (c == '&') out.append("&amp;");
+            else if (c == '<') out.append("&lt;");
+            else if (c == '>') out.append("&gt;");
+            else if (c == '\\' || c == '`' || c == '*' || c == '_' || c == '[' || c == ']'
+                    || c == '#' || c == '!' || c == '~' || c == '|') out.append('\\').append(c);
+            else if (Character.isISOControl(c) && c != '\n') out.append(' ');
+            else out.append(c);
+        }
+        return out.toString();
+    }
+}

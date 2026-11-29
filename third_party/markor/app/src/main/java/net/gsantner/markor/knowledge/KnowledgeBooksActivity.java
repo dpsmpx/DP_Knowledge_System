@@ -28,7 +28,10 @@ import net.gsantner.markor.activity.MarkorBaseActivity;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -36,6 +39,7 @@ import java.util.concurrent.Executors;
 /** First offline book shelf: private SAF import and literal, source-cited search. */
 public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private static final int PICK_BOOK = 7401;
+    private static final int CREATE_CITATION = 7402;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
     private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
@@ -53,6 +57,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button importButton;
     private int generation;
     private boolean busy;
+    private byte[] pendingCitation;
+    private String pendingCitationName;
+    private KnowledgeBookStore.Book pendingCitationSource;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { showShelf(); }
     };
@@ -76,6 +83,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                         + "в открытом виде. DPKS не отправляет книги в Интернет. "
                         + "TXT и Markdown должны быть в UTF-8. Поддерживается только текстовая "
                         + "часть EPUB, FB2 и DOCX; изображения, DRM и PDF пока не анализируются. "
+                        + "Копирование в системный буфер обмена делает текст доступным другим "
+                        + "приложениям. Markdown-цитаты через SAF тоже сохраняются открытыми. "
                         + "Нейросетевой анализ и API — отдельные будущие этапы.")
                 .setPositiveButton(android.R.string.ok, null).show()));
         importButton = button("Импортировать книгу", () -> chooseBook());
@@ -153,6 +162,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     protected void onActivityResult(final int requestCode, final int resultCode,
                                     @Nullable final Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CREATE_CITATION) {
+            finishCitationExport(resultCode, data);
+            return;
+        }
         if (requestCode != PICK_BOOK || resultCode != Activity.RESULT_OK || data == null) return;
         final Uri uri = data.getData();
         if (busy || isAppAccessLocked() || uri == null || !"content".equals(uri.getScheme())) {
@@ -188,7 +201,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void open(final KnowledgeBookStore.Book book) {
         if (busy || isAppAccessLocked()) return;
         execute("Извлекаю текст без передачи в сеть…",
-                () -> KnowledgeBookText.extract(book.file, book.extension), text -> {
+                () -> {
+                    store.verify(book);
+                    return KnowledgeBookText.extract(book.file, book.extension);
+                }, text -> {
                     selected = book;
                     extracted = text;
                     bookTitle.setText(book.title);
@@ -236,6 +252,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 + "\nSHA-256 оригинала: " + selected.file.getName().substring(0, 64);
         new AlertDialog.Builder(this).setTitle(part.section + " · абзац " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton("Создать .md", (dialog, which) -> prepareCitation(part))
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {
                     if (isAppAccessLocked()) return;
                     final ClipboardManager clipboard = (ClipboardManager)
@@ -243,6 +260,77 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (clipboard != null) clipboard.setPrimaryClip(
                             ClipData.newPlainText("Цитата из книги DPKS", quote));
                 }).show();
+    }
+
+    private void prepareCitation(final KnowledgeBookText.Passage passage) {
+        if (isAppAccessLocked() || selected == null || busy) return;
+        clearPendingCitation();
+        final String digest = selected.file.getName().substring(0, 64);
+        try {
+            pendingCitation = KnowledgeBookCitation.markdown(selected.title, digest, passage)
+                    .getBytes(StandardCharsets.UTF_8);
+            pendingCitationName = KnowledgeBookCitation.suggestedName(digest, passage);
+            pendingCitationSource = selected;
+        } catch (IOException invalid) {
+            resultsStatus.setText("Цитата слишком велика или недействительна для заметки.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Создать открытую Markdown-заметку?")
+                .setMessage("Вы сами выбираете папку через Android SAF. Файл будет обычным "
+                        + "НЕЗАШИФРОВАННЫМ Markdown и станет доступен другим приложениям "
+                        + "с правом доступа к выбранной папке, например Obsidian. "
+                        + "Это не запись в приватный зашифрованный блокнот. "
+                        + "Если нужен приватный режим, импортируйте файл туда отдельно "
+                        + "и после проверки самостоятельно удалите открытую копию.")
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> clearPendingCitation())
+                .setOnCancelListener(dialog -> clearPendingCitation())
+                .setPositiveButton("Выбрать расположение", (dialog, which) -> {
+                    if (isAppAccessLocked()) { clearPendingCitation(); return; }
+                    final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("text/plain");
+                    intent.putExtra(Intent.EXTRA_TITLE, pendingCitationName);
+                    intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    startActivityForResult(intent, CREATE_CITATION);
+                }).show();
+    }
+
+    private void finishCitationExport(final int resultCode, @Nullable final Intent data) {
+        final byte[] draft = pendingCitation;
+        final KnowledgeBookStore.Book source = pendingCitationSource;
+        pendingCitation = null;
+        pendingCitationName = null;
+        pendingCitationSource = null;
+        final Uri destination = data == null ? null : data.getData();
+        if (resultCode != Activity.RESULT_OK || destination == null || draft == null
+                || source == null || isAppAccessLocked() || busy
+                || !"content".equals(destination.getScheme())) {
+            if (draft != null) Arrays.fill(draft, (byte) 0);
+            resultsStatus.setText("Сохранение цитаты отменено или заблокировано.");
+            return;
+        }
+        execute("Проверяю источник и создаю Markdown…", () -> {
+            try {
+                store.verify(source); // Stale or damaged originals cannot lend valid citations.
+                try (OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                    if (output == null) throw new IOException("Cannot open SAF destination");
+                    output.write(draft);
+                    output.flush();
+                }
+                return true;
+            } finally {
+                Arrays.fill(draft, (byte) 0);
+            }
+        }, written -> resultsStatus.setText("Цитата сохранена в выбранный .md. "
+                + "Для появления в библиотеке заметок обновите индекс DPKS."));
+    }
+
+    private void clearPendingCitation() {
+        if (pendingCitation != null) Arrays.fill(pendingCitation, (byte) 0);
+        pendingCitation = null;
+        pendingCitationName = null;
+        pendingCitationSource = null;
     }
 
     private void confirmRemove(final KnowledgeBookStore.Book book) {
@@ -277,6 +365,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         busy = true;
         importButton.setEnabled(false);
         status.setText(message);
+        if (reader != null && reader.getVisibility() == View.VISIBLE) {
+            resultsStatus.setText(message);
+        }
         final int id = ++generation;
         worker.submit(() -> {
             T result = null;
@@ -293,6 +384,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     status.setText("Операция завершена. Разблокируйте DPKS для просмотра.");
                 } else if (problem != null) {
                     status.setText("Книга не обработана: " + problem);
+                    if (reader.getVisibility() == View.VISIBLE) {
+                        resultsStatus.setText("Операция не завершена: " + problem);
+                    }
                 } else {
                     done.accept(value);
                 }
@@ -328,6 +422,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     @Override protected void onDestroy() {
         ++generation;
+        clearPendingCitation();
         worker.shutdownNow();
         super.onDestroy();
     }

@@ -1,0 +1,66 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.ByteArrayInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+import static org.junit.Assert.*;
+
+public class KnowledgeBookCitationTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+    @Test public void quotesRemainGroundedAndCannotInjectHtmlOrMarkdown() throws Exception {
+        final String sha = "a".repeat(64);
+        final KnowledgeBookText.Passage passage = new KnowledgeBookText.Passage(
+                "Глава *1*", 7, "<script>alert(1)</script> & **важное**\n[не ссылка](https://x)");
+        final String markdown = KnowledgeBookCitation.markdown("Книга #1", sha, passage);
+        assertTrue(markdown.contains("**Книга:** Книга \\#1"));
+        assertTrue(markdown.contains("**Раздел:** Глава \\*1\\*"));
+        assertTrue(markdown.contains("**Абзац:** 7"));
+        assertTrue(markdown.contains("SHA-256 оригинала:** `" + sha + "`"));
+        assertTrue(markdown.contains("&lt;script&gt;"));
+        assertTrue(markdown.contains("&amp; \\*\\*важное\\*\\*"));
+        assertFalse(markdown.contains("<script>"));
+        assertFalse(markdown.contains("[не ссылка](https://x)"));
+        assertEquals("book-quote-aaaaaaaaaaaa-p7.md",
+                KnowledgeBookCitation.suggestedName(sha, passage));
+    }
+
+    @Test public void invalidHashOrOversizeQuoteDoesNotProduceNote() throws Exception {
+        final KnowledgeBookText.Passage passage = new KnowledgeBookText.Passage("Раздел", 1, "Текст");
+        reject("ABC", passage);
+        reject("Z".repeat(64), passage);
+        final StringBuilder longQuote = new StringBuilder();
+        for (int i = 0; i < 20_001; i++) longQuote.append('x');
+        reject("b".repeat(64), new KnowledgeBookText.Passage("Раздел", 1,
+                longQuote.toString()));
+    }
+
+    @Test public void sourceHashDetectsTamperingBeforeCitationExport() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("books"));
+        final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(
+                "# Тема\nДостоверная цитата".getBytes(StandardCharsets.UTF_8)), "book.md");
+        store.verify(book);
+        try (FileOutputStream output = new FileOutputStream(book.file, true)) {
+            output.write(" чужой текст".getBytes(StandardCharsets.UTF_8));
+        }
+        try {
+            store.verify(book);
+            fail("Tampered original was trusted");
+        } catch (IOException expected) { /* Reject stale, corrupted evidence. */ }
+    }
+
+    private static void reject(final String hash, final KnowledgeBookText.Passage passage)
+            throws Exception {
+        try {
+            KnowledgeBookCitation.markdown("Книга", hash, passage);
+            fail("Unsafe citation accepted");
+        } catch (IOException expected) { /* No output. */ }
+    }
+}

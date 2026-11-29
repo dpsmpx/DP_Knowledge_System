@@ -23,6 +23,10 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('android:exported="false"', manifest[manifest.index('android:name=".knowledge.KnowledgeBooksActivity"'):][:150])
         self.assertIn("new Intent(this, KnowledgeBooksActivity.class)", hub)
         self.assertIn("@+id/knowledge_books_open", layout)
+        self.assertIn("Intent.ACTION_CREATE_DOCUMENT", activity)
+        self.assertIn("НЕЗАШИФРОВАННЫМ Markdown", activity)
+        self.assertIn("store.verify(source)", activity)
+        self.assertIn("clearPendingCitation()", activity)
 
     def test_source_bounds_fail_closed_without_external_xml_or_zip_extraction(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
@@ -34,6 +38,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
             self.assertIn(required, parser)
         self.assertIn("KnowledgeBookText.extract(staged, ext)", store)
         self.assertIn("output.getFD().sync()", store)
+        self.assertIn("Imported book changed or was damaged", store)
 
     def test_full_migration_includes_books_but_excludes_downloaded_models(self):
         inventory = (JAVA / "KnowledgeMigrationInventory.java").read_text()
