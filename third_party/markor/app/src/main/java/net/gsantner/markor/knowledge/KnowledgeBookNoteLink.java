@@ -70,7 +70,7 @@ public final class KnowledgeBookNoteLink {
         final int start = label + CITATION_LINK_LABEL.length();
         final int end = start + URI_LENGTH;
         if (end >= markdown.length() || markdown.charAt(end) != ')'
-                || (end + 1 < markdown.length() && markdown.charAt(end + 1) != '\\n')) {
+                || (end + 1 < markdown.length() && markdown.charAt(end + 1) != '\n')) {
             return null;
         }
         return parse(markdown.substring(start, end));
