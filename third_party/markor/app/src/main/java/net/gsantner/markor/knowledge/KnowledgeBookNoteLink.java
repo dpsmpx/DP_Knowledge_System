@@ -13,6 +13,8 @@ import java.security.NoSuchAlgorithmException;
 public final class KnowledgeBookNoteLink {
     public static final String EXTRA_URI = "net.gsantner.markor.dpks.BOOK_SOURCE_URI";
     public static final String PREFIX = "dpksbook://source/";
+    private static final String CITATION_LINK_LABEL =
+            "[Открыть источник и проверить цитату в DPKS](";
     private static final int URI_LENGTH = PREFIX.length() + 64 + "?id=".length() + 64;
 
     public static final class Reference {
@@ -56,6 +58,22 @@ public final class KnowledgeBookNoteLink {
             start = markdown.indexOf(PREFIX, start + PREFIX.length());
         }
         return null;
+    }
+
+    /** Canonical generated citation link, not an incidental URI inside quoted book text. */
+    static Reference findGeneratedCitation(final String markdown) {
+        if (markdown == null || markdown.length() > KnowledgeNotesArchive.MAX_NOTE_BYTES) {
+            return null;
+        }
+        final int label = markdown.indexOf(CITATION_LINK_LABEL);
+        if (label < 0) return null;
+        final int start = label + CITATION_LINK_LABEL.length();
+        final int end = start + URI_LENGTH;
+        if (end >= markdown.length() || markdown.charAt(end) != ')'
+                || (end + 1 < markdown.length() && markdown.charAt(end + 1) != '\\n')) {
+            return null;
+        }
+        return parse(markdown.substring(start, end));
     }
 
     public static KnowledgeBookText.Passage findVerifiedPassage(
