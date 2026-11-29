@@ -18,7 +18,7 @@ public class KnowledgeBookCitationTest {
     @Test public void quotesRemainGroundedAndCannotInjectHtmlOrMarkdown() throws Exception {
         final String sha = "a".repeat(64);
         final KnowledgeBookText.Passage passage = new KnowledgeBookText.Passage(
-                "Глава *1*", 7, "<script>alert(1)</script> & **важное**\n[не ссылка](https://x)");
+                "Глава *1*", 7, "<script>alert(1)</script> & **важное**\n[не ссылка](https://x)\u202e");
         final String markdown = KnowledgeBookCitation.markdown("Книга #1", sha, passage);
         assertTrue(markdown.contains("**Книга:** Книга \\#1"));
         assertTrue(markdown.contains("**Раздел:** Глава \\*1\\*"));
@@ -27,6 +27,7 @@ public class KnowledgeBookCitationTest {
         assertTrue(markdown.contains("&lt;script&gt;"));
         assertTrue(markdown.contains("&amp; \\*\\*важное\\*\\*"));
         assertFalse(markdown.contains("<script>"));
+        assertFalse(markdown.contains("\u202e"));
         assertFalse(markdown.contains("[не ссылка](https://x)"));
         assertEquals("book-quote-aaaaaaaaaaaa-p7.md",
                 KnowledgeBookCitation.suggestedName(sha, passage));

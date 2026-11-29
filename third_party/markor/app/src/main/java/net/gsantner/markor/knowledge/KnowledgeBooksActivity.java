@@ -307,7 +307,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 || source == null || isAppAccessLocked() || busy
                 || !"content".equals(destination.getScheme())) {
             if (draft != null) Arrays.fill(draft, (byte) 0);
-            resultsStatus.setText("Сохранение цитаты отменено или заблокировано.");
+            resultsStatus.setText("Сохранение цитаты отменено или заблокировано. "
+                    + "Если документ уже создан через SAF, проверьте, не остался ли он пустым.");
             return;
         }
         execute("Проверяю источник и создаю Markdown…", () -> {
@@ -385,7 +386,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 } else if (problem != null) {
                     status.setText("Книга не обработана: " + problem);
                     if (reader.getVisibility() == View.VISIBLE) {
-                        resultsStatus.setText("Операция не завершена: " + problem);
+                        resultsStatus.setText("Операция не завершена: " + problem
+                                + ". После ошибки записи SAF проверьте выбранный файл: "
+                                + "он может быть неполным.");
                     }
                 } else {
                     done.accept(value);

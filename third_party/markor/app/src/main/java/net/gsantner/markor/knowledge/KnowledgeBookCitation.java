@@ -58,7 +58,8 @@ public final class KnowledgeBookCitation {
             else if (c == '>') out.append("&gt;");
             else if (c == '\\' || c == '`' || c == '*' || c == '_' || c == '[' || c == ']'
                     || c == '#' || c == '!' || c == '~' || c == '|') out.append('\\').append(c);
-            else if (Character.isISOControl(c) && c != '\n') out.append(' ');
+            else if (Character.isISOControl(c)
+                    || Character.getType(c) == Character.FORMAT) out.append(' ');
             else out.append(c);
         }
         return out.toString();
