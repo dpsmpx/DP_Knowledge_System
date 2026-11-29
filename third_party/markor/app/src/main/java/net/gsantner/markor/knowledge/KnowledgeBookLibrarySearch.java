@@ -57,6 +57,15 @@ public final class KnowledgeBookLibrarySearch {
         if (store == null || sources == null || query == null) {
             throw new IOException("Missing book search inputs");
         }
+        // Validate the original input: String.trim() silently discards leading NUL/control
+        // characters, so checking only the trimmed search string would accept them.
+        for (int i = 0; i < query.length(); i++) {
+            final char c = query.charAt(i);
+            if ((Character.isISOControl(c) && c != '\t' && c != '\n' && c != '\r')
+                    || Character.getType(c) == Character.FORMAT) {
+                throw new IOException("Search phrase contains unsafe characters");
+            }
+        }
         final String clean = query.trim();
         final int codepoints = clean.codePointCount(0, clean.length());
         if (codepoints < 2 || clean.length() > MAX_QUERY_CHARS || clean.indexOf('\0') >= 0) {
@@ -85,7 +94,7 @@ public final class KnowledgeBookLibrarySearch {
         for (final KnowledgeBookStore.Book book : sorted) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Search cancelled");
             store.verify(book);
-            final KnowledgeBookText.Result extracted = KnowledgeBookText.extract(
+            final KnowledgeBookText.Result extracted = KnowledgeBookReader.extract(
                     book.file, book.extension);
             int local = 0;
             for (final KnowledgeBookText.Passage passage : extracted.passages) {

@@ -109,8 +109,8 @@ public class KnowledgeBookTextTest {
         assertTrue(store.list().isEmpty());
         try {
             store.importBook(new ByteArrayInputStream("bad".getBytes(StandardCharsets.UTF_8)), "book.pdf");
-            fail("Unsupported PDF accepted");
-        } catch (IOException expected) { /* PDF extraction isn't silently claimed. */ }
+            fail("Invalid PDF accepted");
+        } catch (IOException expected) { /* Bogus PDF is never imported. */ }
     }
 
     private File write(final String name, final String content) throws Exception {

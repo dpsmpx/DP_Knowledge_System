@@ -43,6 +43,17 @@ public class KnowledgeBookCitationTest {
                 longQuote.toString()));
     }
 
+    @Test public void pdfQuoteExportsExplicitPageAndFragment() throws Exception {
+        final KnowledgeBookText.Passage passage = new KnowledgeBookText.Passage(
+                "Страница 14", 3, "Фрагмент первоисточника", "фрагмент");
+        final String sha = "b".repeat(64);
+        final String markdown = KnowledgeBookCitation.markdown("Иллюстрации.pdf", sha, passage);
+        assertTrue(markdown.contains("**Страница:** 14"));
+        assertTrue(markdown.contains("**Фрагмент:** 3"));
+        assertEquals("book-quote-bbbbbbbbbbbb-page14-f3.md",
+                KnowledgeBookCitation.suggestedName(sha, passage));
+    }
+
     @Test public void sourceHashDetectsTamperingBeforeCitationExport() throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("books"));
         final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(

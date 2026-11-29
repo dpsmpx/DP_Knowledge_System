@@ -40,7 +40,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
                          "external-general-entities", "external-parameter-entities",
                          "validZipPath", "No readable text in book"):
             self.assertIn(required, parser)
-        self.assertIn("KnowledgeBookText.extract(staged, ext)", store)
+        self.assertIn("KnowledgeBookReader.extract(staged, ext)", store)
         self.assertIn("output.getFD().sync()", store)
         self.assertIn("Imported book changed or was damaged", store)
 
@@ -56,9 +56,28 @@ class AndroidBookLibraryTests(unittest.TestCase):
         search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
         for invariant in ("MAX_BOOKS = 40", "MAX_TOTAL_SOURCE_BYTES",
                           "MAX_DISPLAY_HITS = 80", "totalMatchingPassages",
-                          "store.verify(book)", "KnowledgeBookText.extract(",
+                          "store.verify(book)", "KnowledgeBookReader.extract(",
                           "Search cancelled", "boolean truncated()"):
             self.assertIn(invariant, search)
+
+    def test_pdf_requires_real_text_layer_and_is_page_cited_without_ocr(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        reader = (JAVA / "KnowledgeBookReader.java").read_text()
+        pdf = (JAVA / "KnowledgePdfText.java").read_text()
+        pages = (JAVA / "KnowledgeBookPdfPages.java").read_text()
+        gradle = (ROOT / "third_party/markor/app/build.gradle").read_text()
+        self.assertIn('implementation \'com.tom-roush:pdfbox-android:2.0.27.0\'', gradle)
+        self.assertIn("KnowledgePdfText.initialize(getApplicationContext())", activity)
+        self.assertIn('"application/pdf"', activity)
+        self.assertIn('"pdf".equals(extension)', reader)
+        for invariant in ("PDDocument.load(source, memory)", "document.isEncrypted()",
+                          "canExtractContent()", "MAX_SCRATCH_BYTES", "MAX_PAGE_CHARS",
+                          "Thread.currentThread().isInterrupted()", "stripper.writeText"):
+            self.assertIn(invariant, pdf)
+        for invariant in ("MAX_PAGES = 300", "MAX_TOTAL_CHARS = 2_000_000",
+                          '"Страница " + page', '"фрагмент"',
+                          "PDF has no text layer"):
+            self.assertIn(invariant, pages)
 
 
 if __name__ == "__main__":

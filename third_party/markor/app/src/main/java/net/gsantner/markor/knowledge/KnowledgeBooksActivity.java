@@ -73,6 +73,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     protected void onCreate(@Nullable final Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        KnowledgePdfText.initialize(getApplicationContext());
         store = new KnowledgeBookStore(new File(getFilesDir(), KnowledgeBookStore.DIRECTORY));
         getOnBackPressedDispatcher().addCallback(this, back);
 
@@ -80,14 +81,15 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         outer.setPadding(dp(16), dp(12), dp(16), dp(12));
         shelf = column();
         shelf.addView(label("Библиотека книг", 23));
-        shelf.addView(label("Изучение книг без подключения к сети · EPUB, FB2, DOCX, TXT, Markdown.", 14));
+        shelf.addView(label("Изучение без сети · PDF с текстом, EPUB, FB2, DOCX, TXT, Markdown.", 14));
         shelf.addView(button("Форматы и защита данных", () -> new AlertDialog.Builder(this)
                 .setTitle("Как DPKS хранит книги")
                 .setMessage("Оригиналы книг хранятся в приватном каталоге приложения БЕЗ "
                         + "дополнительного шифрования и входят в полный пакет миграции "
                         + "в открытом виде. DPKS не отправляет книги в Интернет. "
                         + "TXT и Markdown должны быть в UTF-8. Поддерживается только текстовая "
-                        + "часть EPUB, FB2 и DOCX; изображения, DRM и PDF пока не анализируются. "
+                        + "часть EPUB, FB2 и DOCX, а также текстовый слой PDF до 300 страниц. "
+                        + "Сканированные PDF, изображения, DRM и PDF с паролем не анализируются. "
                         + "Копирование в системный буфер обмена делает текст доступным другим "
                         + "приложениям. Markdown-цитаты через SAF тоже сохраняются открытыми. "
                         + "Нейросетевой анализ и API — отдельные будущие этапы.")
@@ -180,6 +182,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/epub+zip",
+                "application/pdf",
                 "application/x-fictionbook+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "text/plain", "text/markdown", "text/xml", "application/xml",
                 "application/zip", "application/x-zip-compressed", "application/octet-stream"});
@@ -212,7 +215,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final String filename = title;
         try { KnowledgeBookStore.extension(filename); }
         catch (IOException unsupported) {
-            status.setText("Поддерживаются EPUB, FB2, DOCX, TXT и Markdown.");
+            status.setText("Поддерживаются PDF с текстом, EPUB, FB2, DOCX, TXT и Markdown.");
             return;
         }
         execute("Проверяю книгу и копирую в приватный каталог…", () -> {
@@ -232,7 +235,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         execute("Извлекаю текст без передачи в сеть…",
                 () -> {
                     store.verify(book);
-                    return KnowledgeBookText.extract(book.file, book.extension);
+                    return KnowledgeBookReader.extract(book.file, book.extension);
                 }, text -> {
                     selected = book;
                     extracted = text;
@@ -277,7 +280,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     for (final KnowledgeBookLibrarySearch.Hit hit : summary.hits) {
                         final KnowledgeBookText.Passage passage = hit.passage;
                         rows.add(hit.book.title + " · " + hit.sha256.substring(0, 12) + "…\n"
-                                + passage.section + " · ¶" + passage.number + "\n"
+                                + passage.section + " · " + passage.unit + " " + passage.number + "\n"
                                 + (passage.text.length() > 180
                                 ? passage.text.substring(0, 180) + "…" : passage.text));
                     }
@@ -312,7 +315,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         results.addAll(passages);
         final List<String> rows = new ArrayList<>();
         for (final KnowledgeBookText.Passage p : passages) {
-            rows.add(p.section + " · ¶" + p.number + "\n"
+            rows.add(p.section + " · " + p.unit + " " + p.number + "\n"
                     + (p.text.length() > 240 ? p.text.substring(0, 240) + "…" : p.text));
         }
         resultAdapter.clear();
@@ -331,7 +334,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
         final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
-        new AlertDialog.Builder(this).setTitle(part.section + " · абзац " + part.number)
+        new AlertDialog.Builder(this).setTitle(part.section + " · " + part.unit + " " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton("Создать .md", (dialog, which) -> prepareCitation(book, part))
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {

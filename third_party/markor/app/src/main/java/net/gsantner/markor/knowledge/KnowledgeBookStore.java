@@ -71,7 +71,7 @@ public final class KnowledgeBookStore {
             }
             if (total == 0) throw new IOException("Book is empty");
             // Validate source before it becomes part of the user's library.
-            KnowledgeBookText.extract(staged, ext);
+            KnowledgeBookReader.extract(staged, ext);
             final StringBuilder hex = new StringBuilder(64);
             for (final byte b : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
             final String id = hex + "." + ext;
@@ -133,7 +133,7 @@ public final class KnowledgeBookStore {
             throw new IOException("Book is outside the private library");
         }
         final String name = book.file.getName();
-        if (!name.matches("[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown)")
+        if (!name.matches("[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown|pdf)")
                 || !name.endsWith("." + book.extension)
                 || book.file.length() > KnowledgeBookText.MAX_SOURCE_BYTES) {
             throw new IOException("Invalid stored book identity");

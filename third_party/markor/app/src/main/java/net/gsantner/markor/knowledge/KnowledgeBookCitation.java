@@ -25,8 +25,11 @@ public final class KnowledgeBookCitation {
             result.append("> ").append(escape(line)).append('\n');
         }
         result.append("\n**Книга:** ").append(escape(bookTitle))
-                .append("\n**Раздел:** ").append(escape(quote.section))
-                .append("\n**Абзац:** ").append(quote.number)
+                .append("\n**").append("фрагмент".equals(quote.unit) ? "Страница" : "Раздел")
+                .append(":** ").append(escape("фрагмент".equals(quote.unit)
+                        ? quote.section.replaceFirst("^Страница\\s+", "") : quote.section))
+                .append("\n**").append("фрагмент".equals(quote.unit) ? "Фрагмент" : "Абзац")
+                .append(":** ").append(quote.number)
                 .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n");
         if (result.toString().getBytes(StandardCharsets.UTF_8).length > 96_000) {
             throw new IOException("Citation Markdown is too large");
@@ -37,7 +40,10 @@ public final class KnowledgeBookCitation {
     public static String suggestedName(final String sha256,
                                        final KnowledgeBookText.Passage quote) throws IOException {
         validate(sha256, quote);
-        return "book-quote-" + sha256.substring(0, 12) + "-p" + quote.number + ".md";
+        final String locator = "фрагмент".equals(quote.unit)
+                ? "-page" + quote.section.replaceAll("[^0-9]", "") + "-f" + quote.number
+                : "-p" + quote.number;
+        return "book-quote-" + sha256.substring(0, 12) + locator + ".md";
     }
 
     private static void validate(final String sha256, final KnowledgeBookText.Passage quote)

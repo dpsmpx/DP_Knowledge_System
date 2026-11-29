@@ -49,15 +49,21 @@ public final class KnowledgeBookText {
         public final String section;
         public final int number;
         public final String text;
+        public final String unit;
 
         Passage(final String section, final int number, final String text) {
+            this(section, number, text, "абзац");
+        }
+
+        Passage(final String section, final int number, final String text, final String unit) {
             this.section = section;
             this.number = number;
             this.text = text;
+            this.unit = unit;
         }
 
         public String citation(final String bookName) {
-            return bookName + " — " + section + ", абзац " + number;
+            return bookName + " — " + section + ", " + unit + " " + number;
         }
     }
 
@@ -88,7 +94,8 @@ public final class KnowledgeBookText {
     public static boolean supported(final String extension) {
         return "txt".equals(extension) || "md".equals(extension)
                 || "markdown".equals(extension) || "fb2".equals(extension)
-                || "epub".equals(extension) || "docx".equals(extension);
+                || "epub".equals(extension) || "docx".equals(extension)
+                || "pdf".equals(extension);
     }
 
     public static Result extract(final File source, final String extension) throws IOException {
