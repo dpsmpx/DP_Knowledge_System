@@ -27,7 +27,9 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("НЕЗАШИФРОВАННЫМ Markdown", activity)
         self.assertIn("store.verify(source)", activity)
         self.assertIn("clearPendingCitation()", activity)
-        self.assertIn("KnowledgeBookLibrarySearch.search(store, sources, phrase)", activity)
+        self.assertIn("KnowledgeBookLibrarySearch.searchPage(store, sources, phrase,", activity)
+        self.assertIn("showCollectionPage(activeCollectionQuery, collectionPageIndex + 1)", activity)
+        self.assertIn("showCollectionPage(activeCollectionQuery, collectionPageIndex - 1)", activity)
         self.assertIn("store.verify(hit.book)", activity)
         self.assertIn("part.text.length() > 20_000", activity)
 
@@ -56,6 +58,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
         for invariant in ("MAX_BOOKS = 40", "MAX_TOTAL_SOURCE_BYTES",
                           "MAX_DISPLAY_HITS = 80", "totalMatchingPassages",
+                          "searchPage(final KnowledgeBookStore store,",
+                          "final long first = (long) pageIndex * pageSize",
                           "store.verify(book)", "KnowledgeBookReader.extract(",
                           "Search cancelled", "boolean truncated()"):
             self.assertIn(invariant, search)

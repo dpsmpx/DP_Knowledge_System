@@ -54,8 +54,19 @@ public final class KnowledgeBookLibrarySearch {
     public static Summary search(final KnowledgeBookStore store,
                                  final List<KnowledgeBookStore.Book> sources,
                                  final String query) throws IOException {
+        return searchPage(store, sources, query, 0, MAX_DISPLAY_HITS);
+    }
+
+    /** Complete scan for counts; only one bounded ordered page remains in memory. */
+    public static Summary searchPage(final KnowledgeBookStore store,
+                                     final List<KnowledgeBookStore.Book> sources,
+                                     final String query, final int pageIndex,
+                                     final int pageSize) throws IOException {
         if (store == null || sources == null || query == null) {
             throw new IOException("Missing book search inputs");
+        }
+        if (pageIndex < 0 || pageSize <= 0 || pageSize > MAX_DISPLAY_HITS) {
+            throw new IOException("Invalid book search result page");
         }
         // Validate the original input: String.trim() silently discards leading NUL/control
         // characters, so checking only the trimmed search string would accept them.
@@ -88,6 +99,8 @@ public final class KnowledgeBookLibrarySearch {
             bytes += book.file.length();
         }
         final String needle = clean.toLowerCase(Locale.ROOT);
+        final long first = (long) pageIndex * pageSize;
+        final long end = first + pageSize;
         final List<Hit> displayed = new ArrayList<>();
         int matchingBooks = 0;
         int total = 0;
@@ -105,7 +118,7 @@ public final class KnowledgeBookLibrarySearch {
                 }
                 local++;
                 total++;
-                if (displayed.size() < MAX_DISPLAY_HITS) {
+                if (total > first && total <= end) {
                     displayed.add(new Hit(book, passage));
                 }
             }

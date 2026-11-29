@@ -49,6 +49,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private static final int PICK_BOOK = 7401;
     private static final int CREATE_CITATION = 7402;
     private static final int PASSAGE_PAGE_SIZE = 40;
+    private static final int COLLECTION_PAGE_SIZE = 40;
     private static final String PROGRESS_PREFERENCES = "dpks-book-reading-position-v1";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
@@ -71,6 +72,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button resumeButton;
     private Button previousPassages;
     private Button nextPassages;
+    private Button previousCollection;
+    private Button nextCollection;
+    private String activeCollectionQuery = "";
+    private int collectionPageIndex;
     private String activePassageQuery = "";
     private int passagePageIndex;
     private EditText query;
@@ -194,6 +199,17 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionStatus = label("", 14);
         collectionStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         collectionResults.addView(collectionStatus);
+        final LinearLayout collectionPages = new LinearLayout(this);
+        collectionPages.setOrientation(LinearLayout.HORIZONTAL);
+        previousCollection = button("← Предыдущие", () ->
+                showCollectionPage(activeCollectionQuery, collectionPageIndex - 1));
+        previousCollection.setEnabled(false);
+        collectionPages.addView(previousCollection, new LinearLayout.LayoutParams(0, -2, 1));
+        nextCollection = button("Следующие →", () ->
+                showCollectionPage(activeCollectionQuery, collectionPageIndex + 1));
+        nextCollection.setEnabled(false);
+        collectionPages.addView(nextCollection, new LinearLayout.LayoutParams(0, -2, 1));
+        collectionResults.addView(collectionPages);
         final ListView collectionList = new ListView(this);
         collectionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
                 new ArrayList<>());
@@ -707,13 +723,25 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void searchCollection() {
         if (busy || isAppAccessLocked()) return;
         final String phrase = collectionQuery.getText().toString();
-        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
-        if (sources.isEmpty()) {
+        if (books.isEmpty()) {
             status.setText("Сначала импортируйте хотя бы одну книгу.");
             return;
         }
+        showCollectionPage(phrase, 0);
+    }
+
+    private void showCollectionPage(final String phrase, final int pageIndex) {
+        if (busy || isAppAccessLocked() || pageIndex < 0) return;
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
         execute("Проверяю оригиналы и ищу точные фрагменты…",
-                () -> KnowledgeBookLibrarySearch.search(store, sources, phrase), summary -> {
+                () -> KnowledgeBookLibrarySearch.searchPage(store, sources, phrase,
+                        pageIndex, COLLECTION_PAGE_SIZE), summary -> {
+                    if (pageIndex > 0 && summary.hits.isEmpty()) return;
+                    activeCollectionQuery = phrase;
+                    collectionPageIndex = pageIndex;
+                    previousCollection.setEnabled(pageIndex > 0);
+                    final long last = ((long) pageIndex + 1) * COLLECTION_PAGE_SIZE;
+                    nextCollection.setEnabled(last < summary.totalMatchingPassages);
                     collectionHits.clear();
                     collectionHits.addAll(summary.hits);
                     final List<String> rows = new ArrayList<>();
@@ -730,8 +758,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     collectionStatus.setText("Проверено книг: " + summary.scannedBooks
                             + ", с совпадениями: " + summary.matchingBooks
                             + ", найдено абзацев: " + summary.totalMatchingPassages
-                            + (summary.truncated() ? ". Показаны первые "
-                            + summary.hits.size() + "; остальные не скрыты в счётчике." : ".")
+                            + ". Показаны " + (summary.totalMatchingPassages == 0 ? 0
+                            : (long) pageIndex * COLLECTION_PAGE_SIZE + 1)
+                            + "–" + Math.min(last, summary.totalMatchingPassages)
+                            + "; остальные доступны постранично."
                             + " Локальный буквальный поиск, не ответы ИИ.");
                     selected = null;
                     extracted = null;
@@ -1097,6 +1127,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         passagePageIndex = 0;
         collectionHits.clear();
         collectionAdapter.clear();
+        activeCollectionQuery = "";
+        collectionPageIndex = 0;
+        previousCollection.setEnabled(false);
+        nextCollection.setEnabled(false);
         reader.setVisibility(View.GONE);
         collectionResults.setVisibility(View.GONE);
         shelf.setVisibility(View.VISIBLE);

@@ -49,6 +49,35 @@ public class KnowledgeBookLibrarySearchTest {
         assertTrue(result.truncated());
     }
 
+    @Test public void laterPagesRetainGlobalCitationOrderAndCompleteCounts() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("paged"));
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < 93; i++) text.append("Результат ").append(i).append('\n');
+        final KnowledgeBookStore.Book book = importMd(store, "all.md", text.toString());
+        final List<KnowledgeBookStore.Book> input = Arrays.asList(book);
+        final KnowledgeBookLibrarySearch.Summary first =
+                KnowledgeBookLibrarySearch.searchPage(store, input, "результат", 0, 40);
+        final KnowledgeBookLibrarySearch.Summary last =
+                KnowledgeBookLibrarySearch.searchPage(store, input, "результат", 2, 40);
+        assertEquals(93, first.totalMatchingPassages);
+        assertEquals(93, last.totalMatchingPassages);
+        assertEquals(40, first.hits.size());
+        assertEquals(13, last.hits.size());
+        assertEquals("Результат 80", last.hits.get(0).passage.text);
+        assertEquals("Результат 92", last.hits.get(12).passage.text);
+        assertTrue(KnowledgeBookLibrarySearch.searchPage(store, input,
+                "результат", 3, 40).hits.isEmpty());
+        assertTrue(KnowledgeBookLibrarySearch.searchPage(store, input,
+                "результат", Integer.MAX_VALUE, 40).hits.isEmpty());
+        for (final int[] invalid : new int[][]{{-1, 40}, {0, 0}, {0, 81}}) {
+            try {
+                KnowledgeBookLibrarySearch.searchPage(store, input, "результат",
+                        invalid[0], invalid[1]);
+                fail("Invalid page accepted");
+            } catch (IOException expected) { /* Invalid pagination is rejected. */ }
+        }
+    }
+
     @Test public void invalidInputsAndOversizedCollectionFailWithoutPartialResults()
             throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("library"));
