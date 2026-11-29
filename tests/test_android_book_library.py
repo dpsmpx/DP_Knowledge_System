@@ -109,8 +109,11 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('android:name=".knowledge.KnowledgeBookLinkActivity"', manifest)
         self.assertIn('android:enabled="@bool/knowledge_dpks_launcher_enabled"', manifest)
         self.assertIn('android:scheme="dpksbook" android:host="source"', manifest)
+        gateway_manifest = manifest[manifest.index('android:name=".knowledge.KnowledgeBookLinkActivity"'):]
+        self.assertNotIn('android:noHistory="true"', gateway_manifest.split('</activity>', 1)[0])
         self.assertIn('AppLockManager.isDpks(this)', gateway)
         self.assertIn('isAppAccessLocked()', gateway)
+        self.assertIn('onAppUnlocked()', gateway)
         self.assertIn('KnowledgeBookNoteLink.parse(intent.getDataString())', gateway)
         self.assertIn('KnowledgeBookNoteLink.create(sha256, quote)', citation)
         self.assertIn('store.verify(book)', books)

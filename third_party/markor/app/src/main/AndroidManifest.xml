@@ -132,7 +132,6 @@
             android:name=".knowledge.KnowledgeBookLinkActivity"
             android:enabled="@bool/knowledge_dpks_launcher_enabled"
             android:exported="true"
-            android:noHistory="true"
             android:theme="@style/Theme.Dpks.Knowledge">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
