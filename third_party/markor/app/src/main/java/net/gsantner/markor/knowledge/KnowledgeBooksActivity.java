@@ -40,6 +40,7 @@ import java.util.concurrent.Executors;
 public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private static final int PICK_BOOK = 7401;
     private static final int CREATE_CITATION = 7402;
+    private static final String PROGRESS_PREFERENCES = "dpks-book-reading-position-v1";
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
     private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
@@ -57,6 +58,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView resultsStatus;
     private TextView collectionStatus;
     private TextView bookTitle;
+    private TextView readingPosition;
+    private Button resumeButton;
     private EditText query;
     private EditText collectionQuery;
     private Button importButton;
@@ -129,6 +132,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Назад к книгам", this::showShelf));
         bookTitle = label("", 20);
         reader.addView(bookTitle);
+        readingPosition = label("", 13);
+        reader.addView(readingPosition);
+        resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
+        resumeButton.setEnabled(false);
+        reader.addView(resumeButton);
         query = new EditText(this);
         query.setSingleLine(true);
         query.setHint("Найти слова в этой книге");
@@ -287,6 +295,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     extracted = opened.text;
                     bookTitle.setText(book.title);
                     query.setText("");
+                    updateReadingPosition(book, opened.text);
                     reader.setVisibility(View.VISIBLE);
                     shelf.setVisibility(View.GONE);
                     back.setEnabled(true);
@@ -310,6 +319,51 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     + (found.size() == 80 ? " (показаны первые 80)" : "")
                     + ". Результаты — точные фрагменты книги, не ответы ИИ.");
         }
+    }
+
+    private int savedReadingIndex(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Result text) {
+        final String key = KnowledgeBookReadingPosition.key(book.file.getName());
+        if (key == null || text == null) return -1;
+        return KnowledgeBookReadingPosition.validIndex(
+                getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE).getInt(key, -1),
+                text.passages.size());
+    }
+
+    private void updateReadingPosition(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Result text) {
+        final int position = savedReadingIndex(book, text);
+        resumeButton.setEnabled(position >= 0);
+        if (position < 0) {
+            readingPosition.setText("Место чтения ещё не сохранено. Откройте фрагмент.");
+        } else {
+            final KnowledgeBookText.Passage passage = text.passages.get(position);
+            readingPosition.setText("Последний открытый фрагмент: " + passage.section
+                    + " · " + passage.unit + " " + passage.number
+                    + ". Это не отметка об освоении или прочтении всей книги.");
+        }
+    }
+
+    private void resumeReading() {
+        if (busy || selected == null || extracted == null || isAppAccessLocked()) return;
+        final int index = savedReadingIndex(selected, extracted);
+        if (index < 0) {
+            updateReadingPosition(selected, extracted);
+            return;
+        }
+        showPassage(selected, extracted.passages.get(index));
+    }
+
+    private void rememberOpenedPassage(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage) {
+        if (selected == null || extracted == null || isAppAccessLocked()
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final int index = extracted.passages.indexOf(passage);
+        final String key = KnowledgeBookReadingPosition.key(book.file.getName());
+        if (index < 0 || key == null) return;
+        getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                .edit().putInt(key, index).apply();
+        updateReadingPosition(book, extracted);
     }
 
     private void searchCollection() {
@@ -403,6 +457,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (clipboard != null) clipboard.setPrimaryClip(
                             ClipData.newPlainText("Цитата из книги DPKS", quote));
                 }).show();
+        // Record only a fragment the user actually opened; never infer completed reading.
+        rememberOpenedPassage(book, part);
     }
 
     /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
@@ -517,7 +573,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 .setPositiveButton("Удалить", (dialog, which) -> execute("Удаляю копию…", () -> {
                     store.remove(book);
                     return true;
-                }, removed -> reload())).show();
+                }, removed -> {
+                    final String key = KnowledgeBookReadingPosition.key(book.file.getName());
+                    if (key != null) getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                            .edit().remove(key).apply();
+                    reload();
+                })).show();
     }
 
     private void showShelf() {

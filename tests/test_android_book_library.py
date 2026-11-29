@@ -123,6 +123,23 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('intent.putExtra(KnowledgeBookNoteLink.EXTRA_URI, link.uri)', private)
         self.assertIn('Length-prefixed fields', links)
 
+    def test_book_resume_is_only_a_private_content_addressed_last_opened_fragment(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        position = (JAVA / "KnowledgeBookReadingPosition.java").read_text()
+        migration = (JAVA / "KnowledgeMigrationPackage.java").read_text()
+        self.assertIn('PROGRESS_PREFERENCES = "dpks-book-reading-position-v1"', books)
+        self.assertIn('getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)', books)
+        self.assertIn('rememberOpenedPassage(book, part)', books)
+        self.assertIn('resumeReading()', books)
+        self.assertIn('resumeButton.setEnabled(position >= 0)', books)
+        self.assertIn('.edit().remove(key).apply()', books)
+        self.assertIn('last_opened_', position)
+        self.assertIn('[0-9a-f]{64}', position)
+        self.assertIn('savedIndex < passageCount', position)
+        self.assertNotIn('book.title', position)
+        self.assertNotIn('part.text', position)
+        self.assertIn('prefs.encrypted.dpksn', migration)
+
 
 if __name__ == "__main__":
     unittest.main()
