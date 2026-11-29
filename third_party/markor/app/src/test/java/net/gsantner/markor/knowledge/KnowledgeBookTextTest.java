@@ -1,0 +1,137 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.junit.Assert.*;
+
+public class KnowledgeBookTextTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+
+    @Test public void markdownSearchUsesExactChapterAndParagraph() throws Exception {
+        final File file = write("book.md", "# Первая\nКосмос велик.\nЗемля круглая.\n# Вторая\nКосмос другой.");
+        final KnowledgeBookText.Result result = KnowledgeBookText.extract(file, "md");
+        final List<KnowledgeBookText.Passage> hits = result.search("КОСМОС", 10);
+        assertEquals(2, hits.size());
+        assertEquals("Первая", hits.get(0).section);
+        assertEquals("Вторая", hits.get(1).section);
+        assertEquals(1, hits.get(1).number);
+        assertEquals("book.md — Вторая, абзац 1", hits.get(1).citation("book.md"));
+        assertEquals(0, result.search("", 5).size());
+    }
+
+    @Test public void epubSpineControlsCitationOrderAndIgnoresScripts() throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<?xml version='1.0'?><container>"
+                + "<rootfiles><rootfile full-path='OPS/content.opf'/></rootfiles></container>");
+        entries.put("OPS/content.opf", "<package><manifest>"
+                + "<item id='a' href='text/a.xhtml' media-type='application/xhtml+xml'/>"
+                + "<item id='b' href='text/b.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='b'/><itemref idref='a'/></spine></package>");
+        entries.put("OPS/text/a.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                + "<body><h2>Конец</h2><p>Финальный текст</p></body></html>");
+        entries.put("OPS/text/b.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                + "<body><h1>Начало</h1><script>secret</script>"
+                + "<p>Первый <em>абзац</em> книги.</p></body></html>");
+        final File epub = writeZip("sample.epub", entries);
+        final KnowledgeBookText.Result result = KnowledgeBookText.extract(epub, "epub");
+        assertEquals(2, result.passages.size());
+        assertEquals("Начало", result.passages.get(0).section);
+        assertEquals("Первый абзац книги.", result.passages.get(0).text);
+        assertEquals("Конец", result.passages.get(1).section);
+        assertTrue(result.search("secret", 10).isEmpty());
+    }
+
+    @Test public void fb2AndDocxExtractWithoutNetwork() throws Exception {
+        final File fb2 = write("fiction.fb2", "<?xml version='1.0'?><FictionBook>"
+                + "<description><title-info><book-title>Название</book-title></title-info></description>"
+                + "<body><section><subtitle>Глава</subtitle><p>Текст книги</p>"
+                + "<p>И ещё текст.</p></section></body></FictionBook>");
+        final KnowledgeBookText.Result a = KnowledgeBookText.extract(fb2, "fb2");
+        assertEquals(2, a.passages.size());
+        assertEquals("Глава", a.passages.get(0).section);
+        assertEquals(2, a.passages.get(1).number);
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("word/document.xml", "<w:document xmlns:w='urn:test'><w:body>"
+                + "<w:p><w:r><w:t>Первый</w:t></w:r><w:r><w:t> текст</w:t></w:r></w:p>"
+                + "<w:p><w:r><w:t>Второй</w:t></w:r></w:p></w:body></w:document>");
+        final KnowledgeBookText.Result b = KnowledgeBookText.extract(
+                writeZip("sample.docx", entries), "docx");
+        assertEquals(2, b.passages.size());
+        assertEquals("Первый текст", b.passages.get(0).text);
+    }
+
+    @Test public void xmlExternalEntitiesAndArchiveTraversalAreRejected() throws Exception {
+        final File entity = write("bad.fb2", "<?xml version='1.0'?>"
+                + "<!DOCTYPE FictionBook [<!ENTITY spy SYSTEM 'file:///etc/passwd'>]>"
+                + "<FictionBook><body><p>&spy;</p></body></FictionBook>");
+        reject(entity, "fb2");
+        final Map<String, String> zip = new LinkedHashMap<>();
+        zip.put("../escape", "bad");
+        zip.put("word/document.xml", "<document><p>test</p></document>");
+        reject(writeZip("bad.docx", zip), "docx");
+    }
+
+    @Test public void invalidUtf8AndOversizedTextAreRejected() throws Exception {
+        final File invalid = temp.newFile("invalid.txt");
+        try (FileOutputStream out = new FileOutputStream(invalid)) { out.write(new byte[]{(byte) 0xff}); }
+        reject(invalid, "txt");
+        final String huge = "X".repeat(2_000_010);
+        reject(write("huge.md", huge), "md");
+    }
+
+    @Test public void storedBooksAreDeduplicatedAndRemovable() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("library"));
+        final byte[] content = "# Книга\nЗаметка из книги".getBytes(StandardCharsets.UTF_8);
+        final KnowledgeBookStore.Book first = store.importBook(new ByteArrayInputStream(content), "Оригинал.md");
+        final KnowledgeBookStore.Book second = store.importBook(new ByteArrayInputStream(content), "Копия.md");
+        assertEquals(first.file, second.file);
+        assertEquals("Оригинал.md", second.title);
+        assertEquals(1, store.list().size());
+        store.remove(first);
+        assertTrue(store.list().isEmpty());
+        try {
+            store.importBook(new ByteArrayInputStream("bad".getBytes(StandardCharsets.UTF_8)), "book.pdf");
+            fail("Unsupported PDF accepted");
+        } catch (IOException expected) { /* PDF extraction isn't silently claimed. */ }
+    }
+
+    private File write(final String name, final String content) throws Exception {
+        final File file = temp.newFile(name);
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+        return file;
+    }
+
+    private File writeZip(final String name, final Map<String, String> entries) throws Exception {
+        final File file = temp.newFile(name);
+        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(file))) {
+            for (final Map.Entry<String, String> entry : entries.entrySet()) {
+                out.putNextEntry(new ZipEntry(entry.getKey()));
+                out.write(entry.getValue().getBytes(StandardCharsets.UTF_8));
+                out.closeEntry();
+            }
+        }
+        return file;
+    }
+
+    private static void reject(final File file, final String ext) throws Exception {
+        try { KnowledgeBookText.extract(file, ext); fail("Invalid book accepted"); }
+        catch (IOException expected) { /* Fail closed. */ }
+    }
+}

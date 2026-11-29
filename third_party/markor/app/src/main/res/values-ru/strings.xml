@@ -498,4 +498,6 @@ work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
     <string name="private_settings_transfer_title">Импорт и экспорт безопасных настроек</string>
     <string name="knowledge_migration_title">Полная миграция данных DPKS (SAF)</string>
     <string name="knowledge_update_title">Проверить и установить обновления DPKS (GitHub Releases)</string>
+    <string name="knowledge_books_title">Библиотека книг</string>
+    <string name="knowledge_books_open">Книги · импорт и поиск по источнику</string>
 </resources>

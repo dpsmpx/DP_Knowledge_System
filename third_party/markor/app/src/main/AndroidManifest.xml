@@ -119,6 +119,13 @@
             android:label="@string/knowledge_update_title"
             android:theme="@style/Theme.Dpks.Knowledge" />
 
+        <!-- Explicit SAF-only import; book content never leaves private storage. -->
+        <activity
+            android:name=".knowledge.KnowledgeBooksActivity"
+            android:exported="false"
+            android:label="@string/knowledge_books_title"
+            android:theme="@style/Theme.Dpks.Knowledge" />
+
         <!-- The existing Markdown engine remains, with DPKS-owned editor chrome. -->
         <activity
             android:name=".knowledge.KnowledgeDocumentActivity"

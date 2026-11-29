@@ -433,6 +433,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
         findViewById(R.id.knowledge_library_relations).setOnClickListener(
                 view -> showLibraryRelationsPicker());
+        findViewById(R.id.knowledge_books_open).setOnClickListener(view ->
+                startActivity(new Intent(this, KnowledgeBooksActivity.class)));
 
         filter.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }

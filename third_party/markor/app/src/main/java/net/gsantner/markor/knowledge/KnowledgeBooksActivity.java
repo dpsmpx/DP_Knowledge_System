@@ -1,0 +1,334 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+
+import net.gsantner.markor.activity.MarkorBaseActivity;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** First offline book shelf: private SAF import and literal, source-cited search. */
+public final class KnowledgeBooksActivity extends MarkorBaseActivity {
+    private static final int PICK_BOOK = 7401;
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
+    private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
+    private KnowledgeBookStore store;
+    private KnowledgeBookStore.Book selected;
+    private KnowledgeBookText.Result extracted;
+    private ArrayAdapter<String> bookAdapter;
+    private ArrayAdapter<String> resultAdapter;
+    private LinearLayout shelf;
+    private LinearLayout reader;
+    private TextView status;
+    private TextView resultsStatus;
+    private TextView bookTitle;
+    private EditText query;
+    private Button importButton;
+    private int generation;
+    private boolean busy;
+    private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() { showShelf(); }
+    };
+
+    @Override
+    protected void onCreate(@Nullable final Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        store = new KnowledgeBookStore(new File(getFilesDir(), KnowledgeBookStore.DIRECTORY));
+        getOnBackPressedDispatcher().addCallback(this, back);
+
+        final LinearLayout outer = column();
+        outer.setPadding(dp(16), dp(12), dp(16), dp(12));
+        shelf = column();
+        shelf.addView(label("Библиотека книг", 23));
+        shelf.addView(label("Изучение книг без подключения к сети · EPUB, FB2, DOCX, TXT, Markdown.", 14));
+        shelf.addView(button("Форматы и защита данных", () -> new AlertDialog.Builder(this)
+                .setTitle("Как DPKS хранит книги")
+                .setMessage("Оригиналы книг хранятся в приватном каталоге приложения БЕЗ "
+                        + "дополнительного шифрования и входят в полный пакет миграции "
+                        + "в открытом виде. DPKS не отправляет книги в Интернет. "
+                        + "TXT и Markdown должны быть в UTF-8. Поддерживается только текстовая "
+                        + "часть EPUB, FB2 и DOCX; изображения, DRM и PDF пока не анализируются. "
+                        + "Нейросетевой анализ и API — отдельные будущие этапы.")
+                .setPositiveButton(android.R.string.ok, null).show()));
+        importButton = button("Импортировать книгу", () -> chooseBook());
+        shelf.addView(importButton);
+        status = label("Выберите книгу для чтения и поиска.", 14);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        shelf.addView(status);
+        final ListView bookList = new ListView(this);
+        bookAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        bookList.setAdapter(bookAdapter);
+        bookList.setOnItemClickListener((parent, view, position, id) -> open(books.get(position)));
+        bookList.setOnItemLongClickListener((parent, view, position, id) -> {
+            confirmRemove(books.get(position));
+            return true;
+        });
+        shelf.addView(bookList, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        reader = column();
+        reader.addView(button("Назад к книгам", this::showShelf));
+        bookTitle = label("", 20);
+        reader.addView(bookTitle);
+        query = new EditText(this);
+        query.setSingleLine(true);
+        query.setHint("Найти слова в этой книге");
+        reader.addView(query);
+        reader.addView(button("Поиск по книге", this::search));
+        resultsStatus = label("", 13);
+        resultsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        reader.addView(resultsStatus);
+        final ListView resultList = new ListView(this);
+        resultAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        resultList.setAdapter(resultAdapter);
+        resultList.setOnItemClickListener((parent, view, position, id) ->
+                showPassage(results.get(position)));
+        reader.addView(resultList, new LinearLayout.LayoutParams(-1, 0, 1));
+        reader.setVisibility(View.GONE);
+
+        outer.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
+        outer.addView(reader, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(outer);
+        if (!isAppAccessLocked()) reload();
+    }
+
+    @Override protected void onAppUnlocked() { reload(); }
+
+    private void reload() {
+        if (isAppAccessLocked()) return;
+        books.clear();
+        books.addAll(store.list());
+        final List<String> titles = new ArrayList<>();
+        for (final KnowledgeBookStore.Book book : books) titles.add(book.title + " (" + book.extension + ")");
+        bookAdapter.clear();
+        bookAdapter.addAll(titles);
+        bookAdapter.notifyDataSetChanged();
+        status.setText(books.isEmpty() ? "Книг пока нет." : "Книг: " + books.size()
+                + ". Нажмите для изучения; удерживайте для удаления.");
+    }
+
+    private void chooseBook() {
+        if (busy || isAppAccessLocked()) return;
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/epub+zip",
+                "application/x-fictionbook+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "text/plain", "text/markdown", "text/xml", "application/xml",
+                "application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, PICK_BOOK);
+    }
+
+    @Override
+    protected void onActivityResult(final int requestCode, final int resultCode,
+                                    @Nullable final Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_BOOK || resultCode != Activity.RESULT_OK || data == null) return;
+        final Uri uri = data.getData();
+        if (busy || isAppAccessLocked() || uri == null || !"content".equals(uri.getScheme())) {
+            status.setText("Импорт отклонён: требуется доступ и SAF-файл.");
+            return;
+        }
+        String title = null;
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) title = cursor.getString(0);
+        } catch (RuntimeException providerError) {
+            status.setText("Не удалось прочитать имя выбранного файла.");
+            return;
+        }
+        final String filename = title;
+        try { KnowledgeBookStore.extension(filename); }
+        catch (IOException unsupported) {
+            status.setText("Поддерживаются EPUB, FB2, DOCX, TXT и Markdown.");
+            return;
+        }
+        execute("Проверяю книгу и копирую в приватный каталог…", () -> {
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("Cannot open selected book");
+                return store.importBook(input, filename);
+            }
+        }, imported -> {
+            reload();
+            status.setText("Импортирована: " + imported.title);
+            open(imported);
+        });
+    }
+
+    private void open(final KnowledgeBookStore.Book book) {
+        if (busy || isAppAccessLocked()) return;
+        execute("Извлекаю текст без передачи в сеть…",
+                () -> KnowledgeBookText.extract(book.file, book.extension), text -> {
+                    selected = book;
+                    extracted = text;
+                    bookTitle.setText(book.title);
+                    query.setText("");
+                    reader.setVisibility(View.VISIBLE);
+                    shelf.setVisibility(View.GONE);
+                    back.setEnabled(true);
+                    populate(text.passages.subList(0, Math.min(40, text.passages.size())),
+                            "Первые " + Math.min(40, text.passages.size()) + " из "
+                                    + text.passages.size() + " абзацев. Для остальных используйте поиск.");
+                });
+    }
+
+    private void search() {
+        if (extracted == null || selected == null || isAppAccessLocked()) return;
+        final String input = query.getText().toString().trim();
+        if (input.isEmpty()) {
+            populate(extracted.passages.subList(0, Math.min(40, extracted.passages.size())),
+                    "Начало книги. Введите слово или фразу для поиска.");
+        } else {
+            final List<KnowledgeBookText.Passage> found = extracted.search(input, 80);
+            populate(found, "Найдено фрагментов: " + found.size()
+                    + (found.size() == 80 ? " (показаны первые 80)" : "")
+                    + ". Результаты — точные фрагменты книги, не ответы ИИ.");
+        }
+    }
+
+    private void populate(final List<KnowledgeBookText.Passage> passages, final String message) {
+        results.clear();
+        results.addAll(passages);
+        final List<String> rows = new ArrayList<>();
+        for (final KnowledgeBookText.Passage p : passages) {
+            rows.add(p.section + " · ¶" + p.number + "\n"
+                    + (p.text.length() > 240 ? p.text.substring(0, 240) + "…" : p.text));
+        }
+        resultAdapter.clear();
+        resultAdapter.addAll(rows);
+        resultAdapter.notifyDataSetChanged();
+        resultsStatus.setText(message);
+    }
+
+    private void showPassage(final KnowledgeBookText.Passage part) {
+        if (selected == null || isAppAccessLocked()) return;
+        final String quote = part.text + "\n\nИсточник: " + part.citation(selected.title)
+                + "\nSHA-256 оригинала: " + selected.file.getName().substring(0, 64);
+        new AlertDialog.Builder(this).setTitle(part.section + " · абзац " + part.number)
+                .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Скопировать цитату", (dialog, which) -> {
+                    if (isAppAccessLocked()) return;
+                    final ClipboardManager clipboard = (ClipboardManager)
+                            getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) clipboard.setPrimaryClip(
+                            ClipData.newPlainText("Цитата из книги DPKS", quote));
+                }).show();
+    }
+
+    private void confirmRemove(final KnowledgeBookStore.Book book) {
+        if (busy || isAppAccessLocked()) return;
+        new AlertDialog.Builder(this).setTitle("Удалить книгу из DPKS?")
+                .setMessage(book.title + "\nУдалится только копия внутри DPKS. "
+                        + "Исходный файл, выбранный через SAF, не изменяется.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Удалить", (dialog, which) -> execute("Удаляю копию…", () -> {
+                    store.remove(book);
+                    return true;
+                }, removed -> reload())).show();
+    }
+
+    private void showShelf() {
+        ++generation;
+        selected = null;
+        extracted = null;
+        results.clear();
+        resultAdapter.clear();
+        reader.setVisibility(View.GONE);
+        shelf.setVisibility(View.VISIBLE);
+        back.setEnabled(false);
+        reload();
+    }
+
+    private interface Task<T> { T run() throws Exception; }
+    private interface Done<T> { void accept(T result); }
+
+    private <T> void execute(final String message, final Task<T> task, final Done<T> done) {
+        if (busy) return;
+        busy = true;
+        importButton.setEnabled(false);
+        status.setText(message);
+        final int id = ++generation;
+        worker.submit(() -> {
+            T result = null;
+            String error = null;
+            try { result = task.run(); }
+            catch (Exception failed) { error = failed.getMessage(); }
+            final T value = result;
+            final String problem = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || id != generation) return;
+                busy = false;
+                importButton.setEnabled(true);
+                if (isAppAccessLocked()) {
+                    status.setText("Операция завершена. Разблокируйте DPKS для просмотра.");
+                } else if (problem != null) {
+                    status.setText("Книга не обработана: " + problem);
+                } else {
+                    done.accept(value);
+                }
+            });
+        });
+    }
+
+    private LinearLayout column() {
+        final LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView label(final String text, final int size) {
+        final TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(size);
+        label.setPadding(0, dp(8), 0, dp(8));
+        return label;
+    }
+
+    private Button button(final String text, final Runnable click) {
+        final Button result = new Button(this);
+        result.setText(text);
+        result.setMinHeight(dp(48));
+        result.setOnClickListener(view -> click.run());
+        return result;
+    }
+
+    private int dp(final int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override protected void onDestroy() {
+        ++generation;
+        worker.shutdownNow();
+        super.onDestroy();
+    }
+}
