@@ -116,6 +116,29 @@ class AndroidBookLibraryTests(unittest.TestCase):
                          "cleanup.schedule(() -> cancel(token)"):
             self.assertIn(required, bridge)
 
+    def test_book_annotations_reuse_explicit_private_or_open_note_paths(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        annotation = (JAVA / "KnowledgeBookAnnotation.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        for invariant in ("chooseNoteType(book, part)", "promptAnnotation(book, passage)",
+                          "KnowledgeBookAnnotation.validatedText(value)",
+                          "KnowledgeBookAnnotation.markdown(title, sha256, passage, annotation)",
+                          "KnowledgeBookAnnotation.suggestedName(sha256, passage)",
+                          "KnowledgeNotesMode.isPrivate(this)",
+                          "KnowledgeBookQuoteTransfer.stage(",
+                          "Intent.ACTION_CREATE_DOCUMENT", "store.verify(book)",
+                          "new InputFilter.LengthFilter(",
+                          "EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING",
+                          "clearAnnotationDraft();", "@Override protected void onStop()"):
+            self.assertIn(invariant, activity)
+        for invariant in ("MAX_CHARS = 4_000", "MAX_MARKDOWN_BYTES = 96_000",
+                          "KnowledgeBookCitation.markdown(",
+                          "KnowledgeBookCitation.escape(line)", "## Моя аннотация"):
+            self.assertIn(invariant, annotation)
+        self.assertIn("подтверждён", activity)
+        self.assertIn("Сохранить заметку по книге", private)
+        self.assertNotIn("intent.putExtra(Intent.EXTRA_TEXT", activity)
+
     def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
         manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
         gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()

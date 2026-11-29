@@ -57,7 +57,8 @@ public final class KnowledgeBookCitation {
     }
 
     /** Markdown + HTML-entity escaping preserves visible text and disables inline HTML. */
-    private static String escape(final String value) {
+    /** Shared with user-written book annotations: never interpret untrusted text as markup. */
+    static String escape(final String value) {
         final StringBuilder out = new StringBuilder();
         for (int i = 0; i < value.length(); i++) {
             final char c = value.charAt(i);

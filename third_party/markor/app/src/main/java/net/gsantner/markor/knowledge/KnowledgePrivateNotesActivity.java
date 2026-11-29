@@ -292,14 +292,15 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         adapter.notifyDataSetChanged();
     }
 
-    /** Explicit opt-in: only an unlocked session can commit the incoming citation. */
+    /** Explicit opt-in: only an unlocked session can commit the incoming book note. */
     private void confirmPendingBookQuote() {
         if (pendingBookQuote == null || sessionPassword == null || isAppAccessLocked()) return;
         final KnowledgeBookQuoteTransfer.Pending quote = pendingBookQuote;
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Сохранить цитату в зашифрованных заметках?")
+                .setTitle("Сохранить заметку по книге в зашифрованном блокноте?")
                 .setMessage("Источник: библиотека книг DPKS.\n\nНовая Markdown-заметка: "
-                        + quote.name + "\n\nЦитата будет зашифрована паролем вашего "
+                        + quote.name + "\n\nЦитата и возможная авторская аннотация "
+                        + "будут зашифрованы паролем вашего "
                         + "приватного блокнота. Исходная книга сохранится отдельно и "
                         + "остаётся незашифрованной. Передача работает только в памяти; "
                         + "при отмене или уходе из приложения текст будет отброшен.")

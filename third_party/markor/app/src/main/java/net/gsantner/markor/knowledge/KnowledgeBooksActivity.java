@@ -8,10 +8,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -72,6 +76,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private String pendingCitationName;
     private KnowledgeBookStore.Book pendingCitationSource;
     private KnowledgeBookNoteLink.Reference pendingSourceLink;
+    private EditText activeAnnotationInput;
     private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { showShelf(); }
     };
@@ -669,18 +674,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
         new AlertDialog.Builder(this).setTitle(part.section + " · " + part.unit + " " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton("Сохранить…", (dialog, which) -> {
-                    if (!KnowledgeNotesMode.isPrivate(this)) {
-                        prepareCitation(book, part);
-                        return;
-                    }
-                    new AlertDialog.Builder(this).setTitle("Куда сохранить цитату?")
-                            .setItems(new String[]{"В зашифрованные заметки DPKS",
-                                    "Открытый .md через SAF"}, (choiceDialog, choice) -> {
-                                if (choice == 0) sendCitationToPrivate(book, part);
-                                else prepareCitation(book, part);
-                            }).show();
-                })
+                .setNeutralButton("Сохранить…", (dialog, which) -> chooseNoteType(book, part))
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {
                     if (isAppAccessLocked()) return;
                     final ClipboardManager clipboard = (ClipboardManager)
@@ -692,9 +686,93 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         rememberOpenedPassage(book, part);
     }
 
+    private void chooseNoteType(final KnowledgeBookStore.Book book,
+                                final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        new AlertDialog.Builder(this).setTitle("Создать заметку по фрагменту")
+                .setItems(new String[]{"Только подтверждённая цитата",
+                        "Цитата и моя аннотация"}, (dialog, choice) -> {
+                    if (choice == 0) chooseNoteDestination(book, passage, null);
+                    else promptAnnotation(book, passage);
+                }).show();
+    }
+
+    private void promptAnnotation(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        clearAnnotationDraft();
+        final EditText input = new EditText(this);
+        activeAnnotationInput = input;
+        input.setHint("Ваши мысли, вопросы или выводы — отдельно от цитаты");
+        input.setMinLines(4);
+        input.setMaxLines(8);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
+                KnowledgeBookAnnotation.MAX_CHARS)});
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        }
+        new AlertDialog.Builder(this).setTitle("Моя аннотация · до 4000 символов")
+                .setMessage("Аннотация сохраняется как ваш текст, а не факт из книги или ответ ИИ. "
+                        + "Сначала выберите приватный или открытый путь сохранения.")
+                .setView(input)
+                .setNegativeButton("Отменить", (dialog, which) -> clearAnnotationDraft())
+                .setOnCancelListener(dialog -> clearAnnotationDraft())
+                .setPositiveButton("Продолжить", (dialog, which) -> {
+                    final String value = input.getText().toString();
+                    clearAnnotationDraft();
+                    try {
+                        KnowledgeBookAnnotation.validatedText(value);
+                        chooseNoteDestination(book, passage, value);
+                    } catch (IOException invalid) {
+                        visibleResultStatus("Аннотация должна содержать 1–4000 символов.");
+                    }
+                }).setOnDismissListener(dialog -> clearAnnotationDraft()).show();
+    }
+
+    private void clearAnnotationDraft() {
+        if (activeAnnotationInput != null) {
+            activeAnnotationInput.setText("");
+            activeAnnotationInput = null;
+        }
+    }
+
+    private void chooseNoteDestination(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) {
+        if (busy || isAppAccessLocked()) return;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            prepareCitation(book, passage, annotation);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить заметку?")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) -> {
+                    if (choice == 0) sendCitationToPrivate(book, passage, annotation);
+                    else prepareCitation(book, passage, annotation);
+                }).show();
+    }
+
+    private static String noteMarkdown(final String title, final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) throws IOException {
+        return annotation == null ? KnowledgeBookCitation.markdown(title, sha256, passage)
+                : KnowledgeBookAnnotation.markdown(title, sha256, passage, annotation);
+    }
+
+    private static String noteFilename(final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) throws IOException {
+        return annotation == null ? KnowledgeBookCitation.suggestedName(sha256, passage)
+                : KnowledgeBookAnnotation.suggestedName(sha256, passage);
+    }
+
     /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
     private void sendCitationToPrivate(final KnowledgeBookStore.Book book,
-                                       final KnowledgeBookText.Passage passage) {
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) {
         if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
         execute("Проверяю SHA-256 первоисточника…", () -> {
             store.verify(book);
@@ -705,10 +783,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             byte[] markdown = null;
             String token = null;
             try {
-                markdown = KnowledgeBookCitation.markdown(book.title, digest, passage)
+                markdown = noteMarkdown(book.title, digest, passage, annotation)
                         .getBytes(StandardCharsets.UTF_8);
                 token = KnowledgeBookQuoteTransfer.stage(
-                        KnowledgeBookCitation.suggestedName(digest, passage), markdown);
+                        noteFilename(digest, passage, annotation), markdown);
                 final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
                 intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
                 startActivity(intent);
@@ -723,17 +801,18 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void prepareCitation(final KnowledgeBookStore.Book book,
-                                 final KnowledgeBookText.Passage passage) {
+                                 final KnowledgeBookText.Passage passage,
+                                 @Nullable final String annotation) {
         if (isAppAccessLocked() || book == null || busy) return;
         clearPendingCitation();
         final String digest = book.file.getName().substring(0, 64);
         try {
-            pendingCitation = KnowledgeBookCitation.markdown(book.title, digest, passage)
+            pendingCitation = noteMarkdown(book.title, digest, passage, annotation)
                     .getBytes(StandardCharsets.UTF_8);
-            pendingCitationName = KnowledgeBookCitation.suggestedName(digest, passage);
+            pendingCitationName = noteFilename(digest, passage, annotation);
             pendingCitationSource = book;
         } catch (IOException invalid) {
-            visibleResultStatus("Цитата слишком велика или недействительна для заметки.");
+            visibleResultStatus("Цитата или аннотация слишком велика или недействительна.");
             return;
         }
         new AlertDialog.Builder(this)
@@ -913,8 +992,15 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    @Override protected void onStop() {
+        // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
+        clearAnnotationDraft();
+        super.onStop();
+    }
+
     @Override protected void onDestroy() {
         ++generation;
+        clearAnnotationDraft();
         clearPendingCitation();
         worker.shutdownNow();
         super.onDestroy();
