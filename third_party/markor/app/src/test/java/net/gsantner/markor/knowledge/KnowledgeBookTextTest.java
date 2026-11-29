@@ -92,6 +92,9 @@ public class KnowledgeBookTextTest {
         reject(invalid, "txt");
         final String huge = "X".repeat(2_000_010);
         reject(write("huge.md", huge), "md");
+        reject(write("bad-heading.md", "# " + "H".repeat(241) + "\nОбычный текст"), "md");
+        reject(write("bad-heading.fb2", "<FictionBook><body><section><title><p>"
+                + "H".repeat(241) + "</p></title><p>Текст</p></section></body></FictionBook>"), "fb2");
     }
 
     @Test public void storedBooksAreDeduplicatedAndRemovable() throws Exception {

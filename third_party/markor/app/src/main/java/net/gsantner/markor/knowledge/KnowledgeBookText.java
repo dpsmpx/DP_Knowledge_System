@@ -41,6 +41,7 @@ public final class KnowledgeBookText {
     private static final int MAX_ENTRY_BYTES = 4 * 1024 * 1024;
     private static final long MAX_ZIP_UNCOMPRESSED = 64L * 1024 * 1024;
     private static final int MAX_TEXT_CHARS = 2_000_000;
+    private static final int MAX_SECTION_CHARS = 240;
     private static final int MAX_PASSAGES = 10_000;
     private static final int MAX_ZIP_ENTRIES = 2_000;
 
@@ -143,6 +144,9 @@ public final class KnowledgeBookText {
             if (trimmed.isEmpty()) continue;
             if (trimmed.startsWith("#") && trimmed.matches("^#{1,6}\\s+.*")) {
                 section = trimmed.replaceFirst("^#{1,6}\\s+", "");
+                if (section.length() > MAX_SECTION_CHARS) {
+                    throw new IOException("Book heading exceeds length limit");
+                }
                 number = 0;
             } else {
                 out.add(section, ++number, trimmed);
@@ -419,6 +423,9 @@ public final class KnowledgeBookText {
                 if (!value.isEmpty()) {
                     if ("subtitle".equals(element) || element.matches("h[1-3]")
                             || ("fb2".equals(type) && fbTitle)) {
+                        if (value.length() > MAX_SECTION_CHARS) {
+                            throw new SAXException("Book heading exceeds length limit");
+                        }
                         section = value;
                         number = 0;
                     } else {

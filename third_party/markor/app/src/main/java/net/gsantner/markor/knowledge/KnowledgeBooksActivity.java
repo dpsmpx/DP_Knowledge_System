@@ -324,6 +324,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void showPassage(final KnowledgeBookStore.Book book,
                              final KnowledgeBookText.Passage part) {
         if (book == null || isAppAccessLocked()) return;
+        if (part.text.length() > 20_000) {
+            visibleResultStatus("Абзац слишком велик для безопасного просмотра цитаты. "
+                    + "Используйте исходную книгу; неполная цитата не будет создана.");
+            return;
+        }
         final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
         new AlertDialog.Builder(this).setTitle(part.section + " · абзац " + part.number)

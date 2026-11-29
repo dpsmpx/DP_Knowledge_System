@@ -29,12 +29,14 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("clearPendingCitation()", activity)
         self.assertIn("KnowledgeBookLibrarySearch.search(store, sources, phrase)", activity)
         self.assertIn("store.verify(hit.book)", activity)
+        self.assertIn("part.text.length() > 20_000", activity)
 
     def test_source_bounds_fail_closed_without_external_xml_or_zip_extraction(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
         store = (JAVA / "KnowledgeBookStore.java").read_text()
         for required in ("MAX_SOURCE_BYTES", "MAX_ZIP_UNCOMPRESSED", "MAX_ZIP_ENTRIES",
                          "MAX_PASSAGES", "MAX_TEXT_CHARS", "disallow-doctype-decl",
+                         "MAX_SECTION_CHARS = 240",
                          "external-general-entities", "external-parameter-entities",
                          "validZipPath", "No readable text in book"):
             self.assertIn(required, parser)
