@@ -198,6 +198,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
             self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, relativePath,",
                           fragment[:4500], boundary)
         for invariant in ("store.verify(book)",
+                          "KnowledgeBookNoteLink.findGeneratedCitation(markdown)",
                           "KnowledgeBookNoteLink.findVerifiedPassage(",
                           "KnowledgeBookCitation.markdown(book.title,",
                           "markdown.startsWith(literalQuote)",
@@ -205,6 +206,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "SourceVerificationException", 'filename.startsWith("book-review-")'):
             self.assertIn(invariant, guard)
         self.assertNotIn("KnowledgePythonBridge", guard)
+        self.assertNotIn("KnowledgeBookNoteLink.findFirst(markdown)", guard)
         self.assertNotIn("SharedPreferences", guard)
         self.assertIn("R.string.knowledge_book_source_unverified", hub)
 
