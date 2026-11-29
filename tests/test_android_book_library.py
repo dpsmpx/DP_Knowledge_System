@@ -1,0 +1,326 @@
+"""Static integration invariants supplement the executable Android/JUnit book tests."""
+
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+JAVA = ROOT / "third_party/markor/app/src/main/java/net/gsantner/markor/knowledge"
+RES = ROOT / "third_party/markor/app/src/main/res"
+
+
+class AndroidBookLibraryTests(unittest.TestCase):
+    def test_books_are_explicit_saf_import_and_private_unexported_ui(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
+        hub = (JAVA / "KnowledgeHubActivity.java").read_text()
+        layout = (RES / "layout/knowledge__activity.xml").read_text()
+        self.assertIn("Intent.ACTION_OPEN_DOCUMENT", activity)
+        self.assertIn('"content".equals(uri.getScheme())', activity)
+        self.assertIn("FLAG_SECURE", activity)
+        self.assertIn("isAppAccessLocked()", activity)
+        self.assertIn('android:name=".knowledge.KnowledgeBooksActivity"', manifest)
+        self.assertIn('android:exported="false"', manifest[manifest.index('android:name=".knowledge.KnowledgeBooksActivity"'):][:150])
+        self.assertIn("new Intent(this, KnowledgeBooksActivity.class)", hub)
+        self.assertIn("@+id/knowledge_books_open", layout)
+        self.assertIn("Intent.ACTION_CREATE_DOCUMENT", activity)
+        self.assertIn("НЕЗАШИФРОВАННЫМ Markdown", activity)
+        self.assertIn("store.verify(source)", activity)
+        self.assertIn("clearPendingCitation()", activity)
+        self.assertIn("KnowledgeBookLibrarySearch.search(store, sources, phrase)", activity)
+        self.assertIn("store.verify(hit.book)", activity)
+        self.assertIn("part.text.length() > 20_000", activity)
+
+    def test_source_bounds_fail_closed_without_external_xml_or_zip_extraction(self):
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        store = (JAVA / "KnowledgeBookStore.java").read_text()
+        for required in ("MAX_SOURCE_BYTES", "MAX_ZIP_UNCOMPRESSED", "MAX_ZIP_ENTRIES",
+                         "MAX_PASSAGES", "MAX_TEXT_CHARS", "disallow-doctype-decl",
+                         "MAX_SECTION_CHARS = 240",
+                         "external-general-entities", "external-parameter-entities",
+                         "validZipPath", "No readable text in book"):
+            self.assertIn(required, parser)
+        self.assertIn("KnowledgeBookReader.extract(staged, ext)", store)
+        self.assertIn("output.getFD().sync()", store)
+        self.assertIn("Imported book changed or was damaged", store)
+
+    def test_full_migration_includes_books_but_excludes_downloaded_models(self):
+        inventory = (JAVA / "KnowledgeMigrationInventory.java").read_text()
+        store = (JAVA / "KnowledgeBookStore.java").read_text()
+        self.assertIn('DIRECTORY = "dpks-books-v1"', store)
+        self.assertIn('walk(files, "files/", "open"', inventory)
+        self.assertIn('DOWNLOADED_DIR = "dpks-models-v1"', inventory)
+        self.assertNotIn('skipInternal.add("dpks-books-v1")', inventory)
+
+    def test_collection_search_is_complete_bounded_and_discloses_truncation(self):
+        search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
+        for invariant in ("MAX_BOOKS = 40", "MAX_TOTAL_SOURCE_BYTES",
+                          "MAX_DISPLAY_HITS = 80", "totalMatchingPassages",
+                          "store.verify(book)", "KnowledgeBookReader.extract(",
+                          "Search cancelled", "boolean truncated()"):
+            self.assertIn(invariant, search)
+
+    def test_book_sections_navigation_and_per_book_total_are_not_inferred(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        sections = (JAVA / "KnowledgeBookSections.java").read_text()
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        for invariant in ('reader.addView(button("Разделы книги · перейти", this::showSections))',
+                          "KnowledgeBookSections.page(sections, pageIndex)",
+                          "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)",
+                          "store.verify(book)", "KnowledgeBookReader.extract(",
+                          "extracted.searchWithCount(input, 80)",
+                          "found.totalMatches", "found.truncated()"):
+            self.assertIn(invariant, activity)
+        for invariant in ("PAGE_SIZE = 40", "firstPassageIndex", "passageCount",
+                          "pageCount(", "Collections.unmodifiableList(found)"):
+            self.assertIn(invariant, sections)
+        self.assertIn("int totalMatches", parser)
+        self.assertIn("if (results.size() < limit) results.add(part)", parser)
+
+    def test_pdf_requires_real_text_layer_and_is_page_cited_without_ocr(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        reader = (JAVA / "KnowledgeBookReader.java").read_text()
+        pdf = (JAVA / "KnowledgePdfText.java").read_text()
+        pages = (JAVA / "KnowledgeBookPdfPages.java").read_text()
+        gradle = (ROOT / "third_party/markor/app/build.gradle").read_text()
+        self.assertIn('implementation \'com.tom-roush:pdfbox-android:2.0.27.0\'', gradle)
+        self.assertIn("KnowledgePdfText.initialize(getApplicationContext())", activity)
+        self.assertIn('"application/pdf"', activity)
+        self.assertIn('"pdf".equals(extension)', reader)
+        for invariant in ("PDDocument.load(source, memory)", "document.isEncrypted()",
+                          "canExtractContent()", "MAX_SCRATCH_BYTES", "MAX_PAGE_CHARS",
+                          "Thread.currentThread().isInterrupted()", "stripper.writeText"):
+            self.assertIn(invariant, pdf)
+        for invariant in ("MAX_PAGES = 300", "MAX_TOTAL_CHARS = 2_000_000",
+                          '"Страница " + page', '"фрагмент"',
+                          "PDF has no text layer"):
+            self.assertIn(invariant, pages)
+
+    def test_private_quote_transfer_never_puts_plaintext_in_intent(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        vault = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        bridge = (JAVA / "KnowledgeBookQuoteTransfer.java").read_text()
+        for required in ("store.verify(book)", "KnowledgeNotesMode.isPrivate(this)",
+                         "KnowledgeBookQuoteTransfer.stage(",
+                         "intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token)"):
+            self.assertIn(required, books)
+        self.assertNotIn("intent.putExtra(Intent.EXTRA_TEXT", books)
+        for required in ("KnowledgeBookQuoteTransfer.consume(token)",
+                         "source.removeExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN)",
+                         "confirmPendingBookQuote()", "sessionPassword == null",
+                         "KnowledgeBookQuoteTransfer.availableName(",
+                         "clearPendingBookQuote();", "saveNext(updated)"):
+            self.assertIn(required, vault)
+        for required in ("markdown.clone()", "UUID.randomUUID()", "queued = null",
+                         "EXPIRES_AFTER_MS = 120_000", "Arrays.fill(markdown, (byte) 0)",
+                         "cleanup.schedule(() -> cancel(token)"):
+            self.assertIn(required, bridge)
+
+    def test_book_annotations_reuse_explicit_private_or_open_note_paths(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        annotation = (JAVA / "KnowledgeBookAnnotation.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        for invariant in ("chooseNoteType(book, part)", "promptAnnotation(book, passage)",
+                          "KnowledgeBookAnnotation.validatedText(value)",
+                          "KnowledgeBookAnnotation.markdown(title, sha256, passage, annotation)",
+                          "KnowledgeBookAnnotation.suggestedName(sha256, passage)",
+                          "KnowledgeNotesMode.isPrivate(this)",
+                          "KnowledgeBookQuoteTransfer.stage(",
+                          "Intent.ACTION_CREATE_DOCUMENT", "store.verify(book)",
+                          "new InputFilter.LengthFilter(",
+                          "EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING",
+                          "clearAnnotationDraft();", "@Override protected void onStop()"):
+            self.assertIn(invariant, activity)
+        for invariant in ("MAX_CHARS = 4_000", "MAX_MARKDOWN_BYTES = 96_000",
+                          "KnowledgeBookCitation.markdown(",
+                          "KnowledgeBookCitation.escape(line)", "## Моя аннотация"):
+            self.assertIn(invariant, annotation)
+        self.assertIn("подтверждён", activity)
+        self.assertIn("Сохранить заметку по книге", private)
+        self.assertNotIn("intent.putExtra(Intent.EXTRA_TEXT", activity)
+
+    def test_book_backlinks_are_on_demand_and_private_only_after_unlock(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        links = (JAVA / "KnowledgeBookBacklinks.java").read_text()
+        for invariant in ("Заметки и аннотации по этой книге", "showRelatedNotes()",
+                          "store.verify(book)", "KnowledgeBookBacklinks.sharedNotebook(",
+                          "KnowledgeBookBacklinks.verifiedSharedNote(",
+                          "KnowledgeDocumentActivity.open(this, file)",
+                          "intent.putExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA, sha)"):
+            self.assertIn(invariant, books)
+        for invariant in ("source.removeExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA)",
+                          "KnowledgeNotesMode.isPrivate(this)",
+                          "sessionPassword == null", "pendingBookSha",
+                          "KnowledgeBookBacklinks.privateNotes(snapshot, sha)",
+                          "discardResult(snapshot)", "clearNotes();",
+                          "relatedDialog.dismiss()"):
+            self.assertIn(invariant, private)
+        for invariant in ("MAX_SHARED_NOTES = 20_000", "MAX_SHARED_BYTES",
+                          "MAX_LINK_CANDIDATES_PER_NOTE", "getCanonicalFile()",
+                          "KnowledgeBookNoteLink.parse(", "CodingErrorAction.REPORT",
+                          "Arrays.fill(content, (byte) 0)", "PAGE_SIZE = 40",
+                          "readMatchingNote(note, sha)", "Scan cancelled"):
+            self.assertIn(invariant, links)
+        self.assertNotIn("SharedPreferences", links)
+        self.assertNotIn("Intent.EXTRA_TEXT", books)
+
+    def test_decision_draft_from_book_never_auto_commits_authoritative_knowledge(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        draft = (JAVA / "KnowledgeBookDecisionDraft.java").read_text()
+        for invariant in ("Черновик утверждения для проверки в DPKS",
+                          "promptDecisionDraft(book, passage)",
+                          "KnowledgeBookDecisionDraft.validatedClaim(userClaim)",
+                          "KnowledgeBookDecisionDraft.validatedChecks(userChecks)",
+                          "KnowledgeBookDecisionDraft.markdown(title, sha256, passage, userClaim, checks)",
+                          "KnowledgeBookDecisionDraft.suggestedName(sha256, passage)",
+                          "sendCitationToPrivate(book, passage,", "Intent.ACTION_CREATE_DOCUMENT",
+                          "clearAnnotationDraft();", "@Override protected void onStop()"):
+            self.assertIn(invariant, books)
+        for invariant in ("MAX_CLAIM_CHARS = 1_500", "MAX_CHECKS_CHARS = 2_000",
+                          "MAX_MARKDOWN_BYTES = 96_000", "KnowledgeBookCitation.markdown(",
+                          "KnowledgeBookCitation.escape(line)",
+                          "черновик; не принято и не доказано", "вне журнала решений"):
+            self.assertIn(invariant, draft)
+        self.assertNotIn("KnowledgePythonBridge", draft)
+        self.assertNotIn("KnowledgePythonBridge.confirm", books)
+
+    def test_book_generated_notes_are_reverified_at_each_manual_journal_boundary(self):
+        guard = (JAVA / "KnowledgeBookReviewGuard.java").read_text()
+        hub = (JAVA / "KnowledgeHubActivity.java").read_text()
+        for boundary in ("inspectWithCore", "previewFragment",
+                         "previewManualInterpretation", "recordDecision"):
+            fragment = hub[hub.index("private void " + boundary + "("):]
+            self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, relativePath,",
+                          fragment[:4500], boundary)
+        for invariant in ("store.verify(book)",
+                          "KnowledgeBookNoteLink.findVerifiedPassage(",
+                          "KnowledgeBookCitation.markdown(book.title,",
+                          "markdown.startsWith(literalQuote)",
+                          "KnowledgePdfText.initialize(context.getApplicationContext())",
+                          "SourceVerificationException", 'filename.startsWith("book-review-")'):
+            self.assertIn(invariant, guard)
+        self.assertNotIn("KnowledgePythonBridge", guard)
+        self.assertNotIn("SharedPreferences", guard)
+        self.assertIn("R.string.knowledge_book_source_unverified", hub)
+
+    def test_book_source_guard_also_covers_batch_acceptance_and_provenance_journals(self):
+        hub = (JAVA / "KnowledgeHubActivity.java").read_text()
+        assessment = (JAVA / "KnowledgeSourceAssessmentDialog.java").read_text()
+        lineage = (JAVA / "KnowledgeSourceReviewDialog.java").read_text()
+        self.assertIn("void verifyBookSourceInNotebook(final File expectedNotebook,", hub)
+        self.assertIn("notebook.getCanonicalFile().equals(expectedNotebook.getCanonicalFile())", hub)
+        self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, relativePath, readSelectedNote(relativePath))", hub)
+        for boundary, end in (("previewClaimBatch", "KnowledgePythonBridge.previewClaimBatch"),
+                              ("commitClaimBatch", "KnowledgePythonBridge.acceptClaimBatch")):
+            start = hub.index("private void " + boundary + "(")
+            location = hub.index(end, start)
+            excerpt = hub[start:location]
+            self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, path, markdown)", excerpt)
+            self.assertIn("readSelectedNote(path)", excerpt)
+        for content, expected_count, first_bridge, confirm_bridge in (
+                (assessment, 2, "KnowledgePythonBridge.previewSourceAssessment",
+                 "KnowledgePythonBridge.confirmSourceAssessment"),
+                (lineage, 4, "KnowledgePythonBridge.previewSourceLink",
+                 "KnowledgePythonBridge.confirmSourceLink")):
+            self.assertEqual(content.count("activity.verifyBookSourceInNotebook(notebook,"),
+                             expected_count)
+            self.assertLess(content.index("activity.verifyBookSourceInNotebook(notebook,"),
+                            content.index(first_bridge))
+            prior_to_confirm = content[:content.index(confirm_bridge)]
+            self.assertEqual(prior_to_confirm.count("activity.verifyBookSourceInNotebook(notebook,"),
+                             expected_count)
+            self.assertIn("knowledge_book_source_unverified", content)
+
+    def test_bidirectional_links_verify_imported_book_and_quoted_passage(self):
+        manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()
+        gateway = (JAVA / "KnowledgeBookLinkActivity.java").read_text()
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        citation = (JAVA / "KnowledgeBookCitation.java").read_text()
+        self.assertIn('android:name=".knowledge.KnowledgeBookLinkActivity"', manifest)
+        self.assertIn('android:enabled="@bool/knowledge_dpks_launcher_enabled"', manifest)
+        self.assertIn('android:scheme="dpksbook" android:host="source"', manifest)
+        gateway_manifest = manifest[manifest.index('android:name=".knowledge.KnowledgeBookLinkActivity"'):]
+        self.assertNotIn('android:noHistory="true"', gateway_manifest.split('</activity>', 1)[0])
+        self.assertIn('AppLockManager.isDpks(this)', gateway)
+        self.assertIn('isAppAccessLocked()', gateway)
+        self.assertIn('onAppUnlocked()', gateway)
+        self.assertIn('KnowledgeBookNoteLink.parse(intent.getDataString())', gateway)
+        self.assertIn('KnowledgeBookNoteLink.create(sha256, quote)', citation)
+        self.assertIn('store.verify(book)', books)
+        self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(text, reference)', books)
+        self.assertIn('sourceIntent.removeExtra(KnowledgeBookNoteLink.EXTRA_URI)', books)
+        self.assertIn('KnowledgeBookNoteLink.findFirst(editor.getText().toString())', private)
+        self.assertIn('intent.putExtra(KnowledgeBookNoteLink.EXTRA_URI, link.uri)', private)
+        self.assertIn('Length-prefixed fields', links)
+
+    def test_book_resume_is_only_a_private_content_addressed_last_opened_fragment(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        position = (JAVA / "KnowledgeBookReadingPosition.java").read_text()
+        migration = (JAVA / "KnowledgeMigrationPackage.java").read_text()
+        self.assertIn('PROGRESS_PREFERENCES = "dpks-book-reading-position-v1"', books)
+        self.assertIn('getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)', books)
+        self.assertIn('rememberOpenedPassage(book, part)', books)
+        self.assertIn('resumeReading()', books)
+        self.assertIn('resumeButton.setEnabled(passage != null)', books)
+        self.assertIn('.edit().remove(key).apply()', books)
+        self.assertIn('last_opened_', position)
+        self.assertIn('[0-9a-f]{64}', position)
+        self.assertIn('bookFileName.substring(0, 64).equals(sourceSha256)', position)
+        self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(text, reference)', books)
+        self.assertIn('KnowledgeBookReadingPosition.matchesSource(', books)
+        self.assertNotIn('book.title', position)
+        self.assertNotIn('part.text', position)
+        self.assertIn('prefs.encrypted.dpksn', migration)
+
+    def test_bookmarks_are_bounded_explicit_private_and_revalidated(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        bookmarks = (JAVA / "KnowledgeBookBookmarks.java").read_text()
+        self.assertIn('MAX_BOOKMARKS = 32', bookmarks)
+        self.assertIn('KnowledgeBookReadingPosition.matchesSource(', bookmarks)
+        self.assertIn('KnowledgeBookNoteLink.create(', bookmarks)
+        self.assertIn('Thread.currentThread().isInterrupted()', bookmarks)
+        self.assertIn('Set<String> validReferences', bookmarks)
+        self.assertNotIn('passage.text +', bookmarks)
+        self.assertNotIn('book.title', bookmarks)
+        for snippet in ('setOnItemLongClickListener', 'toggleBookmark(selected, results.get(position))',
+                        'store.verify(book)', 'KnowledgeBookBookmarks.resolve(',
+                        'getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES,',
+                        'confirmCleanStaleBookmarks(book, checked)',
+                        '.edit().remove(bookmarksKey).apply()'):
+            self.assertIn(snippet, books)
+
+    def test_bibliography_is_source_verified_local_and_cannot_promote_file_claims_to_facts(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        metadata = (JAVA / "KnowledgeBookMetadata.java").read_text()
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        self.assertIn('button("Библиографическая карточка", this::showBibliography)', books)
+        self.assertIn('store.verify(book)', books)
+        self.assertIn('KnowledgeBookMetadata.read(book.file, book.extension)', books)
+        self.assertIn('не принимает как ', books)
+        self.assertIn('KnowledgeBookText.parseXml(', metadata)
+        self.assertIn('KnowledgeBookText.safeZip(', metadata)
+        self.assertIn('MAX_VALUE_CHARS = 240', metadata)
+        self.assertIn('path.size() >= 16', metadata)
+        self.assertIn('Thread.currentThread().isInterrupted()', parser)
+        self.assertNotIn('http://', metadata)
+        self.assertNotIn('HttpsURLConnection', metadata)
+
+    def test_pdf_bibliography_reuses_bounded_private_pdf_parser(self):
+        pdf = (JAVA / "KnowledgePdfText.java").read_text()
+        metadata = (JAVA / "KnowledgeBookMetadata.java").read_text()
+        self.assertIn('if ("pdf".equals(extension)) return KnowledgePdfText.readMetadata(source)', metadata)
+        for invariant in ("PDDocument.load(source, memory)", "MAX_SCRATCH_BYTES",
+                          "document.isEncrypted()", "canExtractContent()",
+                          "KnowledgeBookPdfPages.MAX_PAGES", "Thread.currentThread().isInterrupted()",
+                          "PDDocumentInformation", "getCreationDate()", "getLanguage()",
+                          "KnowledgeBookMetadata.cleanEmbeddedField("):
+            self.assertIn(invariant, pdf)
+        self.assertNotIn("getProducer()", pdf)
+        self.assertNotIn("getCreator()", pdf)
+        self.assertIn("MAX_VALUE_CHARS", metadata)
+
+if __name__ == "__main__":
+    unittest.main()

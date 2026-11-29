@@ -9,6 +9,8 @@ You should have received a copy of the CC0 legalcode along with this
 work. If not, see <https://creativecommons.org/publicdomain/zero/1.0/>.
 -->
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="knowledge_books_title">Book library</string>
+    <string name="knowledge_books_open">Books · import and source-based search</string>
     <string name="settings">Settings</string>
     <string name="light">Light</string>
     <string name="dark">Dark</string>

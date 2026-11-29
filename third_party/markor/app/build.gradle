@@ -147,6 +147,8 @@ tasks.configureEach { task ->
 }
 
 dependencies {
+    // Offline text-layer PDF parsing (Apache-2.0); OCR/image models are not bundled.
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     // Testing
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.assertj:assertj-core:3.27.7'

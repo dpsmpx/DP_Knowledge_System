@@ -59,13 +59,15 @@ final class KnowledgeSourceReviewDialog {
                 activity.runOnUiThread(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) done.accept(result);
                 });
-            } catch (Exception ignored) {
+            } catch (Exception error) {
                 // Never log private note paths, source excerpts or journal data.
                 activity.runOnUiThread(() -> {
                     if (!activity.isFinishing() && !activity.isDestroyed()) {
                         new MaterialAlertDialogBuilder(activity)
                                 .setTitle(R.string.knowledge_source_lineage_error)
-                                .setMessage(R.string.knowledge_source_lineage_error_detail)
+                                .setMessage(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                                        ? R.string.knowledge_book_source_unverified
+                                        : R.string.knowledge_source_lineage_error_detail)
                                 .setPositiveButton(android.R.string.ok, null).show();
                     }
                 });
@@ -130,8 +132,12 @@ final class KnowledgeSourceReviewDialog {
                         return;
                     }
                     dialog.dismiss();
-                    async(() -> KnowledgePythonBridge.previewSourceLink(activity, workspace,
-                            notebook.getAbsolutePath(), a, b, why), this::showPreview);
+                    async(() -> {
+                        activity.verifyBookSourceInNotebook(notebook, a);
+                        activity.verifyBookSourceInNotebook(notebook, b);
+                        return KnowledgePythonBridge.previewSourceLink(activity, workspace,
+                                notebook.getAbsolutePath(), a, b, why);
+                    }, this::showPreview);
                 }));
         dialog.show();
     }
@@ -173,13 +179,16 @@ final class KnowledgeSourceReviewDialog {
                 .setNeutralButton(R.string.knowledge_source_lineage_open_source,
                         (d, w) -> chooseSource(sources))
                 .setPositiveButton(R.string.knowledge_source_lineage_confirm,
-                        (d, w) -> async(() -> KnowledgePythonBridge.confirmSourceLink(
-                                activity, workspace, notebook.getAbsolutePath(),
-                                first.getString("path"), second.getString("path"),
-                                preview.getString("reason"), preview.getString("preview_token"),
-                                preview.isNull("journal_head") ? null
-                                        : preview.getString("journal_head")),
-                                response -> afterWrite(response, "source_link")))
+                        (d, w) -> async(() -> {
+                            activity.verifyBookSourceInNotebook(notebook, first.getString("path"));
+                            activity.verifyBookSourceInNotebook(notebook, second.getString("path"));
+                            return KnowledgePythonBridge.confirmSourceLink(
+                                    activity, workspace, notebook.getAbsolutePath(),
+                                    first.getString("path"), second.getString("path"),
+                                    preview.getString("reason"), preview.getString("preview_token"),
+                                    preview.isNull("journal_head") ? null
+                                            : preview.getString("journal_head"));
+                        }, response -> afterWrite(response, "source_link")))
                 .show();
     }
 

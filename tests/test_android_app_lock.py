@@ -66,6 +66,9 @@ class AppLockWiringTests(unittest.TestCase):
                       source('activity/DocumentActivity.java'))
         self.assertIn('extends MarkorBaseActivity',
                       source('knowledge/KnowledgeHubActivity.java'))
+        self.assertIn('extends MarkorBaseActivity',
+                      source('knowledge/KnowledgeBooksActivity.java'))
+        self.assertIn('FLAG_SECURE', source('knowledge/KnowledgeBooksActivity.java'))
         self.assertIn('extends DocumentActivity',
                       source('knowledge/KnowledgeDocumentActivity.java'))
         self.assertIn('extends MarkorBaseActivity',

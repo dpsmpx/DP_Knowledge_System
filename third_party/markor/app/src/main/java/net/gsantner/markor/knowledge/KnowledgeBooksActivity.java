@@ -1,0 +1,1158 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.text.InputFilter;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import androidx.activity.OnBackPressedCallback;
+import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
+
+import net.gsantner.markor.activity.MarkorBaseActivity;
+import net.gsantner.markor.model.AppSettings;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** First offline book shelf: private SAF import and literal, source-cited search. */
+public final class KnowledgeBooksActivity extends MarkorBaseActivity {
+    private static final int PICK_BOOK = 7401;
+    private static final int CREATE_CITATION = 7402;
+    private static final String PROGRESS_PREFERENCES = "dpks-book-reading-position-v1";
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
+    private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
+    private final List<KnowledgeBookLibrarySearch.Hit> collectionHits = new ArrayList<>();
+    private KnowledgeBookStore store;
+    private KnowledgeBookStore.Book selected;
+    private KnowledgeBookText.Result extracted;
+    private ArrayAdapter<String> bookAdapter;
+    private ArrayAdapter<String> resultAdapter;
+    private ArrayAdapter<String> collectionAdapter;
+    private LinearLayout shelf;
+    private LinearLayout reader;
+    private LinearLayout collectionResults;
+    private TextView status;
+    private TextView resultsStatus;
+    private TextView collectionStatus;
+    private TextView bookTitle;
+    private TextView readingPosition;
+    private Button resumeButton;
+    private EditText query;
+    private EditText collectionQuery;
+    private Button importButton;
+    private int generation;
+    private boolean busy;
+    private byte[] pendingCitation;
+    private String pendingCitationName;
+    private KnowledgeBookStore.Book pendingCitationSource;
+    private KnowledgeBookNoteLink.Reference pendingSourceLink;
+    private EditText activeAnnotationInput;
+    private EditText activeDecisionChecksInput;
+    private final OnBackPressedCallback back = new OnBackPressedCallback(false) {
+        @Override public void handleOnBackPressed() { showShelf(); }
+    };
+
+    @Override
+    protected void onCreate(@Nullable final Bundle state) {
+        super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        KnowledgePdfText.initialize(getApplicationContext());
+        store = new KnowledgeBookStore(new File(getFilesDir(), KnowledgeBookStore.DIRECTORY));
+        final Intent sourceIntent = getIntent();
+        if (sourceIntent != null) {
+            pendingSourceLink = KnowledgeBookNoteLink.parse(
+                    sourceIntent.getStringExtra(KnowledgeBookNoteLink.EXTRA_URI));
+            sourceIntent.removeExtra(KnowledgeBookNoteLink.EXTRA_URI);
+        }
+        getOnBackPressedDispatcher().addCallback(this, back);
+
+        final LinearLayout outer = column();
+        outer.setPadding(dp(16), dp(12), dp(16), dp(12));
+        shelf = column();
+        shelf.addView(label("Библиотека книг", 23));
+        shelf.addView(label("Изучение без сети · PDF с текстом, EPUB, FB2, DOCX, TXT, Markdown.", 14));
+        shelf.addView(button("Форматы и защита данных", () -> new AlertDialog.Builder(this)
+                .setTitle("Как DPKS хранит книги")
+                .setMessage("Оригиналы книг хранятся в приватном каталоге приложения БЕЗ "
+                        + "дополнительного шифрования и входят в полный пакет миграции "
+                        + "в открытом виде. DPKS не отправляет книги в Интернет. "
+                        + "TXT и Markdown должны быть в UTF-8. Поддерживается только текстовая "
+                        + "часть EPUB, FB2 и DOCX, а также текстовый слой PDF до 300 страниц. "
+                        + "Сканированные PDF, изображения, DRM и PDF с паролем не анализируются. "
+                        + "Копирование в системный буфер обмена делает текст доступным другим "
+                        + "приложениям. Markdown-цитаты через SAF тоже сохраняются открытыми. "
+                        + "Нейросетевой анализ и API — отдельные будущие этапы.")
+                .setPositiveButton(android.R.string.ok, null).show()));
+        importButton = button("Импортировать книгу", () -> chooseBook());
+        shelf.addView(importButton);
+        final LinearLayout collectionControls = new LinearLayout(this);
+        collectionControls.setOrientation(LinearLayout.HORIZONTAL);
+        collectionQuery = new EditText(this);
+        collectionQuery.setSingleLine(true);
+        collectionQuery.setHint("Поиск по всей коллекции");
+        collectionControls.addView(collectionQuery, new LinearLayout.LayoutParams(0, -2, 1));
+        collectionControls.addView(button("Найти", this::searchCollection));
+        shelf.addView(collectionControls);
+        status = label("Выберите книгу для чтения и поиска.", 14);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        shelf.addView(status);
+        final ListView bookList = new ListView(this);
+        bookAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        bookList.setAdapter(bookAdapter);
+        bookList.setOnItemClickListener((parent, view, position, id) -> open(books.get(position)));
+        bookList.setOnItemLongClickListener((parent, view, position, id) -> {
+            confirmRemove(books.get(position));
+            return true;
+        });
+        shelf.addView(bookList, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        reader = column();
+        reader.addView(button("Назад к книгам", this::showShelf));
+        bookTitle = label("", 20);
+        reader.addView(bookTitle);
+        reader.addView(button("Библиографическая карточка", this::showBibliography));
+        reader.addView(button("Заметки и аннотации по этой книге", this::showRelatedNotes));
+        reader.addView(button("Разделы книги · перейти", this::showSections));
+        readingPosition = label("", 13);
+        reader.addView(readingPosition);
+        resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
+        resumeButton.setEnabled(false);
+        reader.addView(resumeButton);
+        reader.addView(button("Закладки этой книги", this::showBookmarks));
+        query = new EditText(this);
+        query.setSingleLine(true);
+        query.setHint("Найти слова в этой книге");
+        reader.addView(query);
+        reader.addView(button("Поиск по книге", this::search));
+        resultsStatus = label("", 13);
+        resultsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        reader.addView(resultsStatus);
+        final ListView resultList = new ListView(this);
+        resultAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        resultList.setAdapter(resultAdapter);
+        resultList.setOnItemClickListener((parent, view, position, id) ->
+                showPassage(selected, results.get(position)));
+        resultList.setOnItemLongClickListener((parent, view, position, id) -> {
+            toggleBookmark(selected, results.get(position));
+            return true;
+        });
+        reader.addView(resultList, new LinearLayout.LayoutParams(-1, 0, 1));
+        reader.setVisibility(View.GONE);
+
+        collectionResults = column();
+        collectionResults.addView(button("Назад к библиотеке", this::showShelf));
+        collectionResults.addView(label("Результаты по книгам", 20));
+        collectionStatus = label("", 14);
+        collectionStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        collectionResults.addView(collectionStatus);
+        final ListView collectionList = new ListView(this);
+        collectionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        collectionList.setAdapter(collectionAdapter);
+        collectionList.setOnItemClickListener((parent, view, position, id) ->
+                openCollectionHit(collectionHits.get(position)));
+        collectionResults.addView(collectionList, new LinearLayout.LayoutParams(-1, 0, 1));
+        collectionResults.setVisibility(View.GONE);
+
+        outer.addView(shelf, new LinearLayout.LayoutParams(-1, 0, 1));
+        outer.addView(reader, new LinearLayout.LayoutParams(-1, 0, 1));
+        outer.addView(collectionResults, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(outer);
+        if (!isAppAccessLocked()) {
+            reload();
+            openLinkedSource();
+        }
+    }
+
+    @Override protected void onAppUnlocked() {
+        reload();
+        openLinkedSource();
+    }
+
+    private void openLinkedSource() {
+        if (isAppAccessLocked() || pendingSourceLink == null || busy) return;
+        final KnowledgeBookNoteLink.Reference link = pendingSourceLink;
+        pendingSourceLink = null; // One-shot navigation, including rotation and authentication.
+        for (final KnowledgeBookStore.Book book : books) {
+            if (book.file.getName().startsWith(link.originalSha256 + ".")) {
+                open(book, link);
+                return;
+            }
+        }
+        status.setText("Книга-источник ещё не импортирована. "
+                + "Выберите оригинал через SAF, затем откройте ссылку снова.");
+    }
+
+    private void reload() {
+        if (isAppAccessLocked()) return;
+        books.clear();
+        books.addAll(store.list());
+        final List<String> titles = new ArrayList<>();
+        for (final KnowledgeBookStore.Book book : books) titles.add(book.title + " (" + book.extension + ")");
+        bookAdapter.clear();
+        bookAdapter.addAll(titles);
+        bookAdapter.notifyDataSetChanged();
+        status.setText(books.isEmpty() ? "Книг пока нет." : "Книг: " + books.size()
+                + ". Нажмите для изучения; удерживайте для удаления.");
+    }
+
+    private void chooseBook() {
+        if (busy || isAppAccessLocked()) return;
+        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/epub+zip",
+                "application/pdf",
+                "application/x-fictionbook+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "text/plain", "text/markdown", "text/xml", "application/xml",
+                "application/zip", "application/x-zip-compressed", "application/octet-stream"});
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(intent, PICK_BOOK);
+    }
+
+    @Override
+    protected void onActivityResult(final int requestCode, final int resultCode,
+                                    @Nullable final Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CREATE_CITATION) {
+            finishCitationExport(resultCode, data);
+            return;
+        }
+        if (requestCode != PICK_BOOK || resultCode != Activity.RESULT_OK || data == null) return;
+        final Uri uri = data.getData();
+        if (busy || isAppAccessLocked() || uri == null || !"content".equals(uri.getScheme())) {
+            status.setText("Импорт отклонён: требуется доступ и SAF-файл.");
+            return;
+        }
+        String title = null;
+        try (Cursor cursor = getContentResolver().query(uri,
+                new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) title = cursor.getString(0);
+        } catch (RuntimeException providerError) {
+            status.setText("Не удалось прочитать имя выбранного файла.");
+            return;
+        }
+        final String filename = title;
+        try { KnowledgeBookStore.extension(filename); }
+        catch (IOException unsupported) {
+            status.setText("Поддерживаются PDF с текстом, EPUB, FB2, DOCX, TXT и Markdown.");
+            return;
+        }
+        execute("Проверяю книгу и копирую в приватный каталог…", () -> {
+            try (InputStream input = getContentResolver().openInputStream(uri)) {
+                if (input == null) throw new IOException("Cannot open selected book");
+                return store.importBook(input, filename);
+            }
+        }, imported -> {
+            reload();
+            status.setText("Импортирована: " + imported.title);
+            open(imported);
+        });
+    }
+
+    private void open(final KnowledgeBookStore.Book book) {
+        open(book, null);
+    }
+
+    private static final class OpenedBook {
+        final KnowledgeBookText.Result text;
+        final KnowledgeBookText.Passage linkedPassage;
+
+        OpenedBook(final KnowledgeBookText.Result text,
+                   final KnowledgeBookText.Passage linkedPassage) {
+            this.text = text;
+            this.linkedPassage = linkedPassage;
+        }
+    }
+
+    private void open(final KnowledgeBookStore.Book book,
+                      @Nullable final KnowledgeBookNoteLink.Reference reference) {
+        if (busy || isAppAccessLocked()) return;
+        execute("Извлекаю текст без передачи в сеть…",
+                () -> {
+                    store.verify(book);
+                    final KnowledgeBookText.Result text = KnowledgeBookReader.extract(
+                            book.file, book.extension);
+                    return new OpenedBook(text, reference == null ? null
+                            : KnowledgeBookNoteLink.findVerifiedPassage(text, reference));
+                }, opened -> {
+                    selected = book;
+                    extracted = opened.text;
+                    bookTitle.setText(book.title);
+                    query.setText("");
+                    updateReadingPosition(book, opened.text);
+                    reader.setVisibility(View.VISIBLE);
+                    shelf.setVisibility(View.GONE);
+                    back.setEnabled(true);
+                    populate(opened.text.passages.subList(0,
+                                    Math.min(40, opened.text.passages.size())),
+                            "Первые " + Math.min(40, opened.text.passages.size()) + " из "
+                                    + opened.text.passages.size() + " абзацев. Для остальных используйте поиск.");
+                    if (opened.linkedPassage != null) showPassage(book, opened.linkedPassage);
+                });
+    }
+
+    private void search() {
+        if (extracted == null || selected == null || isAppAccessLocked()) return;
+        final String input = query.getText().toString().trim();
+        if (input.isEmpty()) {
+            populate(extracted.passages.subList(0, Math.min(40, extracted.passages.size())),
+                    "Начало книги. Введите слово или фразу для поиска.");
+        } else if (input.length() > 200) {
+            resultsStatus.setText("Поисковая фраза не должна превышать 200 символов.");
+        } else {
+            final KnowledgeBookText.Result.SearchSummary found =
+                    extracted.searchWithCount(input, 80);
+            populate(found.hits, "Найдено фрагментов: " + found.totalMatches
+                    + (found.truncated() ? " (показаны первые " + found.hits.size() + ")" : "")
+                    + ". Результаты — точные фрагменты книги, не ответы ИИ.");
+        }
+    }
+
+    /** Parser-derived section navigation, not an externally verified table of contents. */
+    private void showSections() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал перед переходом по разделам…", () -> {
+            store.verify(book);
+            return KnowledgeBookSections.from(text);
+        }, sections -> showSectionsPage(book, text, sections, 0));
+    }
+
+    private void showSectionsPage(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Result text,
+                                  final List<KnowledgeBookSections.Section> sections,
+                                  final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final List<KnowledgeBookSections.Section> page = KnowledgeBookSections.page(sections, pageIndex);
+        if (page.isEmpty()) return;
+        final String[] labels = new String[page.size()];
+        for (int i = 0; i < page.size(); i++) {
+            final KnowledgeBookSections.Section section = page.get(i);
+            labels[i] = (section.firstPassageIndex + 1) + ". " + section.title
+                    + " · фрагментов: " + section.passageCount;
+        }
+        final int pages = KnowledgeBookSections.pageCount(sections);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Разделы · " + (pageIndex + 1) + "/" + pages)
+                .setItems(labels, (ignored, index) ->
+                        openSection(book, text, page.get(index)))
+                .setNegativeButton("Закрыть", null);
+        if (pageIndex > 0) {
+            dialog.setNeutralButton("Назад", (ignored, which) ->
+                    showSectionsPage(book, text, sections, pageIndex - 1));
+        }
+        if (pageIndex + 1 < pages) {
+            dialog.setPositiveButton("Далее", (ignored, which) ->
+                    showSectionsPage(book, text, sections, pageIndex + 1));
+        }
+        dialog.show();
+    }
+
+    private void openSection(final KnowledgeBookStore.Book book,
+                             final KnowledgeBookText.Result text,
+                             final KnowledgeBookSections.Section section) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final KnowledgeBookNoteLink.Reference reference;
+        try {
+            reference = KnowledgeBookNoteLink.parse(KnowledgeBookNoteLink.create(
+                    book.file.getName().substring(0, 64),
+                    text.passages.get(section.firstPassageIndex)));
+            if (reference == null) throw new IOException("Cannot resolve section reference");
+        } catch (IOException | RuntimeException invalid) {
+            resultsStatus.setText("Не удалось определить первый фрагмент раздела.");
+            return;
+        }
+        execute("Сверяю книгу и фрагмент раздела…", () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
+                    book.file, book.extension);
+            return new OpenedBook(checked,
+                    KnowledgeBookNoteLink.findVerifiedPassage(checked, reference));
+        }, opened -> {
+            extracted = opened.text;
+            showPassage(book, opened.linkedPassage);
+        });
+    }
+
+    private void showBibliography() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final int passageCount = extracted.passages.size();
+        execute("Проверяю оригинал и метаданные без сети…", () -> {
+            store.verify(book);
+            return KnowledgeBookMetadata.read(book.file, book.extension);
+        }, metadata -> {
+            final StringBuilder card = new StringBuilder();
+            card.append("Имя импортированного файла: ").append(book.title)
+                    .append("\nФормат: ").append(book.extension.toUpperCase(Locale.ROOT))
+                    .append("\nРазмер оригинала: ").append(book.file.length()).append(" байт")
+                    .append("\nИзвлечено текстовых фрагментов: ").append(passageCount)
+                    .append("\nSHA-256 оригинала: ")
+                    .append(book.file.getName(), 0, 64).append("\n\n")
+                    .append("Поля, заявленные самим файлом:\n");
+            if (!metadata.hasFields()) card.append("Не указаны или пока не извлекаются для формата.");
+            appendBibliographicField(card, "Название", metadata.title);
+            appendBibliographicField(card, "Автор(ы)", metadata.authors);
+            appendBibliographicField(card, "Язык", metadata.language);
+            appendBibliographicField(card, "Издатель", metadata.publisher);
+            appendBibliographicField(card, "Дата", metadata.date);
+            card.append("\n\nМетаданные могут быть ошибочными или подделанными. "
+                    + "DPKS не проверяет их по внешнему каталогу и не принимает как "
+                    + "подтверждённые факты. Оригинал остаётся локальным.");
+            new AlertDialog.Builder(this).setTitle("Сведения о книге")
+                    .setMessage(card.toString())
+                    .setPositiveButton(android.R.string.ok, null).show();
+        });
+    }
+
+    private static void appendBibliographicField(final StringBuilder card,
+                                                 final String label, final String value) {
+        if (value != null) card.append(label).append(": ").append(value).append('\n');
+    }
+
+    /** Only the source digest crosses to the encrypted notebook, never its plaintext. */
+    private void showRelatedNotes() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final String sha = book.file.getName().substring(0, 64);
+        if (KnowledgeNotesMode.isPrivate(this)) {
+            execute("Проверяю книгу перед открытием зашифрованного блокнота…", () -> {
+                store.verify(book);
+                return true;
+            }, checked -> {
+                if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA, sha);
+                startActivity(intent);
+            });
+        } else {
+            final File notebook = AppSettings.get(this).getNotebookDirectory();
+            execute("Проверяю Markdown-ссылки в общей папке без создания индекса…", () -> {
+                store.verify(book);
+                return KnowledgeBookBacklinks.sharedNotebook(notebook, sha);
+            }, summary -> showSharedRelatedPage(book, notebook, sha, summary, 0));
+        }
+    }
+
+    private void showSharedRelatedPage(final KnowledgeBookStore.Book book,
+                                       final File notebook, final String sha,
+                                       final KnowledgeBookBacklinks.Summary matches,
+                                       final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final int pages = KnowledgeBookBacklinks.pageCount(matches);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Связанные заметки · " + matches.names.size())
+                .setNegativeButton("Закрыть", null);
+        if (pages == 0) {
+            dialog.setMessage("В общей папке проверено Markdown/TXT-файлов: "
+                    + matches.scannedNotes + ". Ссылок на эту книгу не найдено. "
+                    + "Экспортированные через SAF файлы вне общей папки не сканируются.");
+        } else {
+            final List<String> names = KnowledgeBookBacklinks.page(matches, pageIndex);
+            dialog.setTitle("Связанные заметки · " + matches.names.size() + " · "
+                    + (pageIndex + 1) + "/" + pages)
+                    .setItems(names.toArray(new String[0]), (ignored, index) ->
+                            openSharedRelatedNote(book, notebook, sha, names.get(index)));
+            if (pageIndex > 0) dialog.setNeutralButton("Назад", (ignored, which) ->
+                    showSharedRelatedPage(book, notebook, sha, matches, pageIndex - 1));
+            if (pageIndex + 1 < pages) dialog.setPositiveButton("Далее", (ignored, which) ->
+                    showSharedRelatedPage(book, notebook, sha, matches, pageIndex + 1));
+        }
+        dialog.show();
+    }
+
+    private void openSharedRelatedNote(final KnowledgeBookStore.Book book,
+                                       final File notebook, final String sha,
+                                       final String relativeName) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        execute("Повторно проверяю книгу и Markdown-ссылку…", () -> {
+            store.verify(book);
+            return KnowledgeBookBacklinks.verifiedSharedNote(notebook, relativeName, sha);
+        }, file -> KnowledgeDocumentActivity.open(this, file));
+    }
+
+    @Nullable
+    private KnowledgeBookText.Passage savedReadingPassage(final KnowledgeBookStore.Book book,
+                                                          final KnowledgeBookText.Result text) {
+        final String key = KnowledgeBookReadingPosition.key(book.file.getName());
+        if (key == null || text == null) return null;
+        final String uri;
+        try {
+            uri = getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                    .getString(key, null);
+        } catch (ClassCastException obsoleteOrDamaged) {
+            // Older snapshots may have stored an index; never guess which passage it was.
+            return null;
+        }
+        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(uri);
+        if (reference == null || !KnowledgeBookReadingPosition.matchesSource(
+                book.file.getName(), reference.originalSha256)) return null;
+        try {
+            // Verify the complete passage fingerprint, not its position in a parser revision.
+            return KnowledgeBookNoteLink.findVerifiedPassage(text, reference);
+        } catch (IOException stale) {
+            return null;
+        }
+    }
+
+    private void updateReadingPosition(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Result text) {
+        final KnowledgeBookText.Passage passage = savedReadingPassage(book, text);
+        resumeButton.setEnabled(passage != null);
+        if (passage == null) {
+            readingPosition.setText("Место чтения ещё не сохранено. Откройте фрагмент.");
+        } else {
+            readingPosition.setText("Последний открытый фрагмент: " + passage.section
+                    + " · " + passage.unit + " " + passage.number
+                    + ". Это не отметка об освоении или прочтении всей книги.");
+        }
+    }
+
+    private void resumeReading() {
+        if (busy || selected == null || extracted == null || isAppAccessLocked()) return;
+        final KnowledgeBookText.Passage passage = savedReadingPassage(selected, extracted);
+        if (passage == null) {
+            updateReadingPosition(selected, extracted);
+            return;
+        }
+        showPassage(selected, passage);
+    }
+
+    /** Stored bookmarks are opaque, app-private references and are validated on each display. */
+    private Set<String> savedBookmarks(final KnowledgeBookStore.Book book) throws IOException {
+        final String key = KnowledgeBookBookmarks.key(book.file.getName());
+        if (key == null) throw new IOException("Invalid book identity");
+        try {
+            final Set<String> stored = getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES,
+                    MODE_PRIVATE).getStringSet(key, null);
+            return stored == null ? new HashSet<>() : new HashSet<>(stored);
+        } catch (ClassCastException malformed) {
+            throw new IOException("Invalid saved bookmarks", malformed);
+        }
+    }
+
+    private void toggleBookmark(final KnowledgeBookStore.Book book,
+                                final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null
+                || book == null || !selected.file.getName().equals(book.file.getName())
+                || !extracted.passages.contains(passage)) return;
+        execute("Проверяю книгу перед изменением закладки…", () -> {
+            store.verify(book);
+            return KnowledgeBookBookmarks.reference(book.file.getName(), passage);
+        }, reference -> {
+            final String key = KnowledgeBookBookmarks.key(book.file.getName());
+            if (key == null) return;
+            final Set<String> saved;
+            try { saved = savedBookmarks(book); }
+            catch (IOException invalid) {
+                resultsStatus.setText("Данные закладок повреждены: " + invalid.getMessage());
+                return;
+            }
+            final boolean removed = saved.remove(reference);
+            if (!removed && saved.size() >= KnowledgeBookBookmarks.MAX_BOOKMARKS) {
+                resultsStatus.setText("Не более " + KnowledgeBookBookmarks.MAX_BOOKMARKS
+                        + " закладок на книгу. Удалите ненужные или устаревшие.");
+                return;
+            }
+            if (!removed) saved.add(reference);
+            getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                    .edit().putStringSet(key, saved).apply();
+            resultsStatus.setText((removed ? "Закладка удалена." : "Закладка добавлена.")
+                    + " Откройте «Закладки этой книги» для перехода к сохранённым местам.");
+        });
+    }
+
+    private void showBookmarks() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал и отпечатки закладок…", () -> {
+            store.verify(book);
+            return KnowledgeBookBookmarks.resolve(book.file.getName(), text, savedBookmarks(book));
+        }, checked -> {
+            final List<KnowledgeBookText.Passage> passages = checked.passages;
+            final String[] labels = new String[passages.size()];
+            for (int i = 0; i < passages.size(); i++) {
+                final KnowledgeBookText.Passage passage = passages.get(i);
+                labels[i] = passage.section + " · " + passage.unit + " " + passage.number;
+            }
+            final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle("Закладки · " + passages.size())
+                    .setNegativeButton(android.R.string.cancel, null);
+            if (labels.length > 0) dialog.setItems(labels,
+                    (ignored, index) -> showPassage(book, passages.get(index)));
+            else dialog.setMessage("Закладок с проверяемыми фрагментами пока нет. "
+                    + "Удерживайте нужный фрагмент в списке результатов книги.");
+            if (checked.staleCount > 0) {
+                resultsStatus.setText("Недоступных или устаревших закладок: "
+                        + checked.staleCount + ". Они не показаны как проверенные.");
+                dialog.setNeutralButton("Очистить устаревшие…", (ignored, which) ->
+                        confirmCleanStaleBookmarks(book, checked));
+            }
+            dialog.show();
+        });
+    }
+
+    private void confirmCleanStaleBookmarks(final KnowledgeBookStore.Book book,
+                                            final KnowledgeBookBookmarks.Checked checked) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        new AlertDialog.Builder(this).setTitle("Удалить недоступные закладки?")
+                .setMessage("Будут сохранены только " + checked.validReferences.size()
+                        + " закладок, совпадающих с проверенными фрагментами этой книги. "
+                        + "Оригинал книги и заметки не изменятся.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Удалить недоступные", (dialog, which) -> {
+                    if (isAppAccessLocked()) return;
+                    final String key = KnowledgeBookBookmarks.key(book.file.getName());
+                    if (key == null) return;
+                    getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                            .edit().putStringSet(key, new HashSet<>(checked.validReferences)).apply();
+                    resultsStatus.setText("Недоступные закладки удалены по вашему подтверждению.");
+                }).show();
+    }
+
+    private void rememberOpenedPassage(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage) {
+        if (selected == null || extracted == null || isAppAccessLocked()
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final String key = KnowledgeBookReadingPosition.key(book.file.getName());
+        if (!extracted.passages.contains(passage) || key == null) return;
+        final String reference;
+        try {
+            reference = KnowledgeBookNoteLink.create(book.file.getName().substring(0, 64), passage);
+        } catch (IOException invalid) {
+            return;
+        }
+        getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                .edit().putString(key, reference).apply();
+        updateReadingPosition(book, extracted);
+    }
+
+    private void searchCollection() {
+        if (busy || isAppAccessLocked()) return;
+        final String phrase = collectionQuery.getText().toString();
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
+        if (sources.isEmpty()) {
+            status.setText("Сначала импортируйте хотя бы одну книгу.");
+            return;
+        }
+        execute("Проверяю оригиналы и ищу точные фрагменты…",
+                () -> KnowledgeBookLibrarySearch.search(store, sources, phrase), summary -> {
+                    collectionHits.clear();
+                    collectionHits.addAll(summary.hits);
+                    final List<String> rows = new ArrayList<>();
+                    for (final KnowledgeBookLibrarySearch.Hit hit : summary.hits) {
+                        final KnowledgeBookText.Passage passage = hit.passage;
+                        rows.add(hit.book.title + " · " + hit.sha256.substring(0, 12) + "…\n"
+                                + passage.section + " · " + passage.unit + " " + passage.number + "\n"
+                                + (passage.text.length() > 180
+                                ? passage.text.substring(0, 180) + "…" : passage.text));
+                    }
+                    collectionAdapter.clear();
+                    collectionAdapter.addAll(rows);
+                    collectionAdapter.notifyDataSetChanged();
+                    collectionStatus.setText("Проверено книг: " + summary.scannedBooks
+                            + ", с совпадениями: " + summary.matchingBooks
+                            + ", найдено абзацев: " + summary.totalMatchingPassages
+                            + (summary.truncated() ? ". Показаны первые "
+                            + summary.hits.size() + "; остальные не скрыты в счётчике." : ".")
+                            + " Локальный буквальный поиск, не ответы ИИ.");
+                    selected = null;
+                    extracted = null;
+                    reader.setVisibility(View.GONE);
+                    shelf.setVisibility(View.GONE);
+                    collectionResults.setVisibility(View.VISIBLE);
+                    back.setEnabled(true);
+                });
+    }
+
+    private void openCollectionHit(final KnowledgeBookLibrarySearch.Hit hit) {
+        if (busy || isAppAccessLocked()) return;
+        execute("Повторно проверяю источник выбранной цитаты…", () -> {
+            store.verify(hit.book);
+            return true;
+        }, checked -> showPassage(hit.book, hit.passage));
+    }
+
+    private void populate(final List<KnowledgeBookText.Passage> passages, final String message) {
+        results.clear();
+        results.addAll(passages);
+        final List<String> rows = new ArrayList<>();
+        for (final KnowledgeBookText.Passage p : passages) {
+            rows.add(p.section + " · " + p.unit + " " + p.number + "\n"
+                    + (p.text.length() > 240 ? p.text.substring(0, 240) + "…" : p.text));
+        }
+        resultAdapter.clear();
+        resultAdapter.addAll(rows);
+        resultAdapter.notifyDataSetChanged();
+        resultsStatus.setText(message + " Удерживайте фрагмент для добавления или удаления закладки.");
+    }
+
+    private void showPassage(final KnowledgeBookStore.Book book,
+                             final KnowledgeBookText.Passage part) {
+        if (book == null || isAppAccessLocked()) return;
+        if (part.text.length() > 20_000) {
+            visibleResultStatus("Абзац слишком велик для безопасного просмотра цитаты. "
+                    + "Используйте исходную книгу; неполная цитата не будет создана.");
+            return;
+        }
+        final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
+                + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
+        new AlertDialog.Builder(this).setTitle(part.section + " · " + part.unit + " " + part.number)
+                .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton("Сохранить…", (dialog, which) -> chooseNoteType(book, part))
+                .setPositiveButton("Скопировать цитату", (dialog, which) -> {
+                    if (isAppAccessLocked()) return;
+                    final ClipboardManager clipboard = (ClipboardManager)
+                            getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (clipboard != null) clipboard.setPrimaryClip(
+                            ClipData.newPlainText("Цитата из книги DPKS", quote));
+                }).show();
+        // Record only a fragment the user actually opened; never infer completed reading.
+        rememberOpenedPassage(book, part);
+    }
+
+    private void chooseNoteType(final KnowledgeBookStore.Book book,
+                                final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        new AlertDialog.Builder(this).setTitle("Создать заметку по фрагменту")
+                .setItems(new String[]{"Только подтверждённая цитата",
+                        "Цитата и моя аннотация",
+                        "Черновик утверждения для проверки в DPKS"}, (dialog, choice) -> {
+                    if (choice == 0) chooseNoteDestination(book, passage, null);
+                    else if (choice == 1) promptAnnotation(book, passage);
+                    else promptDecisionDraft(book, passage);
+                }).show();
+    }
+
+    private void promptAnnotation(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        clearAnnotationDraft();
+        final EditText input = new EditText(this);
+        activeAnnotationInput = input;
+        input.setHint("Ваши мысли, вопросы или выводы — отдельно от цитаты");
+        input.setMinLines(4);
+        input.setMaxLines(8);
+        configureProtectedInput(input, KnowledgeBookAnnotation.MAX_CHARS);
+        new AlertDialog.Builder(this).setTitle("Моя аннотация · до 4000 символов")
+                .setMessage("Аннотация сохраняется как ваш текст, а не факт из книги или ответ ИИ. "
+                        + "Сначала выберите приватный или открытый путь сохранения.")
+                .setView(input)
+                .setNegativeButton("Отменить", (dialog, which) -> clearAnnotationDraft())
+                .setOnCancelListener(dialog -> clearAnnotationDraft())
+                .setPositiveButton("Продолжить", (dialog, which) -> {
+                    final String value = input.getText().toString();
+                    clearAnnotationDraft();
+                    try {
+                        KnowledgeBookAnnotation.validatedText(value);
+                        chooseNoteDestination(book, passage, value);
+                    } catch (IOException invalid) {
+                        visibleResultStatus("Аннотация должна содержать 1–4000 символов.");
+                    }
+                }).setOnDismissListener(dialog -> clearAnnotationDraft()).show();
+    }
+
+    /** A human-authored candidate: no automatic entry in the authoritative decision journal. */
+    private void promptDecisionDraft(final KnowledgeBookStore.Book book,
+                                     final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        clearAnnotationDraft();
+        final LinearLayout fields = column();
+        final EditText claim = new EditText(this);
+        claim.setHint("Ваше утверждение или гипотеза · до 1500 символов");
+        claim.setMinLines(3);
+        claim.setMaxLines(6);
+        configureProtectedInput(claim, KnowledgeBookDecisionDraft.MAX_CLAIM_CHARS);
+        activeAnnotationInput = claim;
+        fields.addView(claim);
+        final EditText checks = new EditText(this);
+        checks.setHint("Что нужно проверить, контраргументы · до 2000 (необязательно)");
+        checks.setMinLines(3);
+        checks.setMaxLines(6);
+        configureProtectedInput(checks, KnowledgeBookDecisionDraft.MAX_CHECKS_CHARS);
+        activeDecisionChecksInput = checks;
+        fields.addView(checks);
+        new AlertDialog.Builder(this)
+                .setTitle("Черновик для проверки, не принятое решение")
+                .setMessage("Источник и цитата будут проверены при сохранении. "
+                        + "Заметка не попадёт в журнал решений и не станет доказанным фактом. "
+                        + "Для подтверждения потребуется отдельная ручная проверка DPKS.")
+                .setView(fields)
+                .setNegativeButton("Отменить", (dialog, which) -> clearAnnotationDraft())
+                .setOnCancelListener(dialog -> clearAnnotationDraft())
+                .setPositiveButton("Продолжить", (dialog, which) -> {
+                    final String userClaim = claim.getText().toString();
+                    final String userChecks = checks.getText().toString();
+                    clearAnnotationDraft();
+                    try {
+                        KnowledgeBookDecisionDraft.validatedClaim(userClaim);
+                        KnowledgeBookDecisionDraft.validatedChecks(userChecks);
+                        chooseNoteDestination(book, passage, null, userClaim, userChecks);
+                    } catch (IOException invalid) {
+                        visibleResultStatus("Черновик должен содержать утверждение до 1500 "
+                                + "символов; план проверки — до 2000.");
+                    }
+                }).setOnDismissListener(dialog -> clearAnnotationDraft()).show();
+    }
+
+    private void configureProtectedInput(final EditText input, final int maxChars) {
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(maxChars)});
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            input.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        }
+    }
+
+    private void clearAnnotationDraft() {
+        if (activeAnnotationInput != null) {
+            activeAnnotationInput.setText("");
+            activeAnnotationInput = null;
+        }
+        if (activeDecisionChecksInput != null) {
+            activeDecisionChecksInput.setText("");
+            activeDecisionChecksInput = null;
+        }
+    }
+
+    private void chooseNoteDestination(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) {
+        chooseNoteDestination(book, passage, annotation, null, null);
+    }
+
+    private void chooseNoteDestination(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim,
+                                       @Nullable final String checks) {
+        if (busy || isAppAccessLocked()) return;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            prepareCitation(book, passage, annotation, userClaim, checks);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить заметку?")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) -> {
+                    if (choice == 0) sendCitationToPrivate(book, passage,
+                            annotation, userClaim, checks);
+                    else prepareCitation(book, passage, annotation, userClaim, checks);
+                }).show();
+    }
+
+    private static String noteMarkdown(final String title, final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) throws IOException {
+        return annotation == null ? KnowledgeBookCitation.markdown(title, sha256, passage)
+                : KnowledgeBookAnnotation.markdown(title, sha256, passage, annotation);
+    }
+
+    private static String noteFilename(final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation) throws IOException {
+        return annotation == null ? KnowledgeBookCitation.suggestedName(sha256, passage)
+                : KnowledgeBookAnnotation.suggestedName(sha256, passage);
+    }
+
+    private static String noteMarkdown(final String title, final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim,
+                                       @Nullable final String checks) throws IOException {
+        return userClaim == null ? noteMarkdown(title, sha256, passage, annotation)
+                : KnowledgeBookDecisionDraft.markdown(title, sha256, passage, userClaim, checks);
+    }
+
+    private static String noteFilename(final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim) throws IOException {
+        return userClaim == null ? noteFilename(sha256, passage, annotation)
+                : KnowledgeBookDecisionDraft.suggestedName(sha256, passage);
+    }
+
+    /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
+    private void sendCitationToPrivate(final KnowledgeBookStore.Book book,
+                                       final KnowledgeBookText.Passage passage,
+                                       @Nullable final String annotation,
+                                       @Nullable final String userClaim,
+                                       @Nullable final String checks) {
+        if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        execute("Проверяю SHA-256 первоисточника…", () -> {
+            store.verify(book);
+            return true;
+        }, checked -> {
+            if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+            final String digest = book.file.getName().substring(0, 64);
+            byte[] markdown = null;
+            String token = null;
+            try {
+                markdown = noteMarkdown(book.title, digest, passage,
+                        annotation, userClaim, checks)
+                        .getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(
+                        noteFilename(digest, passage, annotation, userClaim), markdown);
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                startActivity(intent);
+                visibleResultStatus("Откройте зашифрованный блокнот и подтвердите сохранение.");
+            } catch (IOException | RuntimeException failed) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                visibleResultStatus("Не удалось передать заметку в приватный блокнот.");
+            } finally {
+                if (markdown != null) Arrays.fill(markdown, (byte) 0);
+            }
+        });
+    }
+
+    private void prepareCitation(final KnowledgeBookStore.Book book,
+                                 final KnowledgeBookText.Passage passage,
+                                 @Nullable final String annotation,
+                                 @Nullable final String userClaim,
+                                 @Nullable final String checks) {
+        if (isAppAccessLocked() || book == null || busy) return;
+        clearPendingCitation();
+        final String digest = book.file.getName().substring(0, 64);
+        try {
+            pendingCitation = noteMarkdown(book.title, digest, passage,
+                    annotation, userClaim, checks)
+                    .getBytes(StandardCharsets.UTF_8);
+            pendingCitationName = noteFilename(digest, passage, annotation, userClaim);
+            pendingCitationSource = book;
+        } catch (IOException invalid) {
+            visibleResultStatus("Цитата или аннотация слишком велика или недействительна.");
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Создать открытую Markdown-заметку?")
+                .setMessage("Вы сами выбираете папку через Android SAF. Файл будет обычным "
+                        + "НЕЗАШИФРОВАННЫМ Markdown и станет доступен другим приложениям "
+                        + "с правом доступа к выбранной папке, например Obsidian. "
+                        + "Это не запись в приватный зашифрованный блокнот. "
+                        + "Если нужен приватный режим, импортируйте файл туда отдельно "
+                        + "и после проверки самостоятельно удалите открытую копию.")
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> clearPendingCitation())
+                .setOnCancelListener(dialog -> clearPendingCitation())
+                .setPositiveButton("Выбрать расположение", (dialog, which) -> {
+                    if (isAppAccessLocked()) { clearPendingCitation(); return; }
+                    final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("text/plain");
+                    intent.putExtra(Intent.EXTRA_TITLE, pendingCitationName);
+                    intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                    startActivityForResult(intent, CREATE_CITATION);
+                }).show();
+    }
+
+    private void finishCitationExport(final int resultCode, @Nullable final Intent data) {
+        final byte[] draft = pendingCitation;
+        final KnowledgeBookStore.Book source = pendingCitationSource;
+        pendingCitation = null;
+        pendingCitationName = null;
+        pendingCitationSource = null;
+        final Uri destination = data == null ? null : data.getData();
+        if (resultCode != Activity.RESULT_OK || destination == null || draft == null
+                || source == null || isAppAccessLocked() || busy
+                || !"content".equals(destination.getScheme())) {
+            if (draft != null) Arrays.fill(draft, (byte) 0);
+            visibleResultStatus("Сохранение цитаты отменено или заблокировано. "
+                    + "Если документ уже создан через SAF, проверьте, не остался ли он пустым.");
+            return;
+        }
+        execute("Проверяю источник и создаю Markdown…", () -> {
+            try {
+                store.verify(source); // Stale or damaged originals cannot lend valid citations.
+                try (OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
+                    if (output == null) throw new IOException("Cannot open SAF destination");
+                    output.write(draft);
+                    output.flush();
+                }
+                return true;
+            } finally {
+                Arrays.fill(draft, (byte) 0);
+            }
+        }, written -> visibleResultStatus("Цитата сохранена в выбранный .md. "
+                + "Для появления в библиотеке заметок обновите индекс DPKS."));
+    }
+
+    private void clearPendingCitation() {
+        if (pendingCitation != null) Arrays.fill(pendingCitation, (byte) 0);
+        pendingCitation = null;
+        pendingCitationName = null;
+        pendingCitationSource = null;
+    }
+
+    private void confirmRemove(final KnowledgeBookStore.Book book) {
+        if (busy || isAppAccessLocked()) return;
+        new AlertDialog.Builder(this).setTitle("Удалить книгу из DPKS?")
+                .setMessage(book.title + "\nУдалится только копия внутри DPKS. "
+                        + "Исходный файл, выбранный через SAF, не изменяется.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Удалить", (dialog, which) -> execute("Удаляю копию…", () -> {
+                    store.remove(book);
+                    return true;
+                }, removed -> {
+                    final String key = KnowledgeBookReadingPosition.key(book.file.getName());
+                    if (key != null) getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                            .edit().remove(key).apply();
+                    final String bookmarksKey = KnowledgeBookBookmarks.key(book.file.getName());
+                    if (bookmarksKey != null) getSharedPreferences(
+                            KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                            .edit().remove(bookmarksKey).apply();
+                    reload();
+                })).show();
+    }
+
+    private void showShelf() {
+        if (busy) {
+            visibleResultStatus("Дождитесь завершения текущей операции.");
+            return;
+        }
+        ++generation;
+        selected = null;
+        extracted = null;
+        results.clear();
+        resultAdapter.clear();
+        collectionHits.clear();
+        collectionAdapter.clear();
+        reader.setVisibility(View.GONE);
+        collectionResults.setVisibility(View.GONE);
+        shelf.setVisibility(View.VISIBLE);
+        back.setEnabled(false);
+        reload();
+    }
+
+    private interface Task<T> { T run() throws Exception; }
+    private interface Done<T> { void accept(T result); }
+
+    private <T> void execute(final String message, final Task<T> task, final Done<T> done) {
+        if (busy) return;
+        busy = true;
+        importButton.setEnabled(false);
+        status.setText(message);
+        if (reader != null && reader.getVisibility() == View.VISIBLE) {
+            resultsStatus.setText(message);
+        } else if (collectionResults != null
+                && collectionResults.getVisibility() == View.VISIBLE) {
+            collectionStatus.setText(message);
+        }
+        final int id = ++generation;
+        worker.submit(() -> {
+            T result = null;
+            String error = null;
+            try { result = task.run(); }
+            catch (Exception failed) { error = failed.getMessage(); }
+            final T value = result;
+            final String problem = error;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || id != generation) return;
+                busy = false;
+                importButton.setEnabled(true);
+                if (isAppAccessLocked()) {
+                    status.setText("Операция завершена. Разблокируйте DPKS для просмотра.");
+                } else if (problem != null) {
+                    status.setText("Книга не обработана: " + problem);
+                    if (reader.getVisibility() == View.VISIBLE) {
+                        resultsStatus.setText("Операция не завершена: " + problem
+                                + ". После ошибки записи SAF проверьте выбранный файл: "
+                                + "он может быть неполным.");
+                    } else if (collectionResults.getVisibility() == View.VISIBLE) {
+                        collectionStatus.setText("Операция не завершена: " + problem);
+                    }
+                } else {
+                    done.accept(value);
+                }
+            });
+        });
+    }
+
+    private void visibleResultStatus(final String message) {
+        if (collectionResults != null && collectionResults.getVisibility() == View.VISIBLE) {
+            collectionStatus.setText(message);
+        } else {
+            resultsStatus.setText(message);
+        }
+    }
+
+    private LinearLayout column() {
+        final LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView label(final String text, final int size) {
+        final TextView label = new TextView(this);
+        label.setText(text);
+        label.setTextSize(size);
+        label.setPadding(0, dp(8), 0, dp(8));
+        return label;
+    }
+
+    private Button button(final String text, final Runnable click) {
+        final Button result = new Button(this);
+        result.setText(text);
+        result.setMinHeight(dp(48));
+        result.setOnClickListener(view -> click.run());
+        return result;
+    }
+
+    private int dp(final int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    @Override protected void onStop() {
+        // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
+        clearAnnotationDraft();
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        ++generation;
+        clearAnnotationDraft();
+        clearPendingCitation();
+        worker.shutdownNow();
+        super.onDestroy();
+    }
+}

@@ -393,6 +393,7 @@
     <string name="knowledge_recording_decision">Verifying source and recording your decision…</string>
     <string name="knowledge_decision_saved">Decision recorded in the local knowledge journal.</string>
     <string name="knowledge_decision_failed">Not recorded: source, journal or interpretation changed, or an error occurred.</string>
+    <string name="knowledge_book_source_unverified">Book citation was not verified against the imported original. No decision recorded. Reopen the book or restore the original quotation.</string>
     <string name="knowledge_active_decisions">Active decisions / retract</string>
     <string name="knowledge_no_active_decisions">No active knowledge records in the journal.</string>
     <string name="knowledge_decisions_next">Next page…</string>
