@@ -961,14 +961,18 @@ public final class KnowledgeBookText {
                     }
                 }
                 if (detachedPagebreak != null) {
-                    if (detachedPagebreak.open) {
-                        // A nested element makes the marker nonempty or structurally uncertain.
+                    if (detachedPagebreak.open || detachedPagebreak.headingOpen) {
+                        // Nested markup in the marker or heading is not assumed harmless.
                         detachedPagebreak.invalid = true;
                     } else if (xhtmlDepth == detachedPagebreak.depth
                             && "p".equals(element) && capturing == null && ignored == 0) {
-                        // Only a directly adjacent paragraph in the same parent is safe.
+                        // Only a direct sibling paragraph (possibly after one heading) is safe.
                         pagebreakForParagraph = detachedPagebreak.id;
                         detachedPagebreak = null;
+                    } else if (!detachedPagebreak.afterHeading
+                            && xhtmlDepth == detachedPagebreak.depth
+                            && element.matches("h[1-6]") && capturing == null && ignored == 0) {
+                        detachedPagebreak.headingOpen = true;
                     } else {
                         detachedPagebreak = null;
                     }
@@ -1034,8 +1038,13 @@ public final class KnowledgeBookText {
             if (detachedPagebreak != null) {
                 for (int i = start; i < start + length; i++) {
                     if (!Character.isWhitespace(ch[i])) {
-                        if (detachedPagebreak.open) detachedPagebreak.invalid = true;
-                        else detachedPagebreak = null;
+                        if (detachedPagebreak.open) {
+                            detachedPagebreak.invalid = true;
+                        } else if (detachedPagebreak.headingOpen) {
+                            detachedPagebreak.headingHasText = true;
+                        } else {
+                            detachedPagebreak = null;
+                        }
                         break;
                     }
                 }
@@ -1098,7 +1107,16 @@ public final class KnowledgeBookText {
                     if (detachedPagebreak.open && detachedPagebreak.depth == xhtmlDepth) {
                         if (detachedPagebreak.invalid) detachedPagebreak = null;
                         else detachedPagebreak.open = false;
-                    } else if (!detachedPagebreak.open
+                    } else if (detachedPagebreak.headingOpen
+                            && detachedPagebreak.depth == xhtmlDepth
+                            && element.matches("h[1-6]")) {
+                        if (detachedPagebreak.invalid || !detachedPagebreak.headingHasText) {
+                            detachedPagebreak = null;
+                        } else {
+                            detachedPagebreak.headingOpen = false;
+                            detachedPagebreak.afterHeading = true;
+                        }
+                    } else if (!detachedPagebreak.open && !detachedPagebreak.headingOpen
                             && detachedPagebreak.depth == xhtmlDepth + 1) {
                         // The parent closed without a directly adjacent readable paragraph.
                         detachedPagebreak = null;
@@ -1130,6 +1148,9 @@ public final class KnowledgeBookText {
             final int depth;
             boolean open = true;
             boolean invalid;
+            boolean headingOpen;
+            boolean headingHasText;
+            boolean afterHeading;
 
             DetachedPagebreak(final String id, final int depth) {
                 this.id = id;

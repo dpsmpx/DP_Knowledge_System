@@ -439,7 +439,7 @@ public class KnowledgeBookTextTest {
                 + "<content src='a.xhtml#again'/></pageTarget>"
                 + "</pageList></ncx>");
         entries.put("OPS/a.xhtml", "<html><body>"
-                + "<a role='doc-pagebreak' id='start'/><p>Начало</p>"
+                + "<a role='doc-pagebreak' id='start'/><h2>Глава</h2><p>Начало</p>"
                 + "<p id='again'>Продолжение</p></body></html>");
         final KnowledgeBookText.Result book = KnowledgeBookText.extract(
                 writeZip("pages-epub2.epub", entries), "epub");
@@ -564,19 +564,29 @@ public class KnowledgeBookTextTest {
                 + "<body><nav epub:type='page-list'><ol>"
                 + "<li><a href='a.xhtml#semantic'>12</a></li>"
                 + "<li><a href='a.xhtml#aria'>13</a></li>"
+                + "<li><a href='a.xhtml#headingPage'>14</a></li>"
+                + "<li><a href='a.xhtml#sectionHeading'>15</a></li>"
                 + "</ol></nav></body></html>");
         entries.put("OPS/a.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
                 + "<body><p>Вступление</p>"
                 + "<span epub:type='pagebreak note' id='semantic'/>\n  <p>Страница двенадцать</p>"
                 + "<a role='doc-pagebreak' id='aria'/>\n  <p>Страница тринадцать</p>"
+                + "<span epub:type='pagebreak' id='headingPage'/>\n"
+                + "<h4>Новая глава</h4>\n<p>Страница четырнадцать</p>"
+                + "<section><a role='doc-pagebreak' id='sectionHeading'/>"
+                + "<h5>Внутренний раздел</h5><p>Страница пятнадцать</p></section>"
                 + "</body></html>");
         final KnowledgeBookText.Result book = KnowledgeBookText.extract(
                 writeZip("detached-pagebreak.epub", entries), "epub");
-        assertEquals(3, book.passages.size());
-        assertEquals(2, book.pageDeclaredEntries);
-        assertEquals(2, book.publisherPages.size());
+        assertEquals(5, book.passages.size());
+        assertEquals(4, book.pageDeclaredEntries);
+        assertEquals(4, book.publisherPages.size());
         assertEquals(1, book.publisherPages.get(0).firstPassageIndex);
         assertEquals(2, book.publisherPages.get(1).firstPassageIndex);
+        assertEquals(3, book.publisherPages.get(2).firstPassageIndex);
+        assertEquals("Новая глава", book.passages.get(3).section);
+        assertEquals(4, book.publisherPages.get(3).firstPassageIndex);
+        assertEquals("Внутренний раздел", book.passages.get(4).section);
     }
 
     @Test public void detachedPagebreakCannotLeapAcrossContentOrStructuralBoundary()
@@ -600,6 +610,10 @@ public class KnowledgeBookTextTest {
                 + "<li><a href='a.xhtml#dupe'>Повтор ID</a></li>"
                 + "<li><a href='a.xhtml#head'>Вне body</a></li>"
                 + "<li><a href='a.xhtml#fake'>Неверный токен</a></li>"
+                + "<li><a href='a.xhtml#emptyHead'>Пустой заголовок</a></li>"
+                + "<li><a href='a.xhtml#nestedHead'>Вложенный заголовок</a></li>"
+                + "<li><a href='a.xhtml#twoHeads'>Два заголовка</a></li>"
+                + "<li><a href='a.xhtml#afterHeadText'>Текст после заголовка</a></li>"
                 + "</ol></nav></body></html>");
         entries.put("OPS/a.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
                 + "<head><span epub:type='pagebreak' id='head'/><p>Недопустимая метка</p></head>"
@@ -611,13 +625,21 @@ public class KnowledgeBookTextTest {
                 + "<span epub:type='pagebreak' id='empty'/><p/><p>Пятый</p>"
                 + "<span epub:type='pagebreak' id='visible'>Текст</span><p>Шестой</p>"
                 + "<div><span epub:type='pagebreak' id='cross'/></div><p>Седьмой</p>"
-                + "<span epub:type='pagebreak' id='heading'/><h2>Глава</h2><p>Восьмой</p>"
+                + "<span epub:type='pagebreak' id='heading'/><h2>Глава</h2>"
+                + "<div><p>Восьмой</p></div>"
+                + "<span epub:type='pagebreak' id='emptyHead'/><h3/><p>После пустого</p>"
+                + "<span epub:type='pagebreak' id='nestedHead'/>"
+                + "<h3><em>Заголовок с разметкой</em></h3><p>После вложенного</p>"
+                + "<span epub:type='pagebreak' id='twoHeads'/>"
+                + "<h3>Первый заголовок</h3><h4>Второй заголовок</h4><p>После двух</p>"
+                + "<span epub:type='pagebreak' id='afterHeadText'/>"
+                + "<h3>Последний заголовок</h3>X<p>После текста</p>"
                 + "<span epub:type='pagebreak' id='dupe'/><p>Девятый</p>"
                 + "<span id='dupe'/>"
                 + "</body></html>");
         final KnowledgeBookText.Result book = KnowledgeBookText.extract(
                 writeZip("unsafe-detached.epub", entries), "epub");
-        assertEquals(10, book.pageDeclaredEntries);
+        assertEquals(14, book.pageDeclaredEntries);
         assertTrue(book.publisherPages.isEmpty());
         assertEquals("Девятый", book.passages.get(book.passages.size() - 1).text);
     }
