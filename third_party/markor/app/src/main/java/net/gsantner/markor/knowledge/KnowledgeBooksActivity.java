@@ -89,6 +89,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button compareCollection;
     private Button compareBooks;
     private Button libraryQuestionWorksheetButton;
+    private AlertDialog activeLibraryQuestionDialog;
     private String activeCollectionQuery = "";
     private boolean collectionQuestionMode;
     private String activeLibraryEvidenceQuestion = "";
@@ -1513,7 +1514,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     + " слов · " + hit.matchingPassagesInBook + " фрагментов";
             checked[i] = i < KnowledgeBookLibraryQuestionWorksheet.MAX_BOOKS;
         }
-        new AlertDialog.Builder(this).setTitle("Выберите 2–5 книг для анализа")
+        final AlertDialog choices = new AlertDialog.Builder(this)
+                .setTitle("Выберите 2–5 книг для анализа")
                 .setMessage("Отмечены первые пять по рейтингу. Можно снять отметки и "
                         + "выбрать другие книги; каждая даёт только один буквальный фрагмент.")
                 .setMultiChoiceItems(labels, checked, (dialog, index, isChecked) -> {
@@ -1538,48 +1540,117 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (busy || isAppAccessLocked() || !collectionQuestionMode
                             || !question.equals(activeLibraryEvidenceQuestion)
                             || !question.contentEquals(collectionQuery.getText())) return;
-                    chooseLibraryQuestionWorksheetStorage(question, chosenNames);
+                    loadLibraryQuestionAlternatives(question, chosenNames);
                 })
-                .setNegativeButton(android.R.string.cancel, null).show();
+                .setNegativeButton(android.R.string.cancel, null).create();
+        showLibraryQuestionDialog(choices);
+    }
+
+    private void loadLibraryQuestionAlternatives(final String question,
+                                                 final List<String> chosenNames) {
+        if (busy || isAppAccessLocked() || !collectionQuestionMode
+                || !question.equals(activeLibraryEvidenceQuestion)
+                || !question.contentEquals(collectionQuery.getText())) return;
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
+        final List<String> names = new ArrayList<>(chosenNames);
+        execute("Проверяю книги и подбираю до пяти выдержек на выбор…", () ->
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(store, sources,
+                        question, names), options -> {
+            if (isAppAccessLocked() || !collectionQuestionMode
+                    || !question.equals(activeLibraryEvidenceQuestion)
+                    || !question.contentEquals(collectionQuery.getText())) return;
+            showLibraryQuestionAlternative(question, options, 0, new ArrayList<>());
+        });
+    }
+
+    /** One choice per book; cancellation abandons the whole unsaved worksheet. */
+    private void showLibraryQuestionAlternative(final String question,
+            final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> options,
+            final int position,
+            final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> chosen) {
+        if (busy || isAppAccessLocked() || !collectionQuestionMode
+                || !question.equals(activeLibraryEvidenceQuestion)
+                || !question.contentEquals(collectionQuery.getText())) return;
+        if (position >= options.size()) {
+            chooseLibraryQuestionWorksheetStorage(question, chosen);
+            return;
+        }
+        final KnowledgeBookLibraryQuestionWorksheet.BookOptions book = options.get(position);
+        final int[] rank = {0};
+        final AlertDialog choices = new AlertDialog.Builder(this)
+                .setTitle("Выдержка " + (position + 1) + "/" + options.size()
+                        + ": " + book.title)
+                .setMessage("Выберите один буквальный фрагмент. По умолчанию — лучший "
+                        + "по числу слов вопроса; остальные — варианты из этой книги. "
+                        + "Все исходники будут повторно проверены перед сохранением.")
+                .setSingleChoiceItems(book.excerpts.toArray(new String[0]), 0,
+                        (dialog, which) -> rank[0] = which)
+                .setPositiveButton(position + 1 == options.size() ? "Сохранить…" : "Следующая",
+                        (dialog, which) -> {
+                    final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> next =
+                            new ArrayList<>(chosen);
+                    next.add(new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(
+                            book.bookName, rank[0]));
+                    showLibraryQuestionAlternative(question, options, position + 1, next);
+                })
+                .setNegativeButton(android.R.string.cancel, null).create();
+        showLibraryQuestionDialog(choices);
+    }
+
+    /** Remove source previews if the screen closes or is backgrounded. */
+    private void showLibraryQuestionDialog(final AlertDialog dialog) {
+        if (activeLibraryQuestionDialog != null) activeLibraryQuestionDialog.dismiss();
+        activeLibraryQuestionDialog = dialog;
+        dialog.setOnDismissListener(ignored -> {
+            if (activeLibraryQuestionDialog == dialog) activeLibraryQuestionDialog = null;
+        });
+        dialog.show();
+    }
+
+    private void dismissLibraryQuestionDialog() {
+        if (activeLibraryQuestionDialog != null) activeLibraryQuestionDialog.dismiss();
+        activeLibraryQuestionDialog = null;
     }
 
     private void chooseLibraryQuestionWorksheetStorage(final String question,
-                                                        final List<String> chosenNames) {
+            final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> chosen) {
         if (busy || isAppAccessLocked() || !collectionQuestionMode
                 || !question.equals(activeLibraryEvidenceQuestion)) return;
         if (!KnowledgeNotesMode.isPrivate(this)) {
-            createLibraryQuestionWorksheet(question, chosenNames, false);
+            createLibraryQuestionWorksheet(question, chosen, false);
             return;
         }
-        new AlertDialog.Builder(this).setTitle("Куда сохранить исследовательский лист?")
-                .setMessage("Исходный вопрос, " + chosenNames.size() + " проверяемых цитат "
+        final AlertDialog destination = new AlertDialog.Builder(this)
+                .setTitle("Куда сохранить исследовательский лист?")
+                .setMessage("Исходный вопрос, " + chosen.size() + " проверяемых цитат "
                         + "и пустые поля для ручного анализа. Открытый SAF-файл не шифруется.")
                 .setItems(new String[]{"В зашифрованные заметки DPKS",
                         "Открытый .md через SAF"}, (dialog, choice) ->
-                        createLibraryQuestionWorksheet(question, chosenNames, choice == 0))
-                .show();
+                        createLibraryQuestionWorksheet(question, chosen, choice == 0))
+                .create();
+        showLibraryQuestionDialog(destination);
     }
 
     private void createLibraryQuestionWorksheet(final String question,
-                                                final List<String> chosenNames,
+            final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> chosen,
                                                 final boolean privateDestination) {
         if (busy || isAppAccessLocked() || !collectionQuestionMode
                 || !question.equals(activeLibraryEvidenceQuestion)
                 || !question.contentEquals(collectionQuery.getText())) return;
         final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
-        final List<String> selectedNames = Collections.unmodifiableList(
-                new ArrayList<>(chosenNames));
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> selectedChoices =
+                Collections.unmodifiableList(new ArrayList<>(chosen));
         execute("Повторно проверяю книги для исследовательского листа…", () ->
-                KnowledgeBookLibraryQuestionWorksheet.markdown(store, sources, question,
-                        selectedNames), markdown -> {
+                KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(store, sources,
+                        question, selectedChoices), markdown -> {
             if (isAppAccessLocked() || !collectionQuestionMode
                     || !question.equals(activeLibraryEvidenceQuestion)
                     || !question.contentEquals(collectionQuery.getText())) return;
             byte[] bytes = null;
             String token = null;
             try {
-                final String name = KnowledgeBookLibraryQuestionWorksheet.suggestedName(
-                        question, selectedNames);
+                final String name = KnowledgeBookLibraryQuestionWorksheet.suggestedNameWithChoices(
+                        question, selectedChoices);
                 bytes = markdown.getBytes(StandardCharsets.UTF_8);
                 if (privateDestination) {
                     if (!KnowledgeNotesMode.isPrivate(this)) return;
@@ -1591,9 +1662,15 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 } else {
                     final List<KnowledgeBookStore.Book> selectedBooks = new ArrayList<>();
                     for (final KnowledgeBookStore.Book book : sources) {
-                        if (selectedNames.contains(book.file.getName())) selectedBooks.add(book);
+                        for (final KnowledgeBookLibraryQuestionWorksheet.PassageChoice choice
+                                : selectedChoices) {
+                            if (choice.bookName.equals(book.file.getName())) {
+                                selectedBooks.add(book);
+                                break;
+                            }
+                        }
                     }
-                    if (selectedBooks.size() != selectedNames.size()) return;
+                    if (selectedBooks.size() != selectedChoices.size()) return;
                     clearPendingCitation();
                     pendingCitation = bytes;
                     bytes = null;
@@ -2246,6 +2323,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void showShelf() {
+        dismissLibraryQuestionDialog();
         if (busy) {
             visibleResultStatus("Дождитесь завершения текущей операции.");
             return;
@@ -2364,6 +2442,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     @Override protected void onStop() {
+        dismissLibraryQuestionDialog();
         // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
         clearAnnotationDraft();
         // Question results are transient: do not restore a potentially sensitive prompt.
@@ -2393,6 +2472,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     @Override protected void onDestroy() {
+        dismissLibraryQuestionDialog();
         ++generation;
         clearAnnotationDraft();
         clearPendingCitation();

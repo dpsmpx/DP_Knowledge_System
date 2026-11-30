@@ -140,6 +140,103 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         assertTrue(result.contains("**Не найдены ни в одной выбранной выдержке:** —."));
     }
 
+    @Test public void canManuallyChooseSecondRankedPassageWithExactVerifiedLink()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("alternatives"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md",
+                "# A\nЭнергия в первом фрагменте.\nЭнергия во втором фрагменте.\nЭнергия в третьем.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md",
+                "# B\nЭнергия в книге Б.");
+        final List<KnowledgeBookStore.Book> all = Arrays.asList(b, a);
+        final String question = "энергия";
+        final List<String> chosen = Arrays.asList(a.file.getName(), b.file.getName());
+        final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> options =
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(store, all, question, chosen);
+        assertEquals(2, options.size());
+        assertEquals(a.file.getName(), options.get(0).bookName);
+        assertEquals(3, options.get(0).excerpts.size());
+        assertTrue(options.get(0).excerpts.get(1).contains("втором фрагменте"));
+        assertEquals(1, options.get(1).excerpts.size());
+
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> picks = Arrays.asList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 1),
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
+        final String result = KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                store, all, question, picks);
+        assertTrue(result.contains("Энергия во втором фрагменте"));
+        assertFalse(result.contains("**Дословное превью (не полная цитата):**\n\n> Энергия в первом"));
+        assertTrue(result.contains("**Выбранный результат по рейтингу книги:** №2 из 3"));
+        final KnowledgeBookQuestionEvidence.Summary local = KnowledgeBookQuestionEvidence.find(
+                KnowledgeBookReader.extract(a.file, a.extension), question);
+        assertTrue(result.contains(KnowledgeBookNoteLink.create(
+                a.file.getName().substring(0, 64), local.hits.get(1).passage)));
+        assertFalse(result.contains(KnowledgeBookNoteLink.create(
+                a.file.getName().substring(0, 64), local.hits.get(0).passage)));
+    }
+
+    @Test public void choicesRejectInvalidRankDuplicatesAndTamperedUnselectedBook()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("invalid-ranks"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md", "# A\nЭнергия одна.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md", "# B\nЭнергия другая.");
+        final KnowledgeBookStore.Book c = imported(store, "C.md", "# C\nЭнергия третья.");
+        final List<KnowledgeBookStore.Book> all = Arrays.asList(a, b, c);
+        final KnowledgeBookLibraryQuestionWorksheet.PassageChoice first =
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 0);
+        for (final int invalid : new int[]{-1, 5, 99, 1}) {
+            rejectChoices(store, all, "энергия", Arrays.asList(first,
+                    new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(
+                            b.file.getName(), invalid)));
+        }
+        rejectChoices(store, all, "энергия", Arrays.asList(first, first));
+        rejectChoices(store, all, "энергия", Arrays.asList(first,
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice("bad.md", 0)));
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> chosen = Arrays.asList(
+                first, new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
+        final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> initial =
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(store, all, "энергия",
+                        Arrays.asList(a.file.getName(), b.file.getName()));
+        assertEquals(2, initial.size());
+        try (FileOutputStream output = new FileOutputStream(c.file, true)) {
+            output.write("tampered".getBytes(StandardCharsets.UTF_8));
+        }
+        rejectChoices(store, all, "энергия", chosen);
+        try {
+            KnowledgeBookLibraryQuestionWorksheet.alternatives(store, all, "энергия",
+                    Arrays.asList(a.file.getName(), b.file.getName()));
+            fail("Tampered unselected book returned alternative excerpts");
+        } catch (IOException expected) { /* Fail all or nothing. */ }
+    }
+
+    @Test public void alternativesAreBoundedAndFilenameIncludesChosenRanks() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("five-alternatives"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md",
+                "# A\nЭнергия 1.\nЭнергия 2.\nЭнергия 3.\nЭнергия 4.\nЭнергия 5.\nЭнергия 6.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md", "# B\nЭнергия Б.");
+        final List<String> names = Arrays.asList(a.file.getName(), b.file.getName());
+        final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> offered =
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(store,
+                        Arrays.asList(a, b), "энергия", names);
+        assertEquals(5, offered.get(0).excerpts.size());
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> original = Arrays.asList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 0),
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> changed = Arrays.asList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0),
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 4));
+        final String first = KnowledgeBookLibraryQuestionWorksheet.suggestedNameWithChoices(
+                "энергия", original);
+        final String other = KnowledgeBookLibraryQuestionWorksheet.suggestedNameWithChoices(
+                "энергия", changed);
+        assertNotEquals(first, other);
+        assertEquals(other, KnowledgeBookLibraryQuestionWorksheet.suggestedNameWithChoices(
+                "энергия", Arrays.asList(changed.get(1), changed.get(0))));
+        assertTrue(other.matches("book-question-library-[0-9a-f]{16}\\.md"));
+        assertFalse(other.contains("Энергия"));
+        assertTrue(KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                store, Arrays.asList(a, b), "энергия", changed).contains("Энергия 5."));
+    }
+
     private static KnowledgeBookStore.Book imported(final KnowledgeBookStore store,
                                                     final String title, final String body)
             throws IOException {
@@ -154,5 +251,16 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
             KnowledgeBookLibraryQuestionWorksheet.markdown(store, sources, question, names);
             fail("Unsafe cross-book worksheet was accepted");
         } catch (IOException expected) { /* No partial sheet. */ }
+    }
+
+    private static void rejectChoices(final KnowledgeBookStore store,
+            final List<KnowledgeBookStore.Book> sources, final String question,
+            final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> choices)
+            throws Exception {
+        try {
+            KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                    store, sources, question, choices);
+            fail("Unsafe manually chosen passage was accepted");
+        } catch (IOException expected) { /* No partial worksheet. */ }
     }
 }

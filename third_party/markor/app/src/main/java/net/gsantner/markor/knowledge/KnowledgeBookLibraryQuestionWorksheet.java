@@ -8,17 +8,76 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /** Manual question research across several books: verified source links, no AI answer. */
 public final class KnowledgeBookLibraryQuestionWorksheet {
     public static final int MIN_BOOKS = 2;
     public static final int MAX_BOOKS = 5;
+    public static final int MAX_ALTERNATIVES = 5;
     private static final int MAX_MARKDOWN_BYTES = 96_000;
 
     private KnowledgeBookLibraryQuestionWorksheet() { }
+
+    /** A position in the local, deterministic question ranking for exactly one book. */
+    public static final class PassageChoice {
+        public final String bookName;
+        public final int rank;
+
+        public PassageChoice(final String name, final int position) {
+            bookName = name;
+            rank = position;
+        }
+    }
+
+    /** Display-only excerpts; the user selection is never trusted at final export. */
+    public static final class BookOptions {
+        public final String bookName;
+        public final String title;
+        public final List<String> excerpts;
+
+        private BookOptions(final KnowledgeBookStore.Book book, final List<String> labels) {
+            bookName = book.file.getName();
+            title = book.title;
+            excerpts = Collections.unmodifiableList(new ArrayList<>(labels));
+        }
+    }
+
+    /** Re-check the entire library, then offer up to five bounded alternatives per chosen book. */
+    public static List<BookOptions> alternatives(final KnowledgeBookStore store,
+            final List<KnowledgeBookStore.Book> allBooks, final String question,
+            final List<String> chosenNames) throws IOException {
+        validateSelection(question, chosenNames);
+        final KnowledgeBookLibraryQuestionEvidence.Summary verified =
+                KnowledgeBookLibraryQuestionEvidence.find(store, allBooks, question);
+        final Set<String> wanted = new HashSet<>(chosenNames);
+        final List<BookOptions> result = new ArrayList<>();
+        for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : verified.hits) {
+            if (!wanted.contains(hit.book.file.getName())) continue;
+            final KnowledgeBookQuestionEvidence.Summary local = rankedBook(
+                    store, hit.book, question);
+            final List<String> labels = new ArrayList<>();
+            for (int i = 0; i < Math.min(MAX_ALTERNATIVES, local.hits.size()); i++) {
+                final KnowledgeBookQuestionEvidence.Hit candidate = local.hits.get(i);
+                labels.add("№" + (i + 1) + " · " + candidate.matchedTerms + "/"
+                        + local.questionTerms + " слов · " + candidate.passage.section
+                        + " · " + candidate.passage.unit + " " + candidate.passage.number
+                        + "\n" + KnowledgeBookSearchSnippet.previewForWords(
+                                candidate.passage.text,
+                                Arrays.asList(local.matchedWords(candidate).split(", ")), 180));
+            }
+            if (labels.isEmpty()) throw new IOException("Chosen book no longer has ranked evidence");
+            result.add(new BookOptions(hit.book, labels));
+        }
+        if (result.size() != chosenNames.size()) {
+            throw new IOException("Selected book no longer has literal evidence");
+        }
+        return Collections.unmodifiableList(result);
+    }
 
     /** Re-scan all originals on export; never trust the UI's previous ranked snapshot. */
     public static String markdown(final KnowledgeBookStore store,
@@ -26,14 +85,33 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                                   final String question, final List<String> chosenNames)
             throws IOException {
         validateSelection(question, chosenNames);
+        final List<PassageChoice> defaults = new ArrayList<>();
+        for (final String name : chosenNames) defaults.add(new PassageChoice(name, 0));
+        return markdownWithChoices(store, allBooks, question, defaults);
+    }
+
+    /** Re-rank selected originals after a full-library verification; never trust preview indices. */
+    public static String markdownWithChoices(final KnowledgeBookStore store,
+            final List<KnowledgeBookStore.Book> allBooks, final String question,
+            final List<PassageChoice> choices) throws IOException {
+        validateChoices(question, choices);
         final KnowledgeBookLibraryQuestionEvidence.Summary verified =
                 KnowledgeBookLibraryQuestionEvidence.find(store, allBooks, question);
-        final Set<String> wanted = new HashSet<>(chosenNames);
+        final Map<String, Integer> wanted = new HashMap<>();
+        for (final PassageChoice choice : choices) wanted.put(choice.bookName, choice.rank);
         final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected = new ArrayList<>();
         for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : verified.hits) {
-            if (wanted.contains(hit.book.file.getName())) selected.add(hit);
+            final Integer rank = wanted.get(hit.book.file.getName());
+            if (rank == null) continue;
+            final KnowledgeBookQuestionEvidence.Summary local = rankedBook(
+                    store, hit.book, question);
+            if (rank >= local.hits.size()) {
+                throw new IOException("Selected passage is no longer available in book ranking");
+            }
+            selected.add(new KnowledgeBookLibraryQuestionEvidence.Hit(
+                    hit.book, local.hits.get(rank), local));
         }
-        if (selected.size() != chosenNames.size()) {
+        if (selected.size() != choices.size()) {
             throw new IOException("Selected book no longer has verifiable literal evidence");
         }
 
@@ -48,8 +126,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 .append("\n**Проверено книг в библиотеке:** ").append(verified.scannedBooks)
                 .append("\n**Всего буквальных совпадений:** ")
                 .append(verified.totalMatchingPassages).append("\n")
-                .append("**Представлено в листе:** по одному наиболее подходящему ")
-                .append("фрагменту из каждой выбранной книги, не вся выдача.\n\n")
+                .append("**Представлено в листе:** по одному вручную выбранному ")
+                .append("из до пяти лучших фрагментов каждой книги, не вся выдача.\n\n")
                 .append("## Мой предварительный ответ\n\n")
                 .append("_Заполнить вручную после чтения источников._\n\n");
 
@@ -73,6 +151,9 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                     .append(KnowledgeBookCitation.escape(hit.book.title)).append("\n\n")
                     .append("**SHA-256 оригинала:** `").append(hit.sha256).append("`\n")
                     .append("**Совпавших фрагментов в книге:** ")
+                    .append(hit.matchingPassagesInBook).append("\n")
+                    .append("**Выбранный результат по рейтингу книги:** №")
+                    .append(wanted.get(hit.book.file.getName()) + 1).append(" из ")
                     .append(hit.matchingPassagesInBook).append("\n")
                     .append("**Точное совпадение:** ").append(hit.matchedTerms)
                     .append(" из ").append(hit.questionTerms).append(" слов\n")
@@ -104,6 +185,19 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
             throw new IOException("Cross-book question worksheet exceeds note size limit");
         }
         return result;
+    }
+
+    private static KnowledgeBookQuestionEvidence.Summary rankedBook(
+            final KnowledgeBookStore store, final KnowledgeBookStore.Book book,
+            final String question) throws IOException {
+        if (Thread.currentThread().isInterrupted()) throw new IOException("Search cancelled");
+        store.verify(book);
+        final KnowledgeBookText.Result extracted = KnowledgeBookReader.extract(
+                book.file, book.extension);
+        final KnowledgeBookQuestionEvidence.Summary local =
+                KnowledgeBookQuestionEvidence.find(extracted, question);
+        store.verify(book); // Reject a source replaced while extracting/ranking the passages.
+        return local;
     }
 
     /** This reports only one verified excerpt per selected book, never claims book-wide absence. */
@@ -152,7 +246,23 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
     public static String suggestedName(final String question, final List<String> chosenNames)
             throws IOException {
         validateSelection(question, chosenNames);
-        final List<String> stable = new ArrayList<>(chosenNames);
+        return filename(question, chosenNames);
+    }
+
+    /** Different manually chosen passages must not silently overwrite an earlier worksheet. */
+    public static String suggestedNameWithChoices(final String question,
+            final List<PassageChoice> choices) throws IOException {
+        validateChoices(question, choices);
+        final List<String> identities = new ArrayList<>();
+        for (final PassageChoice choice : choices) {
+            identities.add(choice.bookName + "#" + choice.rank);
+        }
+        return filename(question, identities);
+    }
+
+    private static String filename(final String question, final List<String> identities)
+            throws IOException {
+        final List<String> stable = new ArrayList<>(identities);
         Collections.sort(stable);
         final StringBuilder identity = new StringBuilder(question.trim());
         for (final String name : stable) identity.append('\n').append(name);
@@ -183,5 +293,18 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 throw new IOException("Invalid or duplicate chosen book identity");
             }
         }
+    }
+
+    private static void validateChoices(final String question,
+            final List<PassageChoice> choices) throws IOException {
+        if (choices == null) throw new IOException("Source passages are required");
+        final List<String> names = new ArrayList<>();
+        for (final PassageChoice choice : choices) {
+            if (choice == null || choice.rank < 0 || choice.rank >= MAX_ALTERNATIVES) {
+                throw new IOException("Invalid selected question passage rank");
+            }
+            names.add(choice.bookName);
+        }
+        validateSelection(question, names);
     }
 }

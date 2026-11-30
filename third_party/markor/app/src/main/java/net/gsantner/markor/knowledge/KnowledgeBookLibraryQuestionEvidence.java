@@ -30,7 +30,7 @@ public final class KnowledgeBookLibraryQuestionEvidence {
         public final String missingWords;
         public final String sha256;
 
-        private Hit(final KnowledgeBookStore.Book source,
+        Hit(final KnowledgeBookStore.Book source,
                     final KnowledgeBookQuestionEvidence.Hit evidence,
                     final KnowledgeBookQuestionEvidence.Summary summary) {
             book = source;

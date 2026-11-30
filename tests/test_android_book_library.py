@@ -10,6 +10,29 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_cross_book_question_passage_choices_are_ranked_reverified_and_bounded(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        overview = (JAVA / "KnowledgeBookLibraryQuestionEvidence.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("MAX_ALTERNATIVES = 5", "class PassageChoice",
+                          "class BookOptions", "validateChoices(question, choices)",
+                          "KnowledgeBookLibraryQuestionEvidence.find(store, allBooks, question)",
+                          "final KnowledgeBookQuestionEvidence.Summary local = rankedBook(",
+                          "store.verify(book);",
+                          "markdownWithChoices(", "suggestedNameWithChoices(",
+                          'choice.bookName + "#" + choice.rank',
+                          "rank >= local.hits.size()"):
+            self.assertIn(invariant, worksheet)
+        self.assertIn("Hit(final KnowledgeBookStore.Book source,", overview)
+        for invariant in ("loadLibraryQuestionAlternatives(question, chosenNames)",
+                          "KnowledgeBookLibraryQuestionWorksheet.alternatives(store, sources,",
+                          "showLibraryQuestionAlternative(", ".setSingleChoiceItems(",
+                          "KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(",
+                          "KnowledgeBookLibraryQuestionWorksheet.suggestedNameWithChoices(",
+                          "clearPendingCitation()", "activeLibraryQuestionDialog",
+                          "showLibraryQuestionDialog(choices)", "dismissLibraryQuestionDialog();"):
+            self.assertIn(invariant, activity)
+
     def test_cross_book_question_coverage_reuses_literal_terms_only(self):
         evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
@@ -243,7 +266,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         for invariant in ("MIN_BOOKS = 2", "MAX_BOOKS = 5", "MAX_MARKDOWN_BYTES = 96_000",
                           "KnowledgeBookLibraryQuestionEvidence.find(store, allBooks, question)",
-                          "selected.size() != chosenNames.size()", "!unique.add(name)",
+                          "selected.size() != choices.size()", "!unique.add(name)",
                           "KnowledgeBookNoteLink.create(hit.sha256, passage)",
                           "KnowledgeBookCitation.escape(preview)",
                           "Заполнить вручную", "Collections.sort(stable)"):
@@ -251,8 +274,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         for invariant in ("chooseLibraryQuestionWorksheet()",
                           "libraryQuestionWorksheetButton.setEnabled(summary.hits.size()",
                           "setMultiChoiceItems(labels, checked,",
-                          "selectedNames.contains(book.file.getName())",
-                          "KnowledgeBookLibraryQuestionWorksheet.markdown(store, sources, question,",
+                          "choice.bookName.equals(book.file.getName())",
+                          "KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(store, sources,",
                           "KnowledgeBookQuoteTransfer.stage(name, bytes)",
                           "showPendingMarkdownExportDialog()",
                           "activeLibraryEvidenceQuestion = \"\"",
