@@ -40,6 +40,17 @@ public class KnowledgeBookQuestionWorksheetTest {
         assertTrue(result.contains("**Что именно он подтверждает или опровергает:** _заполнить вручную_"));
     }
 
+    @Test public void manualWorksheetQuotesPreviewAroundLateEvidenceNotBookOpening()
+            throws Exception {
+        final String opening = "Введение без ответа. ".repeat(50);
+        final String result = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                book(passage(1, opening + "Дальше НАХОДКА для проверки.")),
+                "Что такое находка?", 0);
+        assertTrue(result.contains("**Начало фрагмента (не полная цитата):**"));
+        assertTrue(result.contains("НАХОДКА"));
+        assertFalse(result.contains("**Начало фрагмента (не полная цитата):**\n\n> Введение"));
+    }
+
     @Test public void onlyFirstFiveOfSelectedPageAreIncluded() throws Exception {
         final List<KnowledgeBookText.Passage> parts = new ArrayList<>();
         for (int i = 0; i < 47; i++) parts.add(passage(i + 1, "Энергия " + i));

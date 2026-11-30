@@ -73,7 +73,8 @@ public final class KnowledgeBookQuestionWorksheet {
                 throw new IOException("Invalid literal evidence passage");
             }
             final String link = KnowledgeBookNoteLink.create(sha256, part);
-            final String preview = KnowledgeBookSearchSnippet.preview(part.text, "", 260);
+            final String preview = KnowledgeBookSearchSnippet.previewForWords(
+                    part.text, evidence.terms, 260);
             note.append("### ").append(i + 1).append(". ")
                     .append(KnowledgeBookCitation.escape(part.section)).append(" · ")
                     .append(KnowledgeBookCitation.escape(part.unit)).append(' ')

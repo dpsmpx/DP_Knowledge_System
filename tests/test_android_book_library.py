@@ -57,6 +57,19 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("HttpURLConnection", worksheet)
         self.assertNotIn("SharedPreferences", worksheet)
 
+    def test_question_preview_is_grounded_near_exact_late_word(self):
+        snippet = (JAVA / "KnowledgeBookSearchSnippet.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        worksheet = (JAVA / "KnowledgeBookQuestionWorksheet.java").read_text()
+        for invariant in ("previewForWords(final String text, final List<String> queryTerms,",
+                          "Character.isLetterOrDigit(cp)",
+                          "wanted.contains(text.substring(start, offset)",
+                          "text.length() > 20_000", "return around(text, start, length, maxChars)"):
+            self.assertIn(invariant, snippet)
+        self.assertIn("part.text, questionEvidence.terms, 240", activity)
+        self.assertIn("hit.passage.text, questionEvidence.terms, 90", activity)
+        self.assertIn("part.text, evidence.terms, 260", worksheet)
+
     def test_question_evidence_is_offline_literal_and_requires_source_reverification(self):
         evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()

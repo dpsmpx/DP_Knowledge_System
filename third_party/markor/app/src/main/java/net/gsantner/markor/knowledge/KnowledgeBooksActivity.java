@@ -487,7 +487,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     + (hit.matchedTerms == questionEvidence.questionTerms ? ""
                     : " · нет в этом фрагменте: " + questionEvidence.missingWords(hit))
                     + "\n" + part.section + " · " + part.unit + " "
-                    + part.number + "\n" + KnowledgeBookSearchSnippet.preview(part.text, "", 240));
+                    + part.number + "\n" + KnowledgeBookSearchSnippet.previewForWords(
+                            part.text, questionEvidence.terms, 240));
         }
         resultAdapter.clear();
         resultAdapter.addAll(rows);
@@ -529,7 +530,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             labels[i] = "№ " + ((long) pageIndex * KnowledgeBookQuestionEvidence.PAGE_SIZE
                     + i + 1) + " · " + hit.matchedTerms + "/" + questionEvidence.questionTerms
                     + " слов · " + hit.passage.section + "\n"
-                    + KnowledgeBookSearchSnippet.preview(hit.passage.text, "", 90);
+                    + KnowledgeBookSearchSnippet.previewForWords(
+                            hit.passage.text, questionEvidence.terms, 90);
             // Preserve the original top-five defaults, but allow replacing any item.
             checked[i] = i < KnowledgeBookQuestionWorksheet.MAX_SOURCES;
         }
