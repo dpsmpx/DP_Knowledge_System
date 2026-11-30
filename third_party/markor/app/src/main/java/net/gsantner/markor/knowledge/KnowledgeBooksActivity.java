@@ -1510,7 +1510,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final boolean[] checked = new boolean[hits.size()];
         for (int i = 0; i < hits.size(); i++) {
             final KnowledgeBookLibraryQuestionEvidence.Hit hit = hits.get(i);
-            labels[i] = hit.book.title + " · " + hit.matchedTerms + "/" + hit.questionTerms
+            labels[i] = hit.book.title + " · " + hit.sha256.substring(0, 12) + "… · "
+                    + hit.matchedTerms + "/" + hit.questionTerms
                     + " слов · " + hit.matchingPassagesInBook + " фрагментов";
             checked[i] = i < KnowledgeBookLibraryQuestionWorksheet.MAX_BOOKS;
         }
@@ -1576,14 +1577,23 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             return;
         }
         final KnowledgeBookLibraryQuestionWorksheet.BookOptions book = options.get(position);
+        final KnowledgeBookLibraryQuestionWorksheet.SelectionGuide guide;
+        try {
+            guide = KnowledgeBookLibraryQuestionWorksheet.selectionGuide(options,
+                    position, chosen);
+        } catch (IOException invalid) {
+            visibleResultStatus("Выбор источника устарел. Повторите подбор по вопросу.");
+            return;
+        }
         final int[] rank = {0};
         final AlertDialog choices = new AlertDialog.Builder(this)
                 .setTitle("Выдержка " + (position + 1) + "/" + options.size()
-                        + ": " + book.title)
+                        + ": " + book.title + " · " + book.bookName.substring(0, 12) + "…")
                 .setMessage("Выберите один буквальный фрагмент. По умолчанию — лучший "
                         + "по числу слов вопроса; остальные — варианты из этой книги. "
-                        + "Все исходники будут повторно проверены перед сохранением.")
-                .setSingleChoiceItems(book.excerpts.toArray(new String[0]), 0,
+                        + "Все исходники будут повторно проверены перед сохранением.\n\n"
+                        + guide.status)
+                .setSingleChoiceItems(guide.labels.toArray(new String[0]), 0,
                         (dialog, which) -> rank[0] = which)
                 .setPositiveButton(position + 1 == options.size() ? "Сохранить…" : "Следующая",
                         (dialog, which) -> {

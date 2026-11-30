@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -39,11 +40,27 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         public final String bookName;
         public final String title;
         public final List<String> excerpts;
+        private final List<String> matchedWords;
+        private final List<String> questionWords;
 
-        private BookOptions(final KnowledgeBookStore.Book book, final List<String> labels) {
+        private BookOptions(final KnowledgeBookStore.Book book, final List<String> labels,
+                final List<String> matches, final List<String> terms) {
             bookName = book.file.getName();
             title = book.title;
             excerpts = Collections.unmodifiableList(new ArrayList<>(labels));
+            matchedWords = Collections.unmodifiableList(new ArrayList<>(matches));
+            questionWords = Collections.unmodifiableList(new ArrayList<>(terms));
+        }
+    }
+
+    /** Ephemeral literal coverage preview for the next *manual* excerpt decision. */
+    public static final class SelectionGuide {
+        public final String status;
+        public final List<String> labels;
+
+        private SelectionGuide(final String message, final List<String> options) {
+            status = message;
+            labels = Collections.unmodifiableList(new ArrayList<>(options));
         }
     }
 
@@ -61,8 +78,10 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
             final KnowledgeBookQuestionEvidence.Summary local = rankedBook(
                     store, hit.book, question);
             final List<String> labels = new ArrayList<>();
+            final List<String> matches = new ArrayList<>();
             for (int i = 0; i < Math.min(MAX_ALTERNATIVES, local.hits.size()); i++) {
                 final KnowledgeBookQuestionEvidence.Hit candidate = local.hits.get(i);
+                matches.add(local.matchedWords(candidate));
                 labels.add("№" + (i + 1) + " · " + candidate.matchedTerms + "/"
                         + local.questionTerms + " слов · " + candidate.passage.section
                         + " · " + candidate.passage.unit + " " + candidate.passage.number
@@ -71,12 +90,61 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                                 Arrays.asList(local.matchedWords(candidate).split(", ")), 180));
             }
             if (labels.isEmpty()) throw new IOException("Chosen book no longer has ranked evidence");
-            result.add(new BookOptions(hit.book, labels));
+            result.add(new BookOptions(hit.book, labels, matches, local.terms));
         }
         if (result.size() != chosenNames.size()) {
             throw new IOException("Selected book no longer has literal evidence");
         }
         return Collections.unmodifiableList(result);
+    }
+
+    /**
+     * Show what each candidate adds beyond previously chosen excerpts, not beyond entire books.
+     * This never selects a passage or treats missing literal words as missing concepts.
+     */
+    public static SelectionGuide selectionGuide(final List<BookOptions> options,
+            final int position, final List<PassageChoice> prior) throws IOException {
+        if (options == null || position < 0 || position >= options.size()
+                || prior == null || prior.size() != position) {
+            throw new IOException("Invalid manual excerpt selection stage");
+        }
+        final BookOptions next = options.get(position);
+        if (next == null || next.excerpts.isEmpty()
+                || next.excerpts.size() != next.matchedWords.size()
+                || next.questionWords.isEmpty()) {
+            throw new IOException("Question choices are unavailable");
+        }
+        final Set<String> covered = new LinkedHashSet<>();
+        for (int i = 0; i < position; i++) {
+            final PassageChoice choice = prior.get(i);
+            final BookOptions book = options.get(i);
+            if (choice == null || book == null || !book.bookName.equals(choice.bookName)
+                    || choice.rank < 0 || choice.rank >= book.matchedWords.size()
+                    || !book.questionWords.equals(next.questionWords)) {
+                throw new IOException("Previous manual excerpt choice is stale");
+            }
+            covered.addAll(wordsIn(book.matchedWords.get(choice.rank)));
+        }
+        final List<String> remaining = new ArrayList<>(next.questionWords);
+        remaining.removeAll(covered);
+        final String status = "В уже выбранных выдержках найдено " + covered.size() + "/"
+                + next.questionWords.size() + " точных слов вопроса. Пока не найдены: "
+                + (remaining.isEmpty() ? "—" : String.join(", ", remaining)) + ". "
+                + "Отсутствие слова здесь не означает отсутствие идеи в книге.";
+        final List<String> labels = new ArrayList<>();
+        for (int i = 0; i < next.excerpts.size(); i++) {
+            final List<String> additions = wordsIn(next.matchedWords.get(i));
+            additions.removeAll(covered);
+            labels.add("Новых слов к выбранным: " + additions.size() + " · "
+                    + (additions.isEmpty() ? "—" : String.join(", ", additions))
+                    + "\n" + next.excerpts.get(i));
+        }
+        return new SelectionGuide(status, labels);
+    }
+
+    private static List<String> wordsIn(final String joined) {
+        if (joined == null || joined.isEmpty()) return new ArrayList<>();
+        return new ArrayList<>(Arrays.asList(joined.split(", ")));
     }
 
     /** Re-scan all originals on export; never trust the UI's previous ranked snapshot. */

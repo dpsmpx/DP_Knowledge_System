@@ -237,6 +237,75 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
                 store, Arrays.asList(a, b), "энергия", changed).contains("Энергия 5."));
     }
 
+    @Test public void guidedSelectionShowsOnlyNewExactWordsFromEarlierExcerpts()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("guided-choice"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md",
+                "# A\nЭнергия движется.\nАтома строение.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md",
+                "# B\nЭнергия сохраняется.\nАтома деление.");
+        final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> options =
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(store, Arrays.asList(a, b),
+                        "Как энергия атома?", Arrays.asList(a.file.getName(), b.file.getName()));
+        final KnowledgeBookLibraryQuestionWorksheet.SelectionGuide first =
+                KnowledgeBookLibraryQuestionWorksheet.selectionGuide(options, 0,
+                        Collections.emptyList());
+        assertTrue(first.status.contains("0/2 точных слов"));
+        assertTrue(first.status.contains("энергия, атома"));
+        assertTrue(first.labels.get(0).contains("Новых слов к выбранным: 1 · энергия"));
+        assertTrue(first.labels.get(1).contains("Новых слов к выбранным: 1 · атома"));
+
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> chosen =
+                Collections.singletonList(new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(
+                        a.file.getName(), 0));
+        final KnowledgeBookLibraryQuestionWorksheet.SelectionGuide next =
+                KnowledgeBookLibraryQuestionWorksheet.selectionGuide(options, 1, chosen);
+        assertTrue(next.status.contains("1/2 точных слов"));
+        assertTrue(next.status.contains("Пока не найдены: атома"));
+        assertTrue(next.labels.get(0).contains("Новых слов к выбранным: 0 · —"));
+        assertTrue(next.labels.get(1).contains("Новых слов к выбранным: 1 · атома"));
+        assertTrue(next.labels.get(1).contains("Атома деление"));
+
+        // Selecting a different earlier excerpt changes the guide, never the book ranking.
+        final KnowledgeBookLibraryQuestionWorksheet.SelectionGuide changed =
+                KnowledgeBookLibraryQuestionWorksheet.selectionGuide(options, 1,
+                        Collections.singletonList(
+                                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(
+                                        a.file.getName(), 1)));
+        assertTrue(changed.status.contains("Пока не найдены: энергия"));
+        assertTrue(changed.labels.get(0).contains("Новых слов к выбранным: 1 · энергия"));
+        assertEquals(2, options.get(1).excerpts.size());
+        assertFalse(next.status.contains("понимание подтверждено"));
+    }
+
+    @Test public void guideRejectsMismatchedStageOrStalePriorSelections() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("guide-stale"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md", "# A\nЭнергия.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md", "# B\nЭнергия.");
+        final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> options =
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(store, Arrays.asList(a, b),
+                        "энергия", Arrays.asList(a.file.getName(), b.file.getName()));
+        rejectGuide(options, -1, Collections.emptyList());
+        rejectGuide(options, 2, Collections.emptyList());
+        rejectGuide(options, 1, Collections.emptyList());
+        rejectGuide(options, 0, Collections.singletonList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 0)));
+        rejectGuide(options, 1, Collections.singletonList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0)));
+        rejectGuide(options, 1, Collections.singletonList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 5)));
+    }
+
+    private static void rejectGuide(
+            final List<KnowledgeBookLibraryQuestionWorksheet.BookOptions> options,
+            final int position, final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> prior)
+            throws Exception {
+        try {
+            KnowledgeBookLibraryQuestionWorksheet.selectionGuide(options, position, prior);
+            fail("Stale manual source selection guide accepted");
+        } catch (IOException expected) { /* No misleading coverage. */ }
+    }
+
     private static KnowledgeBookStore.Book imported(final KnowledgeBookStore store,
                                                     final String title, final String body)
             throws IOException {

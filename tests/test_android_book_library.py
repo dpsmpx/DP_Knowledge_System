@@ -10,6 +10,22 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_cross_book_manual_excerpt_guide_is_literal_ephemeral_and_source_specific(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("class SelectionGuide", "selectionGuide(final List<BookOptions> options,",
+                          "prior.size() != position", "book.bookName.equals(choice.bookName)",
+                          "book.matchedWords.get(choice.rank)", "additions.removeAll(covered)",
+                          "Пока не найдены:", "Отсутствие слова здесь не означает"):
+            self.assertIn(invariant, worksheet)
+        for invariant in ("KnowledgeBookLibraryQuestionWorksheet.selectionGuide(options,",
+                          "guide.labels.toArray(new String[0])", "guide.status",
+                          "book.bookName.substring(0, 12)",
+                          "hit.sha256.substring(0, 12)"):
+            self.assertIn(invariant, activity)
+        for forbidden in ("SharedPreferences", "HttpURLConnection", "HttpsURLConnection", "Log."):
+            self.assertNotIn(forbidden, worksheet)
+
     def test_cross_book_question_passage_choices_are_ranked_reverified_and_bounded(self):
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
         overview = (JAVA / "KnowledgeBookLibraryQuestionEvidence.java").read_text()
