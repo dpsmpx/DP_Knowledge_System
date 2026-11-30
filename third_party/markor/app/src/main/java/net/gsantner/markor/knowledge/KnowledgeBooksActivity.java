@@ -37,6 +37,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -76,6 +77,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button previousCollection;
     private Button nextCollection;
     private Button compareCollection;
+    private Button compareBooks;
     private String activeCollectionQuery = "";
     private int collectionPageIndex;
     private String activePassageQuery = "";
@@ -87,7 +89,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private boolean busy;
     private byte[] pendingCitation;
     private String pendingCitationName;
-    private KnowledgeBookStore.Book pendingCitationSource;
+    private List<KnowledgeBookStore.Book> pendingCitationSources = Collections.emptyList();
     private KnowledgeBookNoteLink.Reference pendingSourceLink;
     private EditText activeAnnotationInput;
     private EditText activeDecisionChecksInput;
@@ -205,6 +207,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         compareCollection = button("Сводка совпадений по книгам", this::showCollectionComparison);
         compareCollection.setEnabled(false);
         collectionResults.addView(compareCollection);
+        compareBooks = button("Создать черновик сравнения книг", this::chooseComparisonBooks);
+        compareBooks.setEnabled(false);
+        collectionResults.addView(compareBooks);
         final LinearLayout collectionPages = new LinearLayout(this);
         collectionPages.setOrientation(LinearLayout.HORIZONTAL);
         previousCollection = button("← Предыдущие", () ->
@@ -514,7 +519,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             pendingCitation = KnowledgeBookStudyOutline.markdown(
                     book.title, sha256, text, pageIndex).getBytes(StandardCharsets.UTF_8);
             pendingCitationName = KnowledgeBookStudyOutline.suggestedName(sha256, pageIndex);
-            pendingCitationSource = book;
+            pendingCitationSources = Collections.singletonList(book);
             showPendingMarkdownExportDialog();
         } catch (IOException | RuntimeException invalid) {
             clearPendingCitation();
@@ -864,6 +869,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     collectionBookCounts.clear();
                     collectionBookCounts.addAll(summary.bookCounts);
                     compareCollection.setEnabled(!collectionBookCounts.isEmpty());
+                    compareBooks.setEnabled(summary.matchingBooks >= KnowledgeBookComparisonDraft.MIN_BOOKS);
                     final List<String> rows = new ArrayList<>();
                     for (final KnowledgeBookLibrarySearch.Hit hit : summary.hits) {
                         final KnowledgeBookText.Passage passage = hit.passage;
@@ -917,6 +923,115 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 })
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /** Explicit multi-source selection: counts are not interpreted as agreement or conflict. */
+    private void chooseComparisonBooks() {
+        if (busy || isAppAccessLocked()) return;
+        final List<KnowledgeBookLibrarySearch.BookCount> candidates = new ArrayList<>();
+        for (final KnowledgeBookLibrarySearch.BookCount count : collectionBookCounts) {
+            if (count.matches > 0 && count.firstHit != null) candidates.add(count);
+        }
+        if (candidates.size() < KnowledgeBookComparisonDraft.MIN_BOOKS) {
+            visibleResultStatus("Для сравнения нужны совпадения минимум в двух книгах.");
+            return;
+        }
+        final String[] labels = new String[candidates.size()];
+        final boolean[] chosen = new boolean[candidates.size()];
+        for (int i = 0; i < candidates.size(); i++) {
+            final KnowledgeBookLibrarySearch.BookCount count = candidates.get(i);
+            labels[i] = count.book.title + " · найдено фрагментов: " + count.matches;
+        }
+        final String phrase = activeCollectionQuery;
+        new AlertDialog.Builder(this).setTitle("Выберите от 2 до 6 книг")
+                .setMultiChoiceItems(labels, chosen, (dialog, which, checked) ->
+                        chosen[which] = checked)
+                .setNegativeButton("Отменить", null)
+                .setPositiveButton("Создать черновик", (dialog, which) -> {
+                    final List<KnowledgeBookLibrarySearch.BookCount> selection = new ArrayList<>();
+                    for (int i = 0; i < chosen.length; i++) {
+                        if (chosen[i]) selection.add(candidates.get(i));
+                    }
+                    if (selection.size() < KnowledgeBookComparisonDraft.MIN_BOOKS
+                            || selection.size() > KnowledgeBookComparisonDraft.MAX_BOOKS) {
+                        visibleResultStatus("Выберите от 2 до 6 книг с найденной фразой.");
+                    } else {
+                        chooseComparisonDestination(phrase, selection);
+                    }
+                }).show();
+    }
+
+    private void chooseComparisonDestination(final String phrase,
+            final List<KnowledgeBookLibrarySearch.BookCount> chosen) {
+        if (busy || isAppAccessLocked()) return;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            prepareComparisonExport(phrase, chosen);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить сравнение?")
+                .setMessage("Это пустой шаблон для ручного анализа, не подтверждённое решение.")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) -> {
+                    if (choice == 0) sendComparisonToPrivate(phrase, chosen);
+                    else prepareComparisonExport(phrase, chosen);
+                }).show();
+    }
+
+    private static List<KnowledgeBookStore.Book> comparisonSources(
+            final List<KnowledgeBookLibrarySearch.BookCount> chosen) {
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>();
+        for (final KnowledgeBookLibrarySearch.BookCount item : chosen) sources.add(item.book);
+        return sources;
+    }
+
+    private void sendComparisonToPrivate(final String phrase,
+            final List<KnowledgeBookLibrarySearch.BookCount> chosen) {
+        if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        final List<KnowledgeBookStore.Book> sources = comparisonSources(chosen);
+        execute("Сверяю все первоисточники перед сравнением…", () -> {
+            for (final KnowledgeBookStore.Book source : sources) store.verify(source);
+            return KnowledgeBookComparisonDraft.markdown(phrase, chosen);
+        }, markdown -> {
+            if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+            byte[] bytes = null;
+            String token = null;
+            try {
+                bytes = markdown.getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(
+                        KnowledgeBookComparisonDraft.suggestedName(phrase, chosen), bytes);
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                startActivity(intent);
+                visibleResultStatus("Откройте зашифрованный блокнот и подтвердите сравнение.");
+            } catch (IOException | RuntimeException failed) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                visibleResultStatus("Не удалось передать сравнение в приватный блокнот.");
+            } finally {
+                if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            }
+        });
+    }
+
+    private void prepareComparisonExport(final String phrase,
+            final List<KnowledgeBookLibrarySearch.BookCount> chosen) {
+        if (busy || isAppAccessLocked()) return;
+        final List<KnowledgeBookStore.Book> sources = comparisonSources(chosen);
+        execute("Сверяю все книги перед экспортом сравнения…", () -> {
+            for (final KnowledgeBookStore.Book source : sources) store.verify(source);
+            return KnowledgeBookComparisonDraft.markdown(phrase, chosen);
+        }, markdown -> {
+            if (isAppAccessLocked()) return;
+            clearPendingCitation();
+            try {
+                pendingCitation = markdown.getBytes(StandardCharsets.UTF_8);
+                pendingCitationName = KnowledgeBookComparisonDraft.suggestedName(phrase, chosen);
+                pendingCitationSources = sources;
+                showPendingMarkdownExportDialog();
+            } catch (IOException | RuntimeException invalid) {
+                clearPendingCitation();
+                visibleResultStatus("Не удалось подготовить экспорт сравнения.");
+            }
+        });
     }
 
     private void populate(final List<KnowledgeBookText.Passage> passages, final String message) {
@@ -1165,7 +1280,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     annotation, userClaim, checks)
                     .getBytes(StandardCharsets.UTF_8);
             pendingCitationName = noteFilename(digest, passage, annotation, userClaim);
-            pendingCitationSource = book;
+            pendingCitationSources = Collections.singletonList(book);
         } catch (IOException invalid) {
             visibleResultStatus("Цитата или аннотация слишком велика или недействительна.");
             return;
@@ -1197,13 +1312,13 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void finishCitationExport(final int resultCode, @Nullable final Intent data) {
         final byte[] draft = pendingCitation;
-        final KnowledgeBookStore.Book source = pendingCitationSource;
+        final List<KnowledgeBookStore.Book> sources = pendingCitationSources;
         pendingCitation = null;
         pendingCitationName = null;
-        pendingCitationSource = null;
+        pendingCitationSources = Collections.emptyList();
         final Uri destination = data == null ? null : data.getData();
         if (resultCode != Activity.RESULT_OK || destination == null || draft == null
-                || source == null || isAppAccessLocked() || busy
+                || sources.isEmpty() || isAppAccessLocked() || busy
                 || !"content".equals(destination.getScheme())) {
             if (draft != null) Arrays.fill(draft, (byte) 0);
             visibleResultStatus("Сохранение Markdown отменено или заблокировано. "
@@ -1212,7 +1327,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
         execute("Проверяю источник и создаю Markdown…", () -> {
             try {
-                store.verify(source); // Stale or damaged originals cannot lend valid citations.
+                // Every linked source must still be an intact original at the moment of export.
+                for (final KnowledgeBookStore.Book source : sources) store.verify(source);
                 try (OutputStream output = getContentResolver().openOutputStream(destination, "w")) {
                     if (output == null) throw new IOException("Cannot open SAF destination");
                     output.write(draft);
@@ -1230,7 +1346,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (pendingCitation != null) Arrays.fill(pendingCitation, (byte) 0);
         pendingCitation = null;
         pendingCitationName = null;
-        pendingCitationSource = null;
+        pendingCitationSources = Collections.emptyList();
     }
 
     private void confirmRemove(final KnowledgeBookStore.Book book) {
@@ -1272,6 +1388,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionAdapter.clear();
         collectionBookCounts.clear();
         compareCollection.setEnabled(false);
+        compareBooks.setEnabled(false);
         activeCollectionQuery = "";
         collectionPageIndex = 0;
         previousCollection.setEnabled(false);

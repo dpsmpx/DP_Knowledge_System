@@ -16,16 +16,21 @@ public final class KnowledgeBookReviewGuard {
     }
 
     private static final String QUOTE_HEADER = "# Цитата из книги\n\n";
+    private static final String OUTLINE_HEADER = "# Черновик структурного конспекта книги\n\n";
+    private static final String COMPARISON_HEADER = "# Черновик сравнения книг\n\n";
 
     private KnowledgeBookReviewGuard() { }
 
     /** Regular notebook sources are unaffected, including notes merely linking to a book. */
     static boolean isBookGenerated(final String path, final String markdown) {
-        if (markdown != null && markdown.startsWith(QUOTE_HEADER)) return true;
+        if (markdown != null && (markdown.startsWith(QUOTE_HEADER)
+                || markdown.startsWith(OUTLINE_HEADER)
+                || markdown.startsWith(COMPARISON_HEADER))) return true;
         if (path == null) return false;
         final String filename = new File(path).getName();
         return filename.startsWith("book-quote-") || filename.startsWith("book-review-")
-                || filename.startsWith("book-note-");
+                || filename.startsWith("book-note-") || filename.startsWith("book-outline-")
+                || filename.startsWith("book-compare-");
     }
 
     /** Called on the background worker; PDF support must be initialized in this Activity too. */
@@ -45,7 +50,8 @@ public final class KnowledgeBookReviewGuard {
         final KnowledgeBookNoteLink.Reference reference =
                 KnowledgeBookNoteLink.findGeneratedCitation(markdown);
         if (reference == null) {
-            throw new SourceVerificationException("Book note has no valid original citation link");
+            throw new SourceVerificationException("Book note needs a canonical, verified "
+                    + "literal quote before decision review; worksheets are not evidence");
         }
         for (final KnowledgeBookStore.Book book : store.list()) {
             if (!book.file.getName().startsWith(reference.originalSha256 + ".")) continue;

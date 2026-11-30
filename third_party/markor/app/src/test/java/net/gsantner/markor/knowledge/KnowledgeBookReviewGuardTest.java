@@ -90,6 +90,21 @@ public class KnowledgeBookReviewGuardTest {
         assertTrue(KnowledgeBookReviewGuard.isBookGenerated("book-quote-old.md", "Не цитата"));
     }
 
+    @Test public void outlineAndComparisonWorksheetsCannotBecomeDecisionEvidence()
+            throws Exception {
+        final KnowledgeBookStore store = store();
+        final String outline = "# Черновик структурного конспекта книги\n\n"
+                + "**Мои основные мысли:** заполнено";
+        final String comparison = "# Черновик сравнения книг\n\n"
+                + "**Различия:** заполнено";
+        reject(store, "book-outline-test.md", outline);
+        reject(store, "book-compare-test.md", comparison);
+        reject(store, "renamed.md", outline);
+        reject(store, "renamed.md", comparison);
+        assertFalse(KnowledgeBookReviewGuard.isBookGenerated("ordinary.md",
+                "Самостоятельная заметка с текстом о книгах"));
+    }
+
     @Test public void quotedBookUriCannotShadowCanonicalCitationLink() throws Exception {
         final KnowledgeBookStore store = store();
         final String decoy = KnowledgeBookNoteLink.create("a".repeat(64),
