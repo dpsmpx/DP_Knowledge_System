@@ -44,6 +44,7 @@ public final class KnowledgeBookText {
     private static final int MAX_SECTION_CHARS = 240;
     private static final int MAX_PASSAGES = 10_000;
     private static final int MAX_ZIP_ENTRIES = 2_000;
+    private static final int MAX_EPUB_CONTAINER_DEPTH = 128;
 
     public static final class Passage {
         public final String section;
@@ -412,6 +413,8 @@ public final class KnowledgeBookText {
         final List<Passage> passages = new ArrayList<>();
         final Map<String, AnchorRef> anchors = new HashMap<>();
         final Set<String> ambiguousAnchors = new HashSet<>();
+        final Set<String> seenAnchorIds = new HashSet<>();
+        boolean anchorBudgetExceeded;
         int chars;
 
         void add(final String section, final int number, final String text) throws IOException {
@@ -423,16 +426,31 @@ public final class KnowledgeBookText {
             passages.add(new Passage(section, number, text));
         }
 
-        void markAnchor(final String path, final String id, final int index,
-                        final String expectedSection) {
+        /** Count XHTML IDs independently of readable passages: even an empty duplicate is unsafe. */
+        void noteAnchorId(final String path, final String id) {
             if (path == null || id == null || id.isEmpty()
                     || id.length() > MAX_SECTION_CHARS) return;
+            if (anchorBudgetExceeded) return;
             final String key = path + '\0' + id;
-            if (ambiguousAnchors.contains(key)) return;
-            if (anchors.containsKey(key)) {
+            if (!seenAnchorIds.add(key)) {
                 anchors.remove(key);
                 ambiguousAnchors.add(key);
-            } else if (anchors.size() < MAX_PASSAGES) {
+            }
+            if (seenAnchorIds.size() > MAX_PASSAGES) {
+                // Keep book text available, but suppress all unbounded anchor navigation.
+                anchorBudgetExceeded = true;
+                anchors.clear();
+                seenAnchorIds.clear();
+                ambiguousAnchors.clear();
+            }
+        }
+
+        void markAnchor(final String path, final String id, final int index,
+                        final String expectedSection) {
+            if (path == null || id == null || anchorBudgetExceeded) return;
+            final String key = path + '\0' + id;
+            if (seenAnchorIds.contains(key) && !ambiguousAnchors.contains(key)
+                    && !anchors.containsKey(key) && anchors.size() < MAX_PASSAGES) {
                 anchors.put(key, new AnchorRef(index, expectedSection));
             }
         }
@@ -726,6 +744,8 @@ public final class KnowledgeBookText {
         final StringBuilder text = new StringBuilder();
         final List<String> pendingAnchors = new ArrayList<>();
         final List<String> awaitingHeadingAnchors = new ArrayList<>();
+        final ArrayDeque<ContainerAnchor> openContainers = new ArrayDeque<>();
+        int xhtmlDepth;
         int ignored;
         boolean rootSeen;
         boolean fbBody;
@@ -758,6 +778,26 @@ public final class KnowledgeBookText {
                 if ("body".equals(element) && attrs.getValue("name") == null) fbBody = true;
                 if (!fbBody) return;
                 if ("title".equals(element)) fbTitle = true;
+            }
+            if (xhtmlPath != null) {
+                xhtmlDepth++;
+                final String id = attrs.getValue("id");
+                collector.noteAnchorId(xhtmlPath, id);
+                if ("a".equals(element)) {
+                    final String nameAnchor = attrs.getValue("name");
+                    if (nameAnchor != null && !nameAnchor.equals(id)) {
+                        collector.noteAnchorId(xhtmlPath, nameAnchor);
+                    }
+                }
+                // A container ID points to its first *contained* readable paragraph only.
+                // Empty containers cannot silently point to the next unrelated passage.
+                if (ignored == 0 && capturing == null && id != null
+                        && ("div".equals(element) || "section".equals(element)
+                        || "article".equals(element))
+                        && xhtmlDepth <= MAX_EPUB_CONTAINER_DEPTH
+                        && openContainers.size() < MAX_EPUB_CONTAINER_DEPTH) {
+                    openContainers.push(new ContainerAnchor(id, xhtmlDepth));
+                }
             }
             if ("script".equals(element) || "style".equals(element)) ignored++;
             final boolean block = "docx".equals(type) ? "p".equals(element)
@@ -824,6 +864,12 @@ public final class KnowledgeBookText {
                             for (final String id : pendingAnchors) {
                                 collector.markAnchor(xhtmlPath, id, index, null);
                             }
+                            for (final ContainerAnchor container : openContainers) {
+                                if (!container.resolved) {
+                                    collector.markAnchor(xhtmlPath, container.id, index, null);
+                                    container.resolved = true;
+                                }
+                            }
                         }
                     }
                 }
@@ -834,6 +880,23 @@ public final class KnowledgeBookText {
             if (("script".equals(element) || "style".equals(element)) && ignored > 0) ignored--;
             if ("fb2".equals(type) && "title".equals(element)) fbTitle = false;
             if ("fb2".equals(type) && "body".equals(element)) fbBody = false;
+            if (xhtmlPath != null) {
+                if (!openContainers.isEmpty() && openContainers.peek().depth == xhtmlDepth) {
+                    openContainers.pop();
+                }
+                xhtmlDepth--;
+            }
+        }
+
+        private static final class ContainerAnchor {
+            final String id;
+            final int depth;
+            boolean resolved;
+
+            ContainerAnchor(final String id, final int depth) {
+                this.id = id;
+                this.depth = depth;
+            }
         }
     }
 }

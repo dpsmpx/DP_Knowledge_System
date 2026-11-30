@@ -272,6 +272,94 @@ public class KnowledgeBookTextTest {
         assertEquals("Часть", book.passages.get(1).section);
     }
 
+    @Test public void epub3ContainerAnchorsResolveOnlyWithinTheirOwnReadableDescendants()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#chapter'>Глава</a></li>"
+                + "<li><a href='a.xhtml#sub'>Раздел</a></li>"
+                + "<li><a href='a.xhtml#article'>Статья</a></li>"
+                + "<li><a href='a.xhtml#empty'>Пустой контейнер</a></li>"
+                + "<li><a href='a.xhtml#duplicate'>Дублированный ID</a></li>"
+                + "<li><a href='a.xhtml#shadow'>Поздний пустой дубль</a></li>"
+                + "<li><a href='a.xhtml#nontext'>Только script</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<div id='chapter'><h1>Первая глава</h1><p>Вступление</p>"
+                + "<section id='sub'><h2>Подраздел</h2><p>Деталь</p></section>"
+                + "<article id='article'><p>Третий текст</p></article></div>"
+                + "<div id='empty'><h2>Пустая глава</h2></div><p>После пустой</p>"
+                + "<div id='duplicate'><p>Первый дубль</p></div>"
+                + "<section id='duplicate'><h2>Дубль без абзаца</h2></section>"
+                + "<div id='nontext'><script><p>Скрытый текст</p></script></div>"
+                + "<p>После скрипта</p><p id='shadow'>Есть текст</p>"
+                + "<div id='shadow'/></body></html>");
+
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("containers.epub", entries), "epub");
+        assertEquals(7, book.passages.size());
+        assertEquals(3, book.toc.size());
+        assertEquals("Глава", book.toc.get(0).title);
+        assertEquals(0, book.toc.get(0).firstPassageIndex);
+        assertEquals("Раздел", book.toc.get(1).title);
+        assertEquals(1, book.toc.get(1).firstPassageIndex);
+        assertEquals("Статья", book.toc.get(2).title);
+        assertEquals(2, book.toc.get(2).firstPassageIndex);
+        assertEquals("После пустой", book.passages.get(3).text);
+        assertEquals("После скрипта", book.passages.get(5).text);
+    }
+
+    @Test public void epub2NcxContainerIdOpensFirstContainedParagraph() throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OPS/toc.ncx", "<ncx><navMap><navPoint>"
+                + "<navLabel><text>Внутри div</text></navLabel>"
+                + "<content src='a.xhtml#section'/></navPoint></navMap></ncx>");
+        entries.put("OPS/a.xhtml", "<html><body><p>Ранний текст</p>"
+                + "<div id='section'><h2>Глава</h2><p>Нужный текст</p></div>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("container-ncx.epub", entries), "epub");
+        assertEquals(1, book.toc.size());
+        assertEquals(1, book.toc.get(0).firstPassageIndex);
+        assertTrue(book.toc.get(0).anchor);
+    }
+
+    @Test public void epubExcessiveIdsDisableAnchorNavigationButKeepTextReadable()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li>"
+                + "<a href='a.xhtml#first'>Начало</a></li></ol></nav></body></html>");
+        final StringBuilder xhtml = new StringBuilder("<html><body><p id='first'>Текст</p>");
+        for (int i = 0; i < 10_001; i++) {
+            xhtml.append("<span id='a").append(i).append("'/>");
+        }
+        entries.put("OPS/a.xhtml", xhtml.append("</body></html>").toString());
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("many-ids.epub", entries), "epub");
+        assertEquals(1, book.passages.size());
+        assertTrue(book.toc.isEmpty());
+    }
+
     @Test public void fb2AndDocxExtractWithoutNetwork() throws Exception {
         final File fb2 = write("fiction.fb2", "<?xml version='1.0'?><FictionBook>"
                 + "<description><title-info><book-title>Название</book-title></title-info></description>"
