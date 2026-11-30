@@ -1,0 +1,115 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Test;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.junit.Assert.*;
+
+public class KnowledgeBookQuestionWorksheetTest {
+    private static final String HASH = "a".repeat(64);
+
+    @Test public void manualWorksheetContainsLiteralLinksAndBlankAnswer() throws Exception {
+        final KnowledgeBookText.Passage source = passage(1, "Энергия передаётся по цепи.");
+        final String result = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                book(source), "Как передаётся энергия?", 0);
+        assertTrue(result.contains("не ответ ИИ"));
+        assertTrue(result.contains("## Исходный вопрос\n\nКак передаётся энергия?"));
+        assertTrue(result.contains("## Мой предварительный ответ\n\n_Заполнить вручную"));
+        assertTrue(result.contains("Совпало значимых слов:** 2 из 2"));
+        assertTrue(result.contains(KnowledgeBookNoteLink.create(HASH, source)));
+        assertTrue(result.contains("Энергия передаётся по цепи."));
+        assertFalse(result.contains("Ответ: Энергия"));
+        assertFalse(result.contains("подтверждённый факт"));
+    }
+
+    @Test public void onlyFirstFiveOfSelectedPageAreIncluded() throws Exception {
+        final List<KnowledgeBookText.Passage> parts = new ArrayList<>();
+        for (int i = 0; i < 47; i++) parts.add(passage(i + 1, "Энергия " + i));
+        final KnowledgeBookText.Result original = new KnowledgeBookText.Result(parts);
+        final String first = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                original, "энергия", 0);
+        final String next = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                original, "энергия", 1);
+        assertTrue(first.contains("Совпадающих фрагментов всего:** 47"));
+        assertTrue(first.contains("Ссылок в этом листе:** 5"));
+        assertTrue(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(0))));
+        assertTrue(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(4))));
+        assertFalse(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(5))));
+        assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40))));
+        assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(44))));
+        assertFalse(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(45))));
+    }
+
+    @Test public void sourceAndQuestionMarkupAreRenderedAsInertText() throws Exception {
+        final String markdown = KnowledgeBookQuestionWorksheet.markdown("<Book> & *Title*", HASH,
+                book(passage(1, "Энергия <img src=x> [инъекция](https://x.invalid)")),
+                "Где энергия <script>?", 0);
+        assertTrue(markdown.contains("&lt;Book&gt; &amp; \\*Title\\*"));
+        assertTrue(markdown.contains("энергия &lt;script&gt;?"));
+        assertTrue(markdown.contains("&lt;img src=x&gt;"));
+        assertTrue(markdown.contains("\\[инъекция\\]"));
+        assertFalse(markdown.contains("<img"));
+    }
+
+    @Test public void missingEvidenceAndOutOfRangePagesAreRejected() throws Exception {
+        final KnowledgeBookText.Result original = book(passage(1, "Набор данных."));
+        reject(original, "энтропия", 0);
+        reject(original, "данных", -1);
+        reject(original, "данных", 1);
+        reject(original, "данных", Integer.MAX_VALUE);
+        reject(original, "такое и как?", 0);
+    }
+
+    @Test public void forgedIdentityAndUnsafeContentAreRejected() throws Exception {
+        final KnowledgeBookText.Result original = book(passage(1, "Энергия"));
+        try {
+            KnowledgeBookQuestionWorksheet.markdown("Book", "b", original, "энергия", 0);
+            fail("Invalid SHA-256 was accepted");
+        } catch (IOException expected) { /* Safe. */ }
+        try {
+            KnowledgeBookQuestionWorksheet.markdown("", HASH, original, "энергия", 0);
+            fail("Missing book title was accepted");
+        } catch (IOException expected) { /* Safe. */ }
+        reject(original, "энергия\u202E", 0);
+        reject(book(passage(1, "Энергия" + " ".repeat(20_001))), "энергия", 0);
+    }
+
+    @Test public void filenameDependsOnQuestionAndPageWithoutExposingQuestion()
+            throws Exception {
+        final String first = KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 0);
+        assertEquals(first, KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 0));
+        assertTrue(first.matches("book-question-a{12}-q[0-9a-f]{12}-part-1\\.md"));
+        assertFalse(first.contains("Энергия"));
+        assertFalse(first.equals(KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия молекул?", 0)));
+        assertFalse(first.equals(KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 1)));
+        try {
+            KnowledgeBookQuestionWorksheet.suggestedName(HASH, "энергия\nатом", 0);
+            fail("Unsafe filename input was accepted");
+        } catch (IOException expected) { /* Safe. */ }
+    }
+
+    private static KnowledgeBookText.Passage passage(final int number, final String text) {
+        return new KnowledgeBookText.Passage("Раздел", number, text);
+    }
+
+    private static KnowledgeBookText.Result book(final KnowledgeBookText.Passage... items) {
+        return new KnowledgeBookText.Result(Arrays.asList(items));
+    }
+
+    private static void reject(final KnowledgeBookText.Result source, final String question,
+                               final int page) throws Exception {
+        try {
+            KnowledgeBookQuestionWorksheet.markdown("Book", HASH, source, question, page);
+            fail("Invalid worksheet evidence was accepted");
+        } catch (IOException expected) { /* No partial worksheet. */ }
+    }
+}

@@ -10,6 +10,34 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_question_worksheet_has_verifiable_sources_and_explicit_export(self):
+        worksheet = (JAVA / "KnowledgeBookQuestionWorksheet.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("MAX_SOURCES = 5", "MAX_MARKDOWN_BYTES = 96_000",
+                          "KnowledgeBookQuestionEvidence.find(source, question)",
+                          "KnowledgeBookNoteLink.create(sha256, part)",
+                          "KnowledgeBookCitation.escape(question.trim())",
+                          "KnowledgeBookCitation.escape(preview)",
+                          "не ответ ИИ", "Заполнить вручную",
+                          "Evidence is detached from the original extraction"):
+            self.assertIn(invariant, worksheet)
+        for invariant in ("chooseQuestionWorksheetDestination()",
+                          "createQuestionWorksheet(book, question, pageIndex, choice == 0)",
+                          "store.verify(book)",
+                          "KnowledgeBookReader.extract(",
+                          "KnowledgeBookQuestionWorksheet.markdown(",
+                          "KnowledgeBookQuoteTransfer.stage(name, bytes)",
+                          "showPendingMarkdownExportDialog()",
+                          "activeEvidenceQuestion = question",
+                          'activeEvidenceQuestion = ""',
+                          "if (isAppAccessLocked() || !questionMode",
+                          "Подбор вопроса очищен при уходе в фон",
+                          "evidenceWorksheetButton.setEnabled(!page.isEmpty())"):
+            self.assertIn(invariant, activity)
+        self.assertNotIn("HttpURLConnection", worksheet)
+        self.assertNotIn("SharedPreferences", worksheet)
+        self.assertNotIn("Log.", worksheet)
+
     def test_question_evidence_is_offline_literal_and_requires_source_reverification(self):
         evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()

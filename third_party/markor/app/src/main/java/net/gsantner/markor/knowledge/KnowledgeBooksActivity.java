@@ -91,6 +91,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private KnowledgeBookQuestionEvidence.Summary questionEvidence;
     private List<KnowledgeBookQuestionEvidence.Hit> questionPage = Collections.emptyList();
     private boolean questionMode;
+    private String activeEvidenceQuestion = "";
+    private Button evidenceWorksheetButton;
     private EditText query;
     private EditText collectionQuery;
     private Button importButton;
@@ -201,6 +203,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Поиск по книге", this::search));
         reader.addView(button("Подобрать фрагменты по вопросу (без ИИ)",
                 this::searchQuestionEvidence));
+        evidenceWorksheetButton = button("Создать рабочий лист по вопросу (до 5 ссылок)",
+                this::chooseQuestionWorksheetDestination);
+        evidenceWorksheetButton.setEnabled(false);
+        reader.addView(evidenceWorksheetButton);
         resultsStatus = label("", 13);
         resultsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         reader.addView(resultsStatus);
@@ -432,6 +438,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }, evidence -> {
             if (selected == null || !selected.file.getName().equals(book.file.getName())) return;
             questionEvidence = evidence;
+            activeEvidenceQuestion = question;
             questionMode = true;
             showQuestionEvidencePage(0);
         });
@@ -449,6 +456,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (pageIndex > 0 && page.isEmpty()) return;
         questionMode = true;
         questionPage = page;
+        evidenceWorksheetButton.setEnabled(!page.isEmpty());
         passagePageIndex = pageIndex;
         final int total = questionEvidence.hits.size();
         final long first = (long) pageIndex * KnowledgeBookQuestionEvidence.PAGE_SIZE;
@@ -475,12 +483,81 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 + "Нажмите фрагмент для повторной проверки оригинала.");
     }
 
+    private void chooseQuestionWorksheetDestination() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null
+                || !questionMode || questionPage.isEmpty()) return;
+        final KnowledgeBookStore.Book book = selected;
+        final String question = activeEvidenceQuestion;
+        final int pageIndex = passagePageIndex;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            createQuestionWorksheet(book, question, pageIndex, false);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить рабочий лист?")
+                .setMessage("Вопрос и до 5 фрагментов с этой страницы результатов. "
+                        + "Это черновик без ответа ИИ и без записи в журнал решений.")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) ->
+                        createQuestionWorksheet(book, question, pageIndex, choice == 0))
+                .show();
+    }
+
+    private void createQuestionWorksheet(final KnowledgeBookStore.Book book,
+                                         final String question, final int pageIndex,
+                                         final boolean privateDestination) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        execute("Проверяю оригинал и ссылки для рабочего листа…", () -> {
+            store.verify(book);
+            // Re-extract and re-rank at export time: do not trust a previously cached result.
+            final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
+                    book.file, book.extension);
+            return KnowledgeBookQuestionWorksheet.markdown(book.title,
+                    book.file.getName().substring(0, 64), checked, question, pageIndex);
+        }, markdown -> {
+            if (isAppAccessLocked() || !questionMode
+                    || !question.equals(activeEvidenceQuestion) || selected == null
+                    || !selected.file.getName().equals(book.file.getName())) return;
+            byte[] bytes = null;
+            String token = null;
+            try {
+                final String sha256 = book.file.getName().substring(0, 64);
+                final String name = KnowledgeBookQuestionWorksheet.suggestedName(
+                        sha256, question, pageIndex);
+                bytes = markdown.getBytes(StandardCharsets.UTF_8);
+                if (privateDestination) {
+                    if (!KnowledgeNotesMode.isPrivate(this)) return;
+                    token = KnowledgeBookQuoteTransfer.stage(name, bytes);
+                    final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                    intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                    startActivity(intent);
+                    visibleResultStatus("Откройте зашифрованный блокнот и подтвердите лист.");
+                } else {
+                    clearPendingCitation();
+                    pendingCitation = bytes;
+                    bytes = null; // Export dialog owns and clears the pending bytes.
+                    pendingCitationName = name;
+                    pendingCitationSources = Collections.singletonList(book);
+                    showPendingMarkdownExportDialog();
+                }
+            } catch (IOException | RuntimeException failed) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                if (!privateDestination) clearPendingCitation();
+                visibleResultStatus("Не удалось создать рабочий лист по вопросу.");
+            } finally {
+                if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            }
+        });
+    }
+
     private void showPassagesPage(final String phrase, final int pageIndex) {
         if (extracted == null || selected == null || busy || isAppAccessLocked()
                 || pageIndex < 0) return;
         questionMode = false;
         questionEvidence = null;
         questionPage = Collections.emptyList();
+        activeEvidenceQuestion = "";
+        evidenceWorksheetButton.setEnabled(false);
         final List<KnowledgeBookText.Passage> page;
         final int total;
         if (phrase.isEmpty()) {
@@ -1878,6 +1955,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         questionMode = false;
         questionEvidence = null;
         questionPage = Collections.emptyList();
+        activeEvidenceQuestion = "";
+        if (evidenceWorksheetButton != null) evidenceWorksheetButton.setEnabled(false);
         if (query != null) query.setText("");
         collectionHits.clear();
         collectionAdapter.clear();
@@ -1976,6 +2055,20 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     @Override protected void onStop() {
         // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
         clearAnnotationDraft();
+        // Question results are transient: do not restore a potentially sensitive prompt.
+        if (questionMode) {
+            questionMode = false;
+            questionEvidence = null;
+            questionPage = Collections.emptyList();
+            activeEvidenceQuestion = "";
+            if (query != null) query.setText("");
+            results.clear();
+            resultAdapter.clear();
+            previousPassages.setEnabled(false);
+            nextPassages.setEnabled(false);
+            evidenceWorksheetButton.setEnabled(false);
+            resultsStatus.setText("Подбор вопроса очищен при уходе в фон. Повторите поиск.");
+        }
         super.onStop();
     }
 

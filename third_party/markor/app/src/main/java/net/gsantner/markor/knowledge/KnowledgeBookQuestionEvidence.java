@@ -107,6 +107,15 @@ public final class KnowledgeBookQuestionEvidence {
             if (Character.isISOControl(c) || Character.getType(c) == Character.FORMAT) {
                 throw new IOException("Question contains unsafe characters");
             }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= question.length()
+                        || !Character.isLowSurrogate(question.charAt(i + 1))) {
+                    throw new IOException("Question contains invalid Unicode");
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                throw new IOException("Question contains invalid Unicode");
+            }
         }
         final Set<String> all = words(question, true, null);
         if (all.isEmpty()) {
@@ -116,6 +125,11 @@ public final class KnowledgeBookQuestionEvidence {
             throw new IOException("Question has more than 16 significant words");
         }
         return new ArrayList<>(all);
+    }
+
+    /** Shared validation for filenames and worksheets; never requires a source or index. */
+    static void validateQuestion(final String question) throws IOException {
+        questionTerms(question);
     }
 
     /** Exact, case-insensitive Unicode word matching, no stemming or inferred synonyms. */

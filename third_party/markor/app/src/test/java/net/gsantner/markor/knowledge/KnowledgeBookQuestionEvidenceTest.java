@@ -89,6 +89,8 @@ public class KnowledgeBookQuestionEvidenceTest {
         reject(book, "только?\u202E");
         reject(book, "слово\u0000");
         reject(book, "слово\nследующее");
+        reject(book, "слово\uD800");
+        reject(book, "слово\uDC00");
         reject(book, "X".repeat(241));
         reject(book, "Оченьдлинныйтермин".repeat(4));
         reject(book, "слово00 слово01 слово02 слово03 слово04 слово05 слово06 слово07 "
