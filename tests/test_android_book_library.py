@@ -26,6 +26,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('"код".equals(passage.unit)', links)
         self.assertIn('message.setTypeface(Typeface.MONOSPACE)', activity)
         self.assertIn('"код".equals(part.unit)', activity)
+        self.assertIn('final AlertDialog quoteDialog = new AlertDialog.Builder(this)', activity)
 
     def test_xhtml_structured_figure_captions_and_definitions_remain_citable(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
