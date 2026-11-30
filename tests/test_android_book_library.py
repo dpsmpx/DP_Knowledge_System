@@ -224,6 +224,29 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('DOWNLOADED_DIR = "dpks-models-v1"', inventory)
         self.assertNotIn('skipInternal.add("dpks-books-v1")', inventory)
 
+    def test_multi_book_question_worksheet_requires_explicit_source_selection(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("MIN_BOOKS = 2", "MAX_BOOKS = 5", "MAX_MARKDOWN_BYTES = 96_000",
+                          "KnowledgeBookLibraryQuestionEvidence.find(store, allBooks, question)",
+                          "selected.size() != chosenNames.size()", "!unique.add(name)",
+                          "KnowledgeBookNoteLink.create(hit.sha256, passage)",
+                          "KnowledgeBookCitation.escape(preview)",
+                          "Заполнить вручную", "Collections.sort(stable)"):
+            self.assertIn(invariant, worksheet)
+        for invariant in ("chooseLibraryQuestionWorksheet()",
+                          "libraryQuestionWorksheetButton.setEnabled(summary.hits.size()",
+                          "setMultiChoiceItems(labels, checked,",
+                          "selectedNames.contains(book.file.getName())",
+                          "KnowledgeBookLibraryQuestionWorksheet.markdown(store, sources, question,",
+                          "KnowledgeBookQuoteTransfer.stage(name, bytes)",
+                          "showPendingMarkdownExportDialog()",
+                          "activeLibraryEvidenceQuestion = \"\"",
+                          "libraryQuestionWorksheetButton.setEnabled(false)"):
+            self.assertIn(invariant, activity)
+        self.assertNotIn("HttpURLConnection", worksheet)
+        self.assertNotIn("SharedPreferences", worksheet)
+
     def test_cross_book_question_overview_is_local_bounded_and_reverified(self):
         evidence = (JAVA / "KnowledgeBookLibraryQuestionEvidence.java").read_text()
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()

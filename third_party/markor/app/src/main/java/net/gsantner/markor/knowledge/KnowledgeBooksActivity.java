@@ -88,8 +88,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button nextCollection;
     private Button compareCollection;
     private Button compareBooks;
+    private Button libraryQuestionWorksheetButton;
     private String activeCollectionQuery = "";
     private boolean collectionQuestionMode;
+    private String activeLibraryEvidenceQuestion = "";
     private int collectionPageIndex;
     private String activePassageQuery = "";
     private int passagePageIndex;
@@ -273,6 +275,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         compareBooks = button("Создать черновик сравнения книг", this::chooseComparisonBooks);
         compareBooks.setEnabled(false);
         collectionResults.addView(compareBooks);
+        libraryQuestionWorksheetButton = button("Рабочий лист по вопросу: 2–5 книг",
+                this::chooseLibraryQuestionWorksheet);
+        libraryQuestionWorksheetButton.setEnabled(false);
+        collectionResults.addView(libraryQuestionWorksheetButton);
         final LinearLayout collectionPages = new LinearLayout(this);
         collectionPages.setOrientation(LinearLayout.HORIZONTAL);
         previousCollection = button("← Предыдущие", () ->
@@ -1370,6 +1376,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (isAppAccessLocked()
                             || !question.contentEquals(collectionQuery.getText())) return;
                     collectionQuestionMode = true;
+                    activeLibraryEvidenceQuestion = question;
+                    libraryQuestionWorksheetButton.setEnabled(summary.hits.size()
+                            >= KnowledgeBookLibraryQuestionWorksheet.MIN_BOOKS);
                     activeCollectionQuery = "";
                     collectionPageIndex = 0;
                     previousCollection.setEnabled(false);
@@ -1421,6 +1430,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (pageIndex > 0 && summary.hits.isEmpty()) return;
                     collectionQuestionMode = false;
                     collectionQuestionHits.clear();
+                    activeLibraryEvidenceQuestion = "";
+                    libraryQuestionWorksheetButton.setEnabled(false);
                     activeCollectionQuery = phrase;
                     collectionPageIndex = pageIndex;
                     previousCollection.setEnabled(pageIndex > 0);
@@ -1484,6 +1495,119 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             return current;
         }, checked -> {
             if (collectionQuestionMode && !isAppAccessLocked()) showPassage(hit.book, checked);
+        });
+    }
+
+    private void chooseLibraryQuestionWorksheet() {
+        if (busy || isAppAccessLocked() || !collectionQuestionMode
+                || collectionQuestionHits.size() < KnowledgeBookLibraryQuestionWorksheet.MIN_BOOKS
+                || !activeLibraryEvidenceQuestion.contentEquals(collectionQuery.getText())) return;
+        final String question = activeLibraryEvidenceQuestion;
+        final List<KnowledgeBookLibraryQuestionEvidence.Hit> hits =
+                new ArrayList<>(collectionQuestionHits);
+        final String[] labels = new String[hits.size()];
+        final boolean[] checked = new boolean[hits.size()];
+        for (int i = 0; i < hits.size(); i++) {
+            final KnowledgeBookLibraryQuestionEvidence.Hit hit = hits.get(i);
+            labels[i] = hit.book.title + " · " + hit.matchedTerms + "/" + hit.questionTerms
+                    + " слов · " + hit.matchingPassagesInBook + " фрагментов";
+            checked[i] = i < KnowledgeBookLibraryQuestionWorksheet.MAX_BOOKS;
+        }
+        new AlertDialog.Builder(this).setTitle("Выберите 2–5 книг для анализа")
+                .setMessage("Отмечены первые пять по рейтингу. Можно снять отметки и "
+                        + "выбрать другие книги; каждая даёт только один буквальный фрагмент.")
+                .setMultiChoiceItems(labels, checked, (dialog, index, isChecked) -> {
+                    checked[index] = isChecked;
+                    int count = 0;
+                    for (final boolean item : checked) if (item) count++;
+                    if (count > KnowledgeBookLibraryQuestionWorksheet.MAX_BOOKS) {
+                        checked[index] = false;
+                        ((AlertDialog) dialog).getListView().setItemChecked(index, false);
+                        visibleResultStatus("Выберите не более пяти книг.");
+                    }
+                })
+                .setPositiveButton("Далее", (dialog, which) -> {
+                    final List<String> chosenNames = new ArrayList<>();
+                    for (int i = 0; i < checked.length; i++) {
+                        if (checked[i]) chosenNames.add(hits.get(i).book.file.getName());
+                    }
+                    if (chosenNames.size() < KnowledgeBookLibraryQuestionWorksheet.MIN_BOOKS) {
+                        visibleResultStatus("Для исследования нужны хотя бы две книги.");
+                        return;
+                    }
+                    if (busy || isAppAccessLocked() || !collectionQuestionMode
+                            || !question.equals(activeLibraryEvidenceQuestion)
+                            || !question.contentEquals(collectionQuery.getText())) return;
+                    chooseLibraryQuestionWorksheetStorage(question, chosenNames);
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseLibraryQuestionWorksheetStorage(final String question,
+                                                        final List<String> chosenNames) {
+        if (busy || isAppAccessLocked() || !collectionQuestionMode
+                || !question.equals(activeLibraryEvidenceQuestion)) return;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            createLibraryQuestionWorksheet(question, chosenNames, false);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить исследовательский лист?")
+                .setMessage("Исходный вопрос, " + chosenNames.size() + " проверяемых цитат "
+                        + "и пустые поля для ручного анализа. Открытый SAF-файл не шифруется.")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) ->
+                        createLibraryQuestionWorksheet(question, chosenNames, choice == 0))
+                .show();
+    }
+
+    private void createLibraryQuestionWorksheet(final String question,
+                                                final List<String> chosenNames,
+                                                final boolean privateDestination) {
+        if (busy || isAppAccessLocked() || !collectionQuestionMode
+                || !question.equals(activeLibraryEvidenceQuestion)
+                || !question.contentEquals(collectionQuery.getText())) return;
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
+        final List<String> selectedNames = Collections.unmodifiableList(
+                new ArrayList<>(chosenNames));
+        execute("Повторно проверяю книги для исследовательского листа…", () ->
+                KnowledgeBookLibraryQuestionWorksheet.markdown(store, sources, question,
+                        selectedNames), markdown -> {
+            if (isAppAccessLocked() || !collectionQuestionMode
+                    || !question.equals(activeLibraryEvidenceQuestion)
+                    || !question.contentEquals(collectionQuery.getText())) return;
+            byte[] bytes = null;
+            String token = null;
+            try {
+                final String name = KnowledgeBookLibraryQuestionWorksheet.suggestedName(
+                        question, selectedNames);
+                bytes = markdown.getBytes(StandardCharsets.UTF_8);
+                if (privateDestination) {
+                    if (!KnowledgeNotesMode.isPrivate(this)) return;
+                    token = KnowledgeBookQuoteTransfer.stage(name, bytes);
+                    final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                    intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                    startActivity(intent);
+                    visibleResultStatus("Откройте приватный блокнот и подтвердите сохранение.");
+                } else {
+                    final List<KnowledgeBookStore.Book> selectedBooks = new ArrayList<>();
+                    for (final KnowledgeBookStore.Book book : sources) {
+                        if (selectedNames.contains(book.file.getName())) selectedBooks.add(book);
+                    }
+                    if (selectedBooks.size() != selectedNames.size()) return;
+                    clearPendingCitation();
+                    pendingCitation = bytes;
+                    bytes = null;
+                    pendingCitationName = name;
+                    pendingCitationSources = selectedBooks;
+                    showPendingMarkdownExportDialog();
+                }
+            } catch (IOException | RuntimeException invalid) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                if (!privateDestination) clearPendingCitation();
+                visibleResultStatus("Не удалось создать лист по нескольким книгам.");
+            } finally {
+                if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            }
         });
     }
 
@@ -2144,6 +2268,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionHits.clear();
         collectionQuestionHits.clear();
         collectionQuestionMode = false;
+        activeLibraryEvidenceQuestion = "";
+        libraryQuestionWorksheetButton.setEnabled(false);
         collectionAdapter.clear();
         collectionBookCounts.clear();
         compareCollection.setEnabled(false);
@@ -2258,6 +2384,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             collectionQuestionMode = false;
             collectionQuestionHits.clear();
             collectionAdapter.clear();
+            activeLibraryEvidenceQuestion = "";
+            libraryQuestionWorksheetButton.setEnabled(false);
             if (collectionQuery != null) collectionQuery.setText("");
             collectionStatus.setText("Вопрос по библиотеке очищен при уходе в фон.");
         }
