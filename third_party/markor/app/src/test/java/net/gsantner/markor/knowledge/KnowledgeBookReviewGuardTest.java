@@ -105,6 +105,18 @@ public class KnowledgeBookReviewGuardTest {
                 "Самостоятельная заметка с текстом о книгах"));
     }
 
+    @Test public void studyCardWithCanonicalQuoteIsStillNotDecisionEvidence()
+            throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book book = importBook(store);
+        final String card = KnowledgeBookStudyCard.markdown(book.title,
+                book.file.getName().substring(0, 64), passage(book),
+                "Каков смысл абзаца?", "Мой неподтверждённый ответ");
+        reject(store, KnowledgeBookStudyCard.suggestedName(
+                book.file.getName().substring(0, 64), passage(book)), card);
+        reject(store, "renamed-card.md", card);
+    }
+
     @Test public void quotedBookUriCannotShadowCanonicalCitationLink() throws Exception {
         final KnowledgeBookStore store = store();
         final String decoy = KnowledgeBookNoteLink.create("a".repeat(64),

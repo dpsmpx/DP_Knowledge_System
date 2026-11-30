@@ -18,6 +18,7 @@ public final class KnowledgeBookReviewGuard {
     private static final String QUOTE_HEADER = "# Цитата из книги\n\n";
     private static final String OUTLINE_HEADER = "# Черновик структурного конспекта книги\n\n";
     private static final String COMPARISON_HEADER = "# Черновик сравнения книг\n\n";
+    private static final String STUDY_CARD_HEADER = "# Учебная карточка по книге\n\n";
 
     private KnowledgeBookReviewGuard() { }
 
@@ -25,12 +26,13 @@ public final class KnowledgeBookReviewGuard {
     static boolean isBookGenerated(final String path, final String markdown) {
         if (markdown != null && (markdown.startsWith(QUOTE_HEADER)
                 || markdown.startsWith(OUTLINE_HEADER)
-                || markdown.startsWith(COMPARISON_HEADER))) return true;
+                || markdown.startsWith(COMPARISON_HEADER)
+                || markdown.startsWith(STUDY_CARD_HEADER))) return true;
         if (path == null) return false;
         final String filename = new File(path).getName();
         return filename.startsWith("book-quote-") || filename.startsWith("book-review-")
                 || filename.startsWith("book-note-") || filename.startsWith("book-outline-")
-                || filename.startsWith("book-compare-");
+                || filename.startsWith("book-compare-") || filename.startsWith("book-card-");
     }
 
     /** Called on the background worker; PDF support must be initialized in this Activity too. */

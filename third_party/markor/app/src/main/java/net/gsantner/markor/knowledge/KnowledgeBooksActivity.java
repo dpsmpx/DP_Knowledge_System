@@ -1078,11 +1078,118 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         new AlertDialog.Builder(this).setTitle("Создать заметку по фрагменту")
                 .setItems(new String[]{"Только подтверждённая цитата",
                         "Цитата и моя аннотация",
-                        "Черновик утверждения для проверки в DPKS"}, (dialog, choice) -> {
+                        "Черновик утверждения для проверки в DPKS",
+                        "Учебная карточка: мой вопрос и ответ"}, (dialog, choice) -> {
                     if (choice == 0) chooseNoteDestination(book, passage, null);
                     else if (choice == 1) promptAnnotation(book, passage);
-                    else promptDecisionDraft(book, passage);
+                    else if (choice == 2) promptDecisionDraft(book, passage);
+                    else promptStudyCard(book, passage);
                 }).show();
+    }
+
+    private void promptStudyCard(final KnowledgeBookStore.Book book,
+                                 final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        clearAnnotationDraft();
+        final LinearLayout fields = column();
+        final EditText question = new EditText(this);
+        question.setHint("Ваш вопрос по фрагменту · до 1000 символов");
+        question.setMinLines(2);
+        question.setMaxLines(5);
+        configureProtectedInput(question, KnowledgeBookStudyCard.MAX_QUESTION_CHARS);
+        activeAnnotationInput = question;
+        fields.addView(question);
+        final EditText answer = new EditText(this);
+        answer.setHint("Ваш ответ · до 3000 символов");
+        answer.setMinLines(3);
+        answer.setMaxLines(7);
+        configureProtectedInput(answer, KnowledgeBookStudyCard.MAX_ANSWER_CHARS);
+        activeDecisionChecksInput = answer;
+        fields.addView(answer);
+        new AlertDialog.Builder(this)
+                .setTitle("Учебная карточка · ручная самопроверка")
+                .setMessage("Введите собственные вопрос и ответ. Карточка сохранит дословную "
+                        + "цитату и проверяемую ссылку на книгу; ответ не будет считаться "
+                        + "подтверждённым знанием или записью в журнале решений.")
+                .setView(fields)
+                .setNegativeButton("Отменить", (dialog, which) -> clearAnnotationDraft())
+                .setOnCancelListener(dialog -> clearAnnotationDraft())
+                .setPositiveButton("Продолжить", (dialog, which) -> {
+                    final String userQuestion = question.getText().toString();
+                    final String userAnswer = answer.getText().toString();
+                    clearAnnotationDraft();
+                    try {
+                        KnowledgeBookStudyCard.validatedQuestion(userQuestion);
+                        KnowledgeBookStudyCard.validatedAnswer(userAnswer);
+                        chooseStudyCardDestination(book, passage, userQuestion, userAnswer);
+                    } catch (IOException invalid) {
+                        visibleResultStatus("Нужны вопрос до 1000 и ответ до 3000 символов.");
+                    }
+                }).setOnDismissListener(dialog -> clearAnnotationDraft()).show();
+    }
+
+    private void chooseStudyCardDestination(final KnowledgeBookStore.Book book,
+                                            final KnowledgeBookText.Passage passage,
+                                            final String question, final String answer) {
+        if (busy || isAppAccessLocked()) return;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            prepareStudyCardExport(book, passage, question, answer);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить учебную карточку?")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) -> {
+                    if (choice == 0) sendStudyCardToPrivate(book, passage, question, answer);
+                    else prepareStudyCardExport(book, passage, question, answer);
+                }).show();
+    }
+
+    private void sendStudyCardToPrivate(final KnowledgeBookStore.Book book,
+                                        final KnowledgeBookText.Passage passage,
+                                        final String question, final String answer) {
+        if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        execute("Проверяю первоисточник учебной карточки…", () -> {
+            store.verify(book);
+            return KnowledgeBookStudyCard.markdown(book.title,
+                    book.file.getName().substring(0, 64), passage, question, answer);
+        }, markdown -> {
+            if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+            byte[] bytes = null;
+            String token = null;
+            try {
+                final String digest = book.file.getName().substring(0, 64);
+                bytes = markdown.getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(
+                        KnowledgeBookStudyCard.suggestedName(digest, passage), bytes);
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                startActivity(intent);
+                visibleResultStatus("Откройте зашифрованный блокнот и подтвердите карточку.");
+            } catch (IOException | RuntimeException failed) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                visibleResultStatus("Не удалось передать карточку в приватный блокнот.");
+            } finally {
+                if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            }
+        });
+    }
+
+    private void prepareStudyCardExport(final KnowledgeBookStore.Book book,
+                                        final KnowledgeBookText.Passage passage,
+                                        final String question, final String answer) {
+        if (busy || isAppAccessLocked()) return;
+        clearPendingCitation();
+        try {
+            final String digest = book.file.getName().substring(0, 64);
+            pendingCitation = KnowledgeBookStudyCard.markdown(book.title, digest,
+                    passage, question, answer).getBytes(StandardCharsets.UTF_8);
+            pendingCitationName = KnowledgeBookStudyCard.suggestedName(digest, passage);
+            pendingCitationSources = Collections.singletonList(book);
+            showPendingMarkdownExportDialog();
+        } catch (IOException | RuntimeException invalid) {
+            clearPendingCitation();
+            visibleResultStatus("Не удалось подготовить учебную карточку для экспорта.");
+        }
     }
 
     private void promptAnnotation(final KnowledgeBookStore.Book book,
