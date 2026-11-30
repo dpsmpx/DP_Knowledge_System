@@ -73,8 +73,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView readingPosition;
     private TextView readThroughPosition;
     private TextView epubTocCoverage;
+    private TextView epubPageCoverage;
     private Button resumeButton;
     private Button epubTocButton;
+    private Button epubPagesButton;
     private Button previousPassages;
     private Button nextPassages;
     private Button previousCollection;
@@ -169,6 +171,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         epubTocCoverage = label("", 13);
         epubTocCoverage.setVisibility(View.GONE);
         reader.addView(epubTocCoverage);
+        epubPagesButton = button("Метки страниц EPUB · перейти", this::showEpubPages);
+        epubPagesButton.setVisibility(View.GONE);
+        reader.addView(epubPagesButton);
+        epubPageCoverage = label("", 13);
+        epubPageCoverage.setVisibility(View.GONE);
+        reader.addView(epubPageCoverage);
         reader.addView(button("Создать шаблон конспекта по разделам", this::showStudyOutline));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
@@ -371,6 +379,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     epubTocCoverage.setVisibility("epub".equals(book.extension)
                             ? View.VISIBLE : View.GONE);
                     epubTocCoverage.setText(epubTocCoverageLabel(opened.text));
+                    epubPagesButton.setVisibility(opened.text.publisherPages.isEmpty()
+                            ? View.GONE : View.VISIBLE);
+                    epubPageCoverage.setVisibility("epub".equals(book.extension)
+                            ? View.VISIBLE : View.GONE);
+                    epubPageCoverage.setText(epubPageCoverageLabel(opened.text));
                     bookTitle.setText(book.title);
                     query.setText("");
                     updateReadingPosition(book, opened.text);
@@ -447,6 +460,17 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 : "Все заявленные пункты сопоставлены с извлечённым текстом.");
     }
 
+    private static String epubPageCoverageLabel(final KnowledgeBookText.Result text) {
+        if (text.pageDeclaredEntries == 0) {
+            return "Издательские метки страниц EPUB отсутствуют или недоступны. "
+                    + "Номера печатных страниц не определяются автоматически.";
+        }
+        return "Издательские метки страниц EPUB: проверяемых "
+                + text.publisherPages.size() + " из " + text.pageDeclaredEntries
+                + ". Это заявленные EPUB границы, не подтверждённые страницы "
+                + "печатного издания и не процент прочтения.";
+    }
+
     /** Publisher-declared EPUB hierarchy; each item already resolves to an extracted passage. */
     private void showEpubToc() {
         if (busy || isAppAccessLocked() || selected == null || extracted == null
@@ -490,6 +514,48 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 showEpubTocPage(book, text, entries, pageIndex - 1));
         if (pageIndex + 1 < pages) dialog.setPositiveButton("Далее", (ignored, which) ->
                 showEpubTocPage(book, text, entries, pageIndex + 1));
+        dialog.show();
+    }
+
+    /** Only page-list targets resolved to actual text are reachable; no inferred pagination. */
+    private void showEpubPages() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null
+                || extracted.publisherPages.isEmpty()) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал перед переходом к метке страницы…", () -> {
+            store.verify(book);
+            return text.publisherPages;
+        }, pages -> showEpubPagesPage(book, text, pages, 0));
+    }
+
+    private void showEpubPagesPage(final KnowledgeBookStore.Book book,
+                                   final KnowledgeBookText.Result text,
+                                   final List<KnowledgeBookText.PageEntry> entries,
+                                   final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())
+                || pageIndex < 0 || entries.isEmpty()) return;
+        final int pageCount = (entries.size() - 1) / PASSAGE_PAGE_SIZE + 1;
+        if (pageIndex >= pageCount) return;
+        final int start = pageIndex * PASSAGE_PAGE_SIZE;
+        final int end = Math.min(start + PASSAGE_PAGE_SIZE, entries.size());
+        final String[] labels = new String[end - start];
+        for (int i = start; i < end; i++) {
+            final KnowledgeBookText.PageEntry entry = entries.get(i);
+            labels[i - start] = "Метка «" + entry.label + "» · фрагмент "
+                    + (entry.firstPassageIndex + 1);
+        }
+        resultsStatus.setText(epubPageCoverageLabel(text));
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Метки страниц EPUB · " + (pageIndex + 1) + "/" + pageCount)
+                .setItems(labels, (ignored, index) -> openPassageIndex(book, text,
+                        entries.get(start + index).firstPassageIndex))
+                .setNegativeButton("Закрыть", null);
+        if (pageIndex > 0) dialog.setNeutralButton("Назад", (ignored, which) ->
+                showEpubPagesPage(book, text, entries, pageIndex - 1));
+        if (pageIndex + 1 < pageCount) dialog.setPositiveButton("Далее", (ignored, which) ->
+                showEpubPagesPage(book, text, entries, pageIndex + 1));
         dialog.show();
     }
 

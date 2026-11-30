@@ -378,6 +378,178 @@ public class KnowledgeBookTextTest {
         assertEquals(1, book.toc.get(1).firstPassageIndex);
     }
 
+    @Test public void epub3PublisherPageListUsesOnlyVerifiedTextAnchors() throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li><a href='a.xhtml'>Глава</a></li>"
+                + "</ol></nav><nav epub:type='page-list'><ol>"
+                + "<li><a href='a.xhtml#p1'>12</a></li>"
+                + "<li><a href='a.xhtml#p2'>13</a></li>"
+                + "<li><a href='a.xhtml#missing'>14</a></li>"
+                + "<li><a href='a.xhtml#dupe'>15</a></li>"
+                + "<li><a href='a.xhtml'>16</a></li>"
+                + "<li><a href='https://example.org/page'>17</a></li>"
+                + "<li><a href='a.xhtml#p1'>&#x202E;18</a></li>"
+                + "<li><a href='a.xhtml#outside'>19</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<p id='p1'>Первый</p><p><span id='p2'>Второй</span> абзац</p>"
+                + "<p id='dupe'>Третий</p><p id='dupe'>Четвёртый</p>"
+                + "<span id='outside'/><p>Пятый текст</p>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("pages-epub3.epub", entries), "epub");
+        assertEquals(1, book.tocDeclaredEntries);
+        assertEquals(1, book.toc.size());
+        assertEquals(8, book.pageDeclaredEntries);
+        assertEquals(2, book.publisherPages.size());
+        assertEquals("12", book.publisherPages.get(0).label);
+        assertEquals(0, book.publisherPages.get(0).firstPassageIndex);
+        assertEquals("13", book.publisherPages.get(1).label);
+        assertEquals(1, book.publisherPages.get(1).firstPassageIndex);
+        try {
+            book.publisherPages.clear();
+            fail("Publisher page markers must be immutable");
+        } catch (UnsupportedOperationException expected) { /* Source snapshot. */ }
+    }
+
+    @Test public void epub2NcxPageTargetsAreDistinctFromTocAndRejectRepeatedDestinations()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OPS/toc.ncx", "<ncx><navMap><navPoint>"
+                + "<navLabel><text>Глава</text></navLabel><content src='a.xhtml'/>"
+                + "</navPoint></navMap><pageList>"
+                + "<pageTarget><navLabel><text>i</text></navLabel>"
+                + "<content src='a.xhtml#start'/></pageTarget>"
+                + "<pageTarget><navLabel><text>ii</text></navLabel>"
+                + "<content src='a.xhtml#again'/></pageTarget>"
+                + "<pageTarget><navLabel><text>iii</text></navLabel>"
+                + "<content src='a.xhtml#again'/></pageTarget>"
+                + "</pageList></ncx>");
+        entries.put("OPS/a.xhtml", "<html><body><p id='start'>Начало</p>"
+                + "<p id='again'>Продолжение</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("pages-epub2.epub", entries), "epub");
+        assertEquals(1, book.toc.size());
+        assertEquals(3, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals("i", book.publisherPages.get(0).label);
+        assertEquals(0, book.publisherPages.get(0).firstPassageIndex);
+    }
+
+    @Test public void epub3PageListSurvivesFallbackToExplicitEpub2NcxToc()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='page-list'><ol><li>"
+                + "<a href='a.xhtml#start'>5</a></li></ol></nav></body></html>");
+        entries.put("OPS/toc.ncx", "<ncx><navMap><navPoint>"
+                + "<navLabel><text>Глава NCX</text></navLabel><content src='a.xhtml'/>"
+                + "</navPoint></navMap></ncx>");
+        entries.put("OPS/a.xhtml", "<html><body><p id='start'>Текст</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("mixed-page-list.epub", entries), "epub");
+        assertEquals(1, book.toc.size());
+        assertEquals("Глава NCX", book.toc.get(0).title);
+        assertEquals(1, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals("5", book.publisherPages.get(0).label);
+    }
+
+    @Test public void duplicateEpub3PageListCannotClaimVerifiedPageCoverage()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li>"
+                + "<a href='a.xhtml'>Глава</a></li></ol></nav>"
+                + "<nav epub:type='page-list'><ol><li>"
+                + "<a href='a.xhtml#start'>1</a></li></ol></nav>"
+                + "<nav epub:type='page-list'><ol><li>"
+                + "<a href='a.xhtml#start'>2</a></li></ol></nav>"
+                + "</body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><p id='start'>Текст</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("duplicate-page-list.epub", entries), "epub");
+        assertEquals(1, book.toc.size());
+        assertEquals(2, book.pageDeclaredEntries);
+        assertTrue(book.publisherPages.isEmpty());
+    }
+
+    @Test public void epub3PublisherPageListWorksWithoutAnyTableOfContents()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='page-list'><ol><li>"
+                + "<a href='a.xhtml#first'>A1</a></li></ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><p id='first'>Текст</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("pages-only.epub", entries), "epub");
+        assertEquals(0, book.tocDeclaredEntries);
+        assertTrue(book.toc.isEmpty());
+        assertEquals(1, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals("A1", book.publisherPages.get(0).label);
+    }
+
+    @Test public void epub3TocCanUseLegacyNcxPublisherPageListAsFallback()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li>"
+                + "<a href='a.xhtml'>Оглавление EPUB 3</a></li></ol></nav></body></html>");
+        entries.put("OPS/toc.ncx", "<ncx><navMap><navPoint>"
+                + "<navLabel><text>Старое оглавление</text></navLabel>"
+                + "<content src='a.xhtml'/></navPoint></navMap><pageList><pageTarget>"
+                + "<navLabel><text>7</text></navLabel><content src='a.xhtml#p7'/>"
+                + "</pageTarget></pageList></ncx>");
+        entries.put("OPS/a.xhtml", "<html><body><p id='p7'>Текст</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("ncx-page-fallback.epub", entries), "epub");
+        assertEquals(1, book.toc.size());
+        assertEquals("Оглавление EPUB 3", book.toc.get(0).title);
+        assertEquals(1, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals("7", book.publisherPages.get(0).label);
+    }
+
     @Test public void allInvalidPublisherLinksRemainVisibleAsIncompleteTocCoverage()
             throws Exception {
         final Map<String, String> entries = new LinkedHashMap<>();

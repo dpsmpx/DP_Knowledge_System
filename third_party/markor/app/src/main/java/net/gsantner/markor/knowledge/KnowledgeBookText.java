@@ -74,6 +74,10 @@ public final class KnowledgeBookText {
         public final List<NavigationEntry> toc;
         /** Publisher TOC links examined, including those omitted as unverifiable. */
         public final int tocDeclaredEntries;
+        /** Verified EPUB publisher page markers (not inferred physical or rendered pages). */
+        public final List<PageEntry> publisherPages;
+        /** All publisher page-list links declared, including unresolved targets. */
+        public final int pageDeclaredEntries;
 
         public static final class SearchSummary {
             public final List<Passage> hits;
@@ -97,9 +101,17 @@ public final class KnowledgeBookText {
 
         Result(final List<Passage> items, final List<NavigationEntry> navigation,
                final int declaredEntries) {
+            this(items, navigation, declaredEntries, Collections.emptyList(), 0);
+        }
+
+        Result(final List<Passage> items, final List<NavigationEntry> navigation,
+               final int declaredEntries, final List<PageEntry> pageMarkers,
+               final int declaredPages) {
             passages = Collections.unmodifiableList(new ArrayList<>(items));
             toc = Collections.unmodifiableList(new ArrayList<>(navigation));
             tocDeclaredEntries = Math.max(declaredEntries, navigation.size());
+            publisherPages = Collections.unmodifiableList(new ArrayList<>(pageMarkers));
+            pageDeclaredEntries = Math.max(declaredPages, pageMarkers.size());
         }
 
         /** Literal case-insensitive matching, never an ungrounded AI answer. */
@@ -148,6 +160,17 @@ public final class KnowledgeBookText {
         }
     }
 
+    /** A publisher-declared label pointing to an actual extracted passage, not a page count. */
+    public static final class PageEntry {
+        public final String label;
+        public final int firstPassageIndex;
+
+        private PageEntry(final String label, final int index) {
+            this.label = label;
+            firstPassageIndex = index;
+        }
+    }
+
     private KnowledgeBookText() { }
 
     public static boolean supported(final String extension) {
@@ -163,6 +186,8 @@ public final class KnowledgeBookText {
         }
         final Collector items = new Collector();
         final List<NavigationEntry> navigation = new ArrayList<>();
+        final List<PageEntry> pages = new ArrayList<>();
+        final int[] declaredPages = {0};
         int declaredTocEntries = 0;
         switch (extension) {
             case "txt":
@@ -183,12 +208,13 @@ public final class KnowledgeBookText {
                 }
                 break;
             case "epub":
-                declaredTocEntries = readEpub(source, items, navigation);
+                declaredTocEntries = readEpub(source, items, navigation, pages, declaredPages);
                 break;
             default: throw new IOException("Unsupported book format");
         }
         if (items.passages.isEmpty()) throw new IOException("No readable text in book");
-        return new Result(items.passages, navigation, declaredTocEntries);
+        return new Result(items.passages, navigation, declaredTocEntries, pages,
+                declaredPages[0]);
     }
 
     private static void readPlain(final File source, final Collector out) throws IOException {
@@ -223,7 +249,9 @@ public final class KnowledgeBookText {
     }
 
     private static int readEpub(final File source, final Collector out,
-                                final List<NavigationEntry> navigation) throws IOException {
+                                final List<NavigationEntry> navigation,
+                                final List<PageEntry> pages, final int[] declaredPages)
+            throws IOException {
         try (ZipFile zip = safeZip(source)) {
             final RootFile root = new RootFile();
             parseXml(new ByteArrayInputStream(readEntry(zip,
@@ -254,6 +282,8 @@ public final class KnowledgeBookText {
                 }
             }
             navigation.addAll(toc.resolve(out, fileRanges, repeatedFiles));
+            pages.addAll(toc.pages.resolve(out, fileRanges, repeatedFiles));
+            declaredPages[0] = toc.pages.count;
             return toc.count;
         }
     }
@@ -262,6 +292,7 @@ public final class KnowledgeBookText {
     private static TocLabels epubToc(final ZipFile zip, final String packagePath,
                                     final Manifest manifest) {
         String navHref = null;
+        TocLabels epub3 = null;
         TocLabels unusableNav = null;
         boolean ambiguousNav = false;
         for (final Item item : manifest.items.values()) {
@@ -275,17 +306,28 @@ public final class KnowledgeBookText {
         }
         // OPF requires one navigation document: never choose an arbitrary HashMap winner.
         if (ambiguousNav) navHref = null;
-        if (navHref != null) {
-            final TocLabels labels = readToc(zip, packagePath, navHref, true);
-            if (!labels.links.isEmpty() || !labels.unique.isEmpty()) return labels;
-            if (labels.count > 0) unusableNav = labels;
-        }
         final Item ncx = manifest.items.get(manifest.tocId);
-        if (ncx != null && "application/x-dtbncx+xml".equals(ncx.type)) {
-            final TocLabels labels = readToc(zip, packagePath, ncx.href, false);
-            if (labels.count > 0 || unusableNav == null) return labels;
+        final TocLabels ncxLabels = ncx != null
+                && "application/x-dtbncx+xml".equals(ncx.type)
+                ? readToc(zip, packagePath, ncx.href, false) : null;
+        if (navHref != null) {
+            epub3 = readToc(zip, packagePath, navHref, true);
+            if (!epub3.links.isEmpty() || !epub3.unique.isEmpty()) {
+                // An EPUB 3 TOC can coexist with page markers only in a legacy NCX.
+                if (epub3.pages.count == 0 && ncxLabels != null) {
+                    epub3.pages = ncxLabels.pages;
+                }
+                return epub3;
+            }
+            if (epub3.count > 0) unusableNav = epub3;
         }
-        return unusableNav == null ? new TocLabels("") : unusableNav;
+        if (ncxLabels != null) {
+            // EPUB 3 page-list remains authoritative even when EPUB 2 NCX supplies TOC.
+            if (epub3 != null && epub3.pages.count > 0) ncxLabels.pages = epub3.pages;
+            if (ncxLabels.count > 0 || unusableNav == null) return ncxLabels;
+        }
+        return unusableNav != null ? unusableNav
+                : epub3 == null ? new TocLabels("") : epub3;
     }
 
     /** Optional navigation must never prevent safe extraction of otherwise readable text. */
@@ -543,10 +585,14 @@ public final class KnowledgeBookText {
         final Map<String, String> unique = new HashMap<>();
         final Set<String> ambiguous = new HashSet<>();
         final List<RawTocLink> links = new ArrayList<>();
+        PageLabels pages;
         int count;
         int sequence;
 
-        TocLabels(final String tocPath) { this.tocPath = tocPath; }
+        TocLabels(final String tocPath) {
+            this.tocPath = tocPath;
+            pages = new PageLabels(tocPath);
+        }
 
         int nextSequence() { return sequence++; }
 
@@ -610,6 +656,63 @@ public final class KnowledgeBookText {
         }
     }
 
+    /** Page-list markers are publisher claims, retained only at verified text anchors. */
+    private static final class PageLabels {
+        private static final int MAX_PAGE_LABEL_CHARS = 32;
+        final String navigationPath;
+        final List<RawTocLink> links = new ArrayList<>();
+        int count;
+        boolean ambiguous;
+
+        PageLabels(final String navigationPath) { this.navigationPath = navigationPath; }
+
+        void add(final String href, final String rawLabel) throws SAXException {
+            if (++count > MAX_ZIP_ENTRIES) throw new SAXException("Too many EPUB page markers");
+            if (href == null || rawLabel == null) return;
+            final String label = rawLabel.trim().replaceAll("\\s+", " ");
+            if (label.isEmpty() || label.length() > MAX_PAGE_LABEL_CHARS) return;
+            for (int i = 0; i < label.length(); i++) {
+                if (Character.isISOControl(label.charAt(i))
+                        || Character.getType(label.charAt(i)) == Character.FORMAT) return;
+            }
+            try {
+                final URI uri = new URI(href);
+                if (uri.getRawQuery() != null || uri.getScheme() != null
+                        || uri.getAuthority() != null || uri.getPath() == null
+                        || uri.getPath().isEmpty() || uri.getFragment() == null
+                        || uri.getFragment().isEmpty()
+                        || uri.getFragment().length() > MAX_SECTION_CHARS) return;
+                final String path = KnowledgeBookText.resolve(navigationPath, href);
+                links.add(new RawTocLink(label, path, uri.getFragment(), 0, count));
+            } catch (IOException | java.net.URISyntaxException invalid) {
+                // Never interpret external, broken or escaping links as page coordinates.
+            }
+        }
+
+        List<PageEntry> resolve(final Collector source, final Map<String, int[]> ranges,
+                                final Set<String> repeatedFiles) {
+            if (ambiguous || source.anchorBudgetExceeded) return Collections.emptyList();
+            final Map<String, Integer> targets = new HashMap<>();
+            for (final RawTocLink link : links) {
+                targets.put(link.key(), targets.getOrDefault(link.key(), 0) + 1);
+            }
+            final List<PageEntry> found = new ArrayList<>();
+            for (final RawTocLink link : links) {
+                final int[] range = ranges.get(link.path);
+                final AnchorRef marker = source.anchors.get(link.key());
+                if (range == null || repeatedFiles.contains(link.path)
+                        || targets.get(link.key()) != 1 || marker == null) continue;
+                final int index = marker.index;
+                if (index < range[0] || index >= range[1]
+                        || (marker.expectedSection != null
+                        && (!marker.expectedSection.equals(source.passages.get(index).section)
+                        || source.passages.get(index).number != 1))) continue;
+                found.add(new PageEntry(link.title, index));
+            }
+            return found;
+        }
+    }
+
     private static final class RawTocLink {
         final String title;
         final String path;
@@ -638,6 +741,8 @@ public final class KnowledgeBookText {
         int linkDepth;
         int listDepth;
         boolean rootSeen;
+        boolean pageNav;
+        boolean pageListSeen;
 
         Epub3Nav(final TocLabels labels) { this.labels = labels; }
 
@@ -652,7 +757,15 @@ public final class KnowledgeBookText {
             if (navDepth == 0 && "nav".equals(element)) {
                 final String type = attrs.getValue("http://www.idpf.org/2007/ops", "type");
                 final String fallback = attrs.getValue("epub:type");
-                if ("toc".equals(type) || "toc".equals(fallback)) navDepth = depth;
+                if ("toc".equals(type) || "toc".equals(fallback)) {
+                    navDepth = depth;
+                    pageNav = false;
+                } else if ("page-list".equals(type) || "page-list".equals(fallback)) {
+                    navDepth = depth;
+                    pageNav = true;
+                    if (pageListSeen) labels.pages.ambiguous = true;
+                    pageListSeen = true;
+                }
             } else if (navDepth > 0 && ("ol".equals(element) || "ul".equals(element))) {
                 listDepth++;
             } else if (navDepth > 0 && linkDepth == 0 && "a".equals(element)) {
@@ -675,7 +788,8 @@ public final class KnowledgeBookText {
         @Override public void endElement(final String uri, final String local,
                                          final String name) throws SAXException {
             if (linkDepth == depth && "a".equals(tag(local, name))) {
-                labels.add(href, text.toString(), Math.max(0, listDepth - 1),
+                if (pageNav) labels.pages.add(href, text.toString());
+                else labels.add(href, text.toString(), Math.max(0, listDepth - 1),
                         labels.nextSequence());
                 linkDepth = 0;
             }
@@ -686,6 +800,7 @@ public final class KnowledgeBookText {
             if (navDepth == depth && "nav".equals(tag(local, name))) {
                 navDepth = 0;
                 listDepth = 0;
+                pageNav = false;
             }
             depth--;
         }
@@ -694,9 +809,15 @@ public final class KnowledgeBookText {
     private static final class Epub2Ncx extends DefaultHandler {
         final TocLabels labels;
         final ArrayDeque<NcxPoint> points = new ArrayDeque<>();
+        final StringBuilder pageLabel = new StringBuilder();
         int depth;
         int labelDepth;
+        int pageListDepth;
+        int pageTargetDepth;
+        int pageTextDepth;
         boolean rootSeen;
+        boolean pageListSeen;
+        String pageHref;
 
         Epub2Ncx(final TocLabels labels) { this.labels = labels; }
 
@@ -708,7 +829,21 @@ public final class KnowledgeBookText {
                 if (!"ncx".equals(element)) throw new SAXException("Wrong EPUB NCX root");
             }
             depth++;
-            if ("navPoint".equals(element)) {
+            if ("pageList".equals(element) && pageListDepth == 0) {
+                pageListDepth = depth;
+                if (pageListSeen) labels.pages.ambiguous = true;
+                pageListSeen = true;
+            } else if (pageListDepth > 0 && "pageTarget".equals(element)
+                    && pageTargetDepth == 0) {
+                pageTargetDepth = depth;
+                pageHref = null;
+                pageLabel.setLength(0);
+            } else if (pageTargetDepth > 0 && "content".equals(element)) {
+                pageHref = attrs.getValue("src");
+            } else if (pageTargetDepth > 0 && "text".equals(element)
+                    && pageTextDepth == 0) {
+                pageTextDepth = depth;
+            } else if ("navPoint".equals(element)) {
                 if (points.size() >= MAX_ZIP_ENTRIES) throw new SAXException("Deep EPUB NCX");
                 points.push(new NcxPoint(points.size(), labels.nextSequence()));
             } else if (!points.isEmpty() && "content".equals(element)) {
@@ -720,7 +855,12 @@ public final class KnowledgeBookText {
 
         @Override public void characters(final char[] ch, final int start, final int length)
                 throws SAXException {
-            if (labelDepth > 0 && !points.isEmpty()) {
+            if (pageTextDepth > 0) {
+                if (pageLabel.length() > MAX_SECTION_CHARS - length) {
+                    throw new SAXException("Oversized EPUB page label");
+                }
+                pageLabel.append(ch, start, length);
+            } else if (labelDepth > 0 && !points.isEmpty()) {
                 final StringBuilder label = points.peek().label;
                 if (label.length() > MAX_SECTION_CHARS - length) {
                     throw new SAXException("Oversized EPUB NCX label");
@@ -733,6 +873,12 @@ public final class KnowledgeBookText {
                                          final String name) throws SAXException {
             final String element = tag(local, name);
             if ("text".equals(element) && labelDepth == depth) labelDepth = 0;
+            if ("text".equals(element) && pageTextDepth == depth) pageTextDepth = 0;
+            if ("pageTarget".equals(element) && pageTargetDepth == depth) {
+                labels.pages.add(pageHref, pageLabel.toString());
+                pageTargetDepth = 0;
+            }
+            if ("pageList".equals(element) && pageListDepth == depth) pageListDepth = 0;
             if ("navPoint".equals(element) && !points.isEmpty()) {
                 final NcxPoint point = points.pop();
                 labels.add(point.href, point.label.toString(), point.level, point.order);
