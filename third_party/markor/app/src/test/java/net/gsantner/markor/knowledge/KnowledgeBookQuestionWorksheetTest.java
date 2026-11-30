@@ -6,6 +6,7 @@ import org.junit.Test;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.Assert.*;
@@ -55,6 +56,67 @@ public class KnowledgeBookQuestionWorksheetTest {
         assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40))));
         assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(44))));
         assertFalse(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(45))));
+    }
+
+    @Test public void manuallyChosenNonconsecutiveSourcesAreTheOnlyLinksInWorksheet()
+            throws Exception {
+        final List<KnowledgeBookText.Passage> parts = new ArrayList<>();
+        for (int i = 0; i < 47; i++) parts.add(passage(i + 1, "Энергия " + i));
+        final KnowledgeBookText.Result original = new KnowledgeBookText.Result(parts);
+        final String selected = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                original, "энергия", 0, Arrays.asList(2, 18, 39));
+        assertTrue(selected.contains("выбраны вручную на этой странице"));
+        assertTrue(selected.contains("Ссылок в этом листе:** 3"));
+        assertTrue(selected.contains("**Позиция в исходной выдаче:** 3"));
+        assertTrue(selected.contains("**Позиция в исходной выдаче:** 19"));
+        assertTrue(selected.contains("**Позиция в исходной выдаче:** 40"));
+        for (final int i : new int[]{2, 18, 39}) {
+            assertTrue(selected.contains(KnowledgeBookNoteLink.create(HASH, parts.get(i))));
+        }
+        for (final int i : new int[]{0, 1, 17, 38}) {
+            assertFalse(selected.contains(KnowledgeBookNoteLink.create(HASH, parts.get(i))));
+        }
+        final String lastPage = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                original, "энергия", 1, Arrays.asList(1, 6));
+        assertTrue(lastPage.contains("**Позиция в исходной выдаче:** 42"));
+        assertTrue(lastPage.contains("**Позиция в исходной выдаче:** 47"));
+        assertFalse(lastPage.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40))));
+    }
+
+    @Test public void invalidManualSelectionFailsClosedWithoutPartialWorksheet()
+            throws Exception {
+        final KnowledgeBookText.Result original = book(passage(1, "Энергия"),
+                passage(2, "Энергия"), passage(3, "Энергия"));
+        for (final List<Integer> invalid : Arrays.asList(
+                Collections.<Integer>emptyList(), Arrays.asList(0, 0),
+                Collections.singletonList(-1), Collections.singletonList(3),
+                Arrays.asList(0, null), Arrays.asList(0, 1, 2, 0, 1, 2))) {
+            try {
+                KnowledgeBookQuestionWorksheet.markdown("Book", HASH, original,
+                        "энергия", 0, invalid);
+                fail("Invalid selection was accepted: " + invalid);
+            } catch (IOException expected) { /* No partial worksheet. */ }
+        }
+    }
+
+    @Test public void selectedSubsetChangesFilenameButNeverLeaksQuestionOrPositions()
+            throws Exception {
+        final String base = KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 0);
+        final String chosen = KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 0, Arrays.asList(1, 4));
+        assertNotEquals(base, chosen);
+        assertTrue(chosen.matches("book-question-a{12}-q[0-9a-f]{12}-part-1-s[0-9a-f]{12}\\.md"));
+        assertFalse(chosen.contains("Энергия"));
+        assertEquals(chosen, KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 0, Arrays.asList(1, 4)));
+        assertNotEquals(chosen, KnowledgeBookQuestionWorksheet.suggestedName(HASH,
+                "Энергия атома?", 0, Arrays.asList(1, 5)));
+        try {
+            KnowledgeBookQuestionWorksheet.suggestedName(HASH, "Энергия атома?", 0,
+                    Arrays.asList(1, 1));
+            fail("Duplicate filename selection was accepted");
+        } catch (IOException expected) { /* Safe. */ }
     }
 
     @Test public void sourceAndQuestionMarkupAreRenderedAsInertText() throws Exception {

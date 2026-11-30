@@ -5,7 +5,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /** A manually completed worksheet with literal book anchors, never a generated answer. */
 public final class KnowledgeBookQuestionWorksheet {
@@ -17,13 +20,22 @@ public final class KnowledgeBookQuestionWorksheet {
     public static String markdown(final String bookTitle, final String sha256,
                                   final KnowledgeBookText.Result source, final String question,
                                   final int pageIndex) throws IOException {
+        return markdown(bookTitle, sha256, source, question, pageIndex, null);
+    }
+
+    /** Chosen indices are zero-based positions on the specified ranked page, not passage IDs. */
+    public static String markdown(final String bookTitle, final String sha256,
+                                  final KnowledgeBookText.Result source, final String question,
+                                  final int pageIndex, final List<Integer> selectedPositions)
+            throws IOException {
         validateIdentity(bookTitle, sha256);
         final KnowledgeBookQuestionEvidence.Summary evidence =
                 KnowledgeBookQuestionEvidence.find(source, question);
         final List<KnowledgeBookQuestionEvidence.Hit> page = evidence.page(pageIndex);
         if (page.isEmpty()) throw new IOException("No literal evidence on requested page");
 
-        final int count = Math.min(MAX_SOURCES, page.size());
+        final List<Integer> positions = checkedPositions(selectedPositions, page.size());
+        final int count = positions.size();
         final StringBuilder note = new StringBuilder();
         note.append("# Рабочий лист: вопрос по книге\n\n")
                 .append("> Это подбор буквальных совпадений, **не ответ ИИ** и не проверка ")
@@ -36,7 +48,9 @@ public final class KnowledgeBookQuestionWorksheet {
                 .append("\n**Совпадающих фрагментов всего:** ").append(evidence.hits.size())
                 .append(" из ").append(evidence.scannedPassages)
                 .append("\n**Ссылок в этом листе:** ").append(count)
-                .append(" (первые по рейтингу на выбранной странице)\n\n")
+                .append(selectedPositions == null ? " (первые по рейтингу на выбранной странице)"
+                        : " (выбраны вручную на этой странице)")
+                .append("\n\n")
                 .append("## Исходный вопрос\n\n")
                 .append(KnowledgeBookCitation.escape(question.trim()))
                 .append("\n\n## Мой предварительный ответ\n\n")
@@ -46,7 +60,8 @@ public final class KnowledgeBookQuestionWorksheet {
                 .append("## Фрагменты для проверки\n\n");
 
         for (int i = 0; i < count; i++) {
-            final KnowledgeBookQuestionEvidence.Hit hit = page.get(i);
+            final int pagePosition = positions.get(i);
+            final KnowledgeBookQuestionEvidence.Hit hit = page.get(pagePosition);
             if (hit.passageIndex < 0 || hit.passageIndex >= source.passages.size()
                     || source.passages.get(hit.passageIndex) != hit.passage) {
                 throw new IOException("Evidence is detached from the original extraction");
@@ -63,6 +78,9 @@ public final class KnowledgeBookQuestionWorksheet {
                     .append(KnowledgeBookCitation.escape(part.section)).append(" · ")
                     .append(KnowledgeBookCitation.escape(part.unit)).append(' ')
                     .append(part.number).append("\n\n")
+                    .append("**Позиция в исходной выдаче:** ")
+                    .append((long) pageIndex * KnowledgeBookQuestionEvidence.PAGE_SIZE
+                            + pagePosition + 1).append("\n")
                     .append("**Совпало значимых слов:** ").append(hit.matchedTerms)
                     .append(" из ").append(evidence.questionTerms).append("\n")
                     .append("**Буквально найдены:** ")
@@ -88,23 +106,65 @@ public final class KnowledgeBookQuestionWorksheet {
         return result;
     }
 
+    private static List<Integer> checkedPositions(final List<Integer> selected,
+                                                   final int pageSize) throws IOException {
+        final List<Integer> positions = new ArrayList<>();
+        if (selected == null) {
+            for (int i = 0; i < Math.min(MAX_SOURCES, pageSize); i++) positions.add(i);
+        } else {
+            if (selected.isEmpty() || selected.size() > MAX_SOURCES) {
+                throw new IOException("Select between one and five literal sources");
+            }
+            final Set<Integer> seen = new HashSet<>();
+            for (final Integer index : selected) {
+                if (index == null || index < 0 || index >= pageSize || !seen.add(index)) {
+                    throw new IOException("Invalid or duplicate evidence position");
+                }
+                positions.add(index);
+            }
+        }
+        return positions;
+    }
+
     public static String suggestedName(final String sha256, final String question,
                                        final int pageIndex) throws IOException {
+        return suggestedName(sha256, question, pageIndex, null);
+    }
+
+    public static String suggestedName(final String sha256, final String question,
+                                       final int pageIndex, final List<Integer> selectedPositions)
+            throws IOException {
         validateIdentity("question", sha256);
-        if (pageIndex < 0) throw new IOException("Invalid worksheet page");
+        if (pageIndex < 0 || pageIndex == Integer.MAX_VALUE) {
+            throw new IOException("Invalid worksheet page");
+        }
         // Reuse the exact question input policy, including control/format checks.
         KnowledgeBookQuestionEvidence.validateQuestion(question);
+        final StringBuilder filename = new StringBuilder("book-question-")
+                .append(sha256, 0, 12).append("-q")
+                .append(shortHash(question.trim())).append("-part-").append(pageIndex + 1);
+        if (selectedPositions != null) {
+            // The selected subset must change the filename to prevent accidental overwrite.
+            final List<Integer> checked = checkedPositions(selectedPositions,
+                    KnowledgeBookQuestionEvidence.PAGE_SIZE);
+            filename.append("-s").append(shortHash(checked.toString()));
+        }
+        return filename.append(".md").toString();
+    }
+
+    private static String shortHash(final String value) throws IOException {
         final byte[] digest;
         try {
             digest = MessageDigest.getInstance("SHA-256")
-                    .digest(question.trim().getBytes(StandardCharsets.UTF_8));
+                    .digest(value.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException unavailable) {
             throw new IOException("SHA-256 is unavailable", unavailable);
         }
         final StringBuilder hex = new StringBuilder(12);
-        for (int i = 0; i < 6; i++) hex.append(String.format(java.util.Locale.ROOT, "%02x", digest[i] & 0xff));
-        return "book-question-" + sha256.substring(0, 12) + "-q" + hex
-                + "-part-" + (pageIndex + 1) + ".md";
+        for (int i = 0; i < 6; i++) {
+            hex.append(String.format(java.util.Locale.ROOT, "%02x", digest[i] & 0xff));
+        }
+        return hex.toString();
     }
 
     private static void validateIdentity(final String bookTitle, final String sha256)

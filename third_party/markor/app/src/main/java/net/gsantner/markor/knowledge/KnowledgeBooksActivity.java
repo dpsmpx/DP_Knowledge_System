@@ -521,31 +521,88 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final KnowledgeBookStore.Book book = selected;
         final String question = activeEvidenceQuestion;
         final int pageIndex = passagePageIndex;
+        final List<KnowledgeBookQuestionEvidence.Hit> page = questionPage;
+        final CharSequence[] labels = new CharSequence[page.size()];
+        final boolean[] checked = new boolean[page.size()];
+        for (int i = 0; i < page.size(); i++) {
+            final KnowledgeBookQuestionEvidence.Hit hit = page.get(i);
+            labels[i] = "№ " + ((long) pageIndex * KnowledgeBookQuestionEvidence.PAGE_SIZE
+                    + i + 1) + " · " + hit.matchedTerms + "/" + questionEvidence.questionTerms
+                    + " слов · " + hit.passage.section + "\n"
+                    + KnowledgeBookSearchSnippet.preview(hit.passage.text, "", 90);
+            // Preserve the original top-five defaults, but allow replacing any item.
+            checked[i] = i < KnowledgeBookQuestionWorksheet.MAX_SOURCES;
+        }
+        new AlertDialog.Builder(this).setTitle("Выберите от 1 до 5 фрагментов")
+                .setMessage("Отмечены первые пять по рейтингу. Можно убрать их и выбрать "
+                        + "другие из текущих 40 результатов. Это не проверка истинности.")
+                .setMultiChoiceItems(labels, checked, (dialog, index, isChecked) -> {
+                    checked[index] = isChecked;
+                    int count = 0;
+                    for (final boolean selectedItem : checked) if (selectedItem) count++;
+                    if (count > KnowledgeBookQuestionWorksheet.MAX_SOURCES) {
+                        checked[index] = false;
+                        ((AlertDialog) dialog).getListView().setItemChecked(index, false);
+                        visibleResultStatus("Выберите не более пяти фрагментов.");
+                    }
+                })
+                .setPositiveButton("Далее", (dialog, which) -> {
+                    final List<Integer> positions = new ArrayList<>();
+                    for (int i = 0; i < checked.length; i++) {
+                        if (checked[i]) positions.add(i);
+                    }
+                    if (positions.isEmpty()) {
+                        visibleResultStatus("Для рабочего листа нужен хотя бы один фрагмент.");
+                        return;
+                    }
+                    if (busy || isAppAccessLocked() || !questionMode || selected == null
+                            || !selected.file.getName().equals(book.file.getName())
+                            || !question.equals(activeEvidenceQuestion)
+                            || !question.contentEquals(query.getText())
+                            || pageIndex != passagePageIndex || page != questionPage) return;
+                    chooseQuestionWorksheetStorage(book, question, pageIndex, positions);
+                })
+                .setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void chooseQuestionWorksheetStorage(final KnowledgeBookStore.Book book,
+                                                final String question, final int pageIndex,
+                                                final List<Integer> positions) {
+        if (isAppAccessLocked() || !questionMode || !question.equals(activeEvidenceQuestion)
+                || !question.contentEquals(query.getText())) return;
         if (!KnowledgeNotesMode.isPrivate(this)) {
-            createQuestionWorksheet(book, question, pageIndex, false);
+            createQuestionWorksheet(book, question, pageIndex, positions, false);
             return;
         }
         new AlertDialog.Builder(this).setTitle("Куда сохранить рабочий лист?")
-                .setMessage("Вопрос и до 5 фрагментов с этой страницы результатов. "
+                .setMessage("Вопрос и " + positions.size() + " выбранных фрагментов. "
                         + "Это черновик без ответа ИИ и без записи в журнал решений.")
                 .setItems(new String[]{"В зашифрованные заметки DPKS",
                         "Открытый .md через SAF"}, (dialog, choice) ->
-                        createQuestionWorksheet(book, question, pageIndex, choice == 0))
+                        createQuestionWorksheet(book, question, pageIndex, positions,
+                                choice == 0))
                 .show();
     }
 
     private void createQuestionWorksheet(final KnowledgeBookStore.Book book,
                                          final String question, final int pageIndex,
+                                         final List<Integer> selectedPositions,
                                          final boolean privateDestination) {
-        if (busy || isAppAccessLocked() || selected == null
+        if (busy || isAppAccessLocked() || !questionMode
+                || !question.equals(activeEvidenceQuestion)
+                || !question.contentEquals(query.getText())
+                || pageIndex != passagePageIndex || selected == null
                 || !selected.file.getName().equals(book.file.getName())) return;
+        final List<Integer> chosen = Collections.unmodifiableList(
+                new ArrayList<>(selectedPositions));
         execute("Проверяю оригинал и ссылки для рабочего листа…", () -> {
             store.verify(book);
             // Re-extract and re-rank at export time: do not trust a previously cached result.
             final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
                     book.file, book.extension);
             return KnowledgeBookQuestionWorksheet.markdown(book.title,
-                    book.file.getName().substring(0, 64), checked, question, pageIndex);
+                    book.file.getName().substring(0, 64), checked, question,
+                    pageIndex, chosen);
         }, markdown -> {
             if (isAppAccessLocked() || !questionMode
                     || !question.equals(activeEvidenceQuestion)
@@ -556,7 +613,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             try {
                 final String sha256 = book.file.getName().substring(0, 64);
                 final String name = KnowledgeBookQuestionWorksheet.suggestedName(
-                        sha256, question, pageIndex);
+                        sha256, question, pageIndex, chosen);
                 bytes = markdown.getBytes(StandardCharsets.UTF_8);
                 if (privateDestination) {
                     if (!KnowledgeNotesMode.isPrivate(this)) return;

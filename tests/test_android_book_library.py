@@ -22,7 +22,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "Evidence is detached from the original extraction"):
             self.assertIn(invariant, worksheet)
         for invariant in ("chooseQuestionWorksheetDestination()",
-                          "createQuestionWorksheet(book, question, pageIndex, choice == 0)",
+                          "chooseQuestionWorksheetStorage(book, question, pageIndex, positions)",
+                          "createQuestionWorksheet(book, question, pageIndex, positions,",
                           "store.verify(book)",
                           "KnowledgeBookReader.extract(",
                           "KnowledgeBookQuestionWorksheet.markdown(",
@@ -37,6 +38,24 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("HttpURLConnection", worksheet)
         self.assertNotIn("SharedPreferences", worksheet)
         self.assertNotIn("Log.", worksheet)
+
+    def test_manual_question_evidence_selection_is_bounded_reverified_and_filename_scoped(self):
+        worksheet = (JAVA / "KnowledgeBookQuestionWorksheet.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("checkedPositions(selectedPositions, page.size())",
+                          "selected.size() > MAX_SOURCES", "!seen.add(index)",
+                          "page.get(pagePosition)",
+                          "filename.append(\"-s\")", "shortHash(checked.toString())"):
+            self.assertIn(invariant, worksheet)
+        for invariant in ("setMultiChoiceItems(labels, checked,",
+                          "checked[index] = false",
+                          "setItemChecked(index, false)",
+                          "pageIndex != passagePageIndex || page != questionPage",
+                          "new ArrayList<>(selectedPositions)",
+                          "pageIndex, chosen)"):
+            self.assertIn(invariant, activity)
+        self.assertNotIn("HttpURLConnection", worksheet)
+        self.assertNotIn("SharedPreferences", worksheet)
 
     def test_question_evidence_is_offline_literal_and_requires_source_reverification(self):
         evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
