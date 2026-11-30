@@ -168,6 +168,7 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         final Map<String, Integer> wanted = new HashMap<>();
         for (final PassageChoice choice : choices) wanted.put(choice.bookName, choice.rank);
         final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected = new ArrayList<>();
+        final List<Set<String>> extractedBookWords = new ArrayList<>();
         for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : verified.hits) {
             final Integer rank = wanted.get(hit.book.file.getName());
             if (rank == null) continue;
@@ -178,6 +179,12 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
             }
             selected.add(new KnowledgeBookLibraryQuestionEvidence.Hit(
                     hit.book, local.hits.get(rank), local));
+            // Reuse the fully re-extracted, source-verified ranking; no additional index.
+            final Set<String> present = new HashSet<>();
+            for (final KnowledgeBookQuestionEvidence.Hit passage : local.hits) {
+                present.addAll(wordsIn(local.matchedWords(passage)));
+            }
+            extractedBookWords.add(present);
         }
         if (selected.size() != choices.size()) {
             throw new IOException("Selected book no longer has verifiable literal evidence");
@@ -199,7 +206,9 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 .append("## Мой предварительный ответ\n\n")
                 .append("_Заполнить вручную после чтения источников._\n\n");
 
-        appendLiteralCoverage(note, selected, KnowledgeBookQuestionEvidence.questionTerms(question));
+        final List<String> terms = KnowledgeBookQuestionEvidence.questionTerms(question);
+        appendLiteralCoverage(note, selected, terms);
+        appendExtractedBookCoverage(note, selected, extractedBookWords, terms);
 
         for (int i = 0; i < selected.size(); i++) {
             final KnowledgeBookLibraryQuestionEvidence.Hit hit = selected.get(i);
@@ -309,6 +318,50 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
             note.append(uncovered.get(i));
         }
         note.append(". Это подсказка для дальнейшего чтения, не вывод о книгах.\n\n");
+    }
+
+    /** Literal hits in all safely extracted text, explicitly separate from selected excerpts. */
+    private static void appendExtractedBookCoverage(final StringBuilder note,
+            final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected,
+            final List<Set<String>> wholeExtractedText,
+            final List<String> terms) {
+        note.append("## Буквальные слова во всём извлечённом тексте выбранных книг\n\n")
+                .append("«Да» означает, что точное слово найдено хотя бы в одном ")
+                .append("**извлечённом текстовом фрагменте** соответствующей книги. ")
+                .append("Это не весь визуальный или издательский контент: изображения, ")
+                .append("сканы и неподдержанные элементы не анализируются. ")
+                .append("«—» не доказывает отсутствия понятия, синонима или другой словоформы. ")
+                .append("Матрица выше относится только к вручную выбранным выдержкам.\n\n")
+                .append("| Слово вопроса |");
+        for (int i = 0; i < selected.size(); i++) note.append(" Источник ").append(i + 1).append(" |");
+        note.append(" Книг с буквальным совпадением |\n| --- |");
+        for (int i = 0; i <= selected.size(); i++) note.append(" --- |");
+        note.append('\n');
+        for (final String term : terms) {
+            note.append("| ").append(term).append(" |");
+            int books = 0;
+            for (final Set<String> present : wholeExtractedText) {
+                final boolean found = present.contains(term);
+                if (found) books++;
+                note.append(found ? " Да |" : " — |");
+            }
+            note.append(' ').append(books).append('/').append(selected.size()).append(" |\n");
+        }
+        note.append("\n**Где продолжить чтение (за пределами выбранных выдержек):**\n\n");
+        for (int i = 0; i < selected.size(); i++) {
+            final Set<String> selectedWords = new HashSet<>(wordsIn(selected.get(i).matchedWords));
+            final List<String> outside = new ArrayList<>();
+            for (final String term : terms) {
+                if (wholeExtractedText.get(i).contains(term) && !selectedWords.contains(term)) {
+                    outside.add(term);
+                }
+            }
+            note.append("- Источник ").append(i + 1).append(": ")
+                    .append(outside.isEmpty() ? "—" : String.join(", ", outside))
+                    .append("\n");
+        }
+        note.append("\nЗдесь перечислены только дополнительные буквальные слова из ")
+                .append("других извлечённых фрагментов, без автоматического вывода.\n\n");
     }
 
     public static String suggestedName(final String question, final List<String> chosenNames)

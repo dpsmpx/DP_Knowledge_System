@@ -278,6 +278,40 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         assertFalse(next.status.contains("понимание подтверждено"));
     }
 
+    @Test public void extractedBookTermMatrixDistinguishesUnchosenPassagesAndWordForms()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("whole-extracted"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md",
+                "# A\nЭнергия движется.\nАтома строение.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md",
+                "# B\nЭнергия хранится.\nСтроение атомов отличается.");
+        final List<KnowledgeBookStore.Book> all = Arrays.asList(b, a);
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> choices = Arrays.asList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 0),
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
+        final String result = KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                store, all, "энергия атома", choices);
+        final String[] sections = result.split(
+                "## Буквальные слова во всём извлечённом тексте выбранных книг", -1);
+        assertEquals(2, sections.length);
+        assertTrue(sections[0].contains("| атома | — | — | 0/2 |"));
+        assertTrue(sections[1].contains("| атома | Да | — | 1/2 |"));
+        assertTrue(sections[1].contains("- Источник 1: атома"));
+        assertTrue(sections[1].contains("- Источник 2: —"));
+        assertTrue(sections[1].contains("сканы и неподдержанные элементы не анализируются"));
+        assertTrue(sections[1].contains("не доказывает отсутствия понятия"));
+        assertFalse(sections[1].contains("| атомов |"));
+
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> switched = Arrays.asList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 1),
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
+        final String changed = KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                store, all, "энергия атома", switched);
+        assertTrue(changed.contains("| атома | Да | — | 1/2 |"));
+        assertTrue(changed.contains("- Источник 1: энергия"));
+        assertFalse(changed.contains("**Ответ ИИ:**"));
+    }
+
     @Test public void guideRejectsMismatchedStageOrStalePriorSelections() throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("guide-stale"));
         final KnowledgeBookStore.Book a = imported(store, "A.md", "# A\nЭнергия.");

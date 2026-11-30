@@ -10,6 +10,20 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_cross_book_extracted_text_coverage_is_distinct_from_selected_excerpts(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        for invariant in ("final List<Set<String>> extractedBookWords = new ArrayList<>()",
+                          "for (final KnowledgeBookQuestionEvidence.Hit passage : local.hits)",
+                          "present.addAll(wordsIn(local.matchedWords(passage)))",
+                          "appendExtractedBookCoverage(note, selected, extractedBookWords, terms)",
+                          "Буквальные слова во всём извлечённом тексте выбранных книг",
+                          "«—» не доказывает отсутствия понятия",
+                          "wholeExtractedText.get(i).contains(term) && !selectedWords.contains(term)",
+                          "неподдержанные элементы не анализируются"):
+            self.assertIn(invariant, worksheet)
+        self.assertNotIn("BookQuestionAI", worksheet)
+        self.assertNotIn("SharedPreferences", worksheet)
+
     def test_cross_book_manual_excerpt_guide_is_literal_ephemeral_and_source_specific(self):
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
