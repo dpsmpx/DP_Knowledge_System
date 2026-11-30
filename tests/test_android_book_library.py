@@ -10,6 +10,23 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_epub_xhtml_preformatted_code_is_bounded_and_source_linked(self):
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        citations = (JAVA / "KnowledgeBookCitation.java").read_text()
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ('MAX_PREFORMATTED_CHARS = 20_000',
+                          'trimOuterBlankLines(text.toString())',
+                          'XHTML pre inside readable text',
+                          'Executable or styled content inside XHTML pre',
+                          '"pre".equals(capturing) && "code".equals(element)',
+                          '"код"'):
+            self.assertIn(invariant, parser)
+        self.assertIn('"код".equals(quote.unit) ? "Код"', citations)
+        self.assertIn('"код".equals(passage.unit)', links)
+        self.assertIn('message.setTypeface(Typeface.MONOSPACE)', activity)
+        self.assertIn('"код".equals(part.unit)', activity)
+
     def test_xhtml_structured_figure_captions_and_definitions_remain_citable(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
         links = (JAVA / "KnowledgeBookNoteLink.java").read_text()

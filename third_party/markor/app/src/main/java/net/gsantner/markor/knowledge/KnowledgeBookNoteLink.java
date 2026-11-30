@@ -94,7 +94,8 @@ public final class KnowledgeBookNoteLink {
                 || "подпись таблицы".equals(passage.unit)
                 || "подпись иллюстрации".equals(passage.unit)
                 || "термин".equals(passage.unit)
-                || "определение".equals(passage.unit))) {
+                || "определение".equals(passage.unit)
+                || "код".equals(passage.unit))) {
             throw new IOException("Invalid citation source");
         }
         // Length-prefixed fields avoid ambiguous delimiters in untrusted book text.

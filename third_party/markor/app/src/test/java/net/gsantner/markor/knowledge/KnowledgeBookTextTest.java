@@ -1101,6 +1101,92 @@ public class KnowledgeBookTextTest {
         assertEquals("Только исходный текст", withoutCaption.passages.get(0).text);
     }
 
+    @Test public void standaloneXhtmlPrePreservesSourceIndentationAndLineBreaks()
+            throws Exception {
+        final String source = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                + "<h2>Код</h2><pre id='listing'>\n"
+                + "  <code id='language'>if (x &lt; 2) {\n"
+                + "    <span id='inner'>x++;</span>\n"
+                + "  }</code><br/>done\n  \n</pre>"
+                + "<p>Пример <code>в строке</code>.</p></body></html>";
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                write("code.xhtml", source), "xhtml");
+        assertEquals(2, book.passages.size());
+        assertEquals("Код", book.passages.get(0).section);
+        assertEquals("код", book.passages.get(0).unit);
+        assertEquals("  if (x < 2) {\n    x++;\n  }\ndone", book.passages.get(0).text);
+        assertEquals("абзац", book.passages.get(1).unit);
+        assertEquals("Пример в строке.", book.passages.get(1).text);
+        assertEquals(1, book.search("x++;", 5).size());
+        assertEquals("code.xhtml — Код, код 1", book.passages.get(0).citation("code.xhtml"));
+    }
+
+    @Test public void epubNavigationResolvesPreAndNestedCodeOnlyWhenTextExists()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#pre'>Блок кода</a></li>"
+                + "<li><a href='a.xhtml#code'>Вложенный code</a></li>"
+                + "<li><a href='a.xhtml#span'>Вложенный span</a></li>"
+                + "<li><a href='a.xhtml#empty'>Пустой блок</a></li>"
+                + "<li><a href='a.xhtml#outside'>Вне блока</a></li>"
+                + "<li><a href='a.xhtml#duplicate'>Повтор ID</a></li>"
+                + "</ol></nav><nav epub:type='page-list'><ol>"
+                + "<li><a href='a.xhtml#code'>23</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><pre id='pre'><code id='code'>"
+                + "line 1\n<span id='span'>line 2</span></code></pre>"
+                + "<pre id='empty'>\n  \n</pre><code id='outside'>Не блок</code>"
+                + "<p id='duplicate'>Абзац</p><p id='duplicate'>Повтор</p>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("pre-nav.epub", entries), "epub");
+        assertEquals(3, book.passages.size());
+        assertEquals(6, book.tocDeclaredEntries);
+        assertEquals(3, book.toc.size());
+        for (final KnowledgeBookText.NavigationEntry item : book.toc) {
+            assertEquals(0, item.firstPassageIndex);
+            assertTrue(item.anchor);
+        }
+        assertEquals(1, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals(0, book.publisherPages.get(0).firstPassageIndex);
+        assertEquals("код", book.passages.get(0).unit);
+        assertEquals("line 1\nline 2", book.passages.get(0).text);
+    }
+
+    @Test public void unsafeOrUnboundedXhtmlPreIsRejected() throws Exception {
+        final String begin = "<html xmlns='http://www.w3.org/1999/xhtml'><body>";
+        final String end = "</body></html>";
+        reject(write("pre-in-p.xhtml", begin + "<p>До<pre>Нет</pre></p>"
+                + end), "xhtml");
+        reject(write("nested-pre.xhtml", begin + "<pre>До<pre>Нет</pre></pre>"
+                + end), "xhtml");
+        reject(write("script-in-pre.xhtml", begin + "<pre>До<script>Нет</script>"
+                + "после</pre>" + end), "xhtml");
+        reject(write("style-in-pre.xhtml", begin + "<pre><style>Нет</style>"
+                + "после</pre>" + end), "xhtml");
+        reject(write("foreign-pre.xhtml", begin + "<pre xmlns='urn:foreign'>"
+                + "Нет</pre>" + end), "xhtml");
+        reject(write("too-large-pre.xhtml", begin + "<pre>" + "X".repeat(20_001)
+                + "</pre>" + end), "xhtml");
+        final StringBuilder breaks = new StringBuilder(begin).append("<pre>");
+        for (int i = 0; i < 20_001; i++) breaks.append("<br/>");
+        breaks.append("</pre>").append(end);
+        reject(write("too-many-breaks.xhtml", breaks.toString()), "xhtml");
+        final KnowledgeBookText.Result plain = KnowledgeBookText.extract(
+                write("pre-literal.txt", "<pre>Это буквальный текст</pre>"), "txt");
+        assertEquals("абзац", plain.passages.get(0).unit);
+        assertEquals("<pre>Это буквальный текст</pre>", plain.passages.get(0).text);
+    }
+
     @Test public void invalidUtf8AndOversizedTextAreRejected() throws Exception {
         final File invalid = temp.newFile("invalid.txt");
         try (FileOutputStream out = new FileOutputStream(invalid)) { out.write(new byte[]{(byte) 0xff}); }

@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Typeface;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -1308,7 +1309,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
         final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
-        new AlertDialog.Builder(this).setTitle(part.section + " · " + part.unit + " " + part.number)
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(part.section + " · " + part.unit + " " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton("Сохранить…", (dialog, which) -> chooseNoteType(book, part))
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {
@@ -1318,6 +1320,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     if (clipboard != null) clipboard.setPrimaryClip(
                             ClipData.newPlainText("Цитата из книги DPKS", quote));
                 }).show();
+        if ("код".equals(part.unit)) {
+            final TextView message = dialog.findViewById(android.R.id.message);
+            if (message != null) message.setTypeface(Typeface.MONOSPACE);
+        }
         // Record only a fragment the user actually opened; never infer completed reading.
         rememberOpenedPassage(book, part);
     }

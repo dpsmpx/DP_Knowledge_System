@@ -41,6 +41,7 @@ public final class KnowledgeBookText {
     private static final int MAX_ENTRY_BYTES = 4 * 1024 * 1024;
     private static final long MAX_ZIP_UNCOMPRESSED = 64L * 1024 * 1024;
     private static final int MAX_TEXT_CHARS = 2_000_000;
+    private static final int MAX_PREFORMATTED_CHARS = 20_000;
     private static final int MAX_SECTION_CHARS = 240;
     private static final int MAX_PASSAGES = 10_000;
     private static final int MAX_ZIP_ENTRIES = 2_000;
@@ -969,7 +970,8 @@ public final class KnowledgeBookText {
                     || "table".equals(element) || "caption".equals(element)
                     || "tr".equals(element) || "td".equals(element) || "th".equals(element)
                     || "figure".equals(element) || "figcaption".equals(element)
-                    || "dl".equals(element) || "dt".equals(element) || "dd".equals(element))
+                    || "dl".equals(element) || "dt".equals(element) || "dd".equals(element)
+                    || "pre".equals(element))
                     && !XHTML_NAMESPACE.equals(uri)) {
                 throw new SAXException("Non-XHTML text structure");
             }
@@ -982,6 +984,14 @@ public final class KnowledgeBookText {
                 xhtmlDepth++;
                 if ("body".equals(element) && xhtmlBodyDepth == 0) {
                     xhtmlBodyDepth = xhtmlDepth;
+                }
+                if ("pre".equals(element) && xhtmlBodyDepth > 0 && ignored == 0
+                        && capturing != null) {
+                    throw new SAXException("XHTML pre inside readable text");
+                }
+                if ("pre".equals(capturing) && ("script".equals(element)
+                        || "style".equals(element))) {
+                    throw new SAXException("Executable or styled content inside XHTML pre");
                 }
                 if ("table".equals(element) && xhtmlBodyDepth > 0 && ignored == 0) {
                     if (xhtmlTableDepth != 0 || capturing != null) {
@@ -1099,7 +1109,8 @@ public final class KnowledgeBookText {
                     && ("dt".equals(element) || "dd".equals(element));
             final boolean block = "docx".equals(type) ? "p".equals(element)
                     : "p".equals(element) || "v".equals(element) || "li".equals(element)
-                    || "subtitle".equals(element) || element.matches("h[1-6]");
+                    || "subtitle".equals(element) || element.matches("h[1-6]")
+                    || (xhtmlPath != null && "pre".equals(element));
             if ((block || tableCell || tableCaption || figureCaption || definitionItem)
                     && capturing == null && ignored == 0
                     && (xhtmlPath == null || xhtmlBodyDepth > 0)) {
@@ -1115,13 +1126,19 @@ public final class KnowledgeBookText {
                     || "div".equals(element))) {
                 text.append(' ');
             } else if (xhtmlPath != null && capturing != null && ignored == 0
-                    && ("a".equals(element) || "span".equals(element))) {
+                    && ("a".equals(element) || "span".equals(element)
+                    || ("pre".equals(capturing) && "code".equals(element)))) {
                 // These anchors belong to the containing readable passage or heading.
                 // Unlike a detached empty <a>, they do not guess the next passage.
                 addPendingAnchor(attrs.getValue("id"));
                 if ("a".equals(element)) addPendingAnchor(attrs.getValue("name"));
             } else if ("tab".equals(element) || "br".equals(element)) {
-                if (capturing != null) text.append(' ');
+                if (capturing != null) {
+                    if ("pre".equals(capturing) && text.length() >= MAX_PREFORMATTED_CHARS) {
+                        throw new SAXException("Oversized XHTML preformatted text");
+                    }
+                    text.append("pre".equals(capturing) ? '\n' : ' ');
+                }
             }
         }
 
@@ -1159,7 +1176,9 @@ public final class KnowledgeBookText {
                 }
             }
             if (capturing != null && ignored == 0) {
-                if (text.length() > MAX_TEXT_CHARS - length) {
+                final int max = "pre".equals(capturing)
+                        ? MAX_PREFORMATTED_CHARS : MAX_TEXT_CHARS;
+                if (text.length() > max - length) {
                     throw new SAXException("Oversized book paragraph");
                 }
                 text.append(ch, start, length);
@@ -1170,7 +1189,9 @@ public final class KnowledgeBookText {
                                          final String name) throws SAXException {
             final String element = tag(local, name);
             if (capturing != null && capturing.equals(element)) {
-                final String value = text.toString().trim().replaceAll("\\s+", " ");
+                final String value = "pre".equals(element)
+                        ? trimOuterBlankLines(text.toString())
+                        : text.toString().trim().replaceAll("\\s+", " ");
                 if (!value.isEmpty()) {
                     final boolean heading = "subtitle".equals(element)
                             || element.matches("h[1-6]") || ("fb2".equals(type) && fbTitle);
@@ -1189,7 +1210,8 @@ public final class KnowledgeBookText {
                                 ? "ячейка" : "figcaption".equals(element)
                                 ? "подпись иллюстрации" : "dt".equals(element)
                                 ? "термин" : "dd".equals(element)
-                                ? "определение" : "абзац";
+                                ? "определение" : "pre".equals(element)
+                                ? "код" : "абзац";
                         try { collector.add(section, ++number, value, unit); }
                         catch (IOException limit) { throw new SAXException(limit); }
                         if (xhtmlPath != null) {
@@ -1262,6 +1284,22 @@ public final class KnowledgeBookText {
                 }
                 xhtmlDepth--;
             }
+        }
+
+        /** Preserve source indentation within code lines, discarding only outer blank lines. */
+        private static String trimOuterBlankLines(final String source) {
+            final String[] lines = source.replace("\r\n", "\n")
+                    .replace('\r', '\n').split("\n", -1);
+            int first = 0;
+            int last = lines.length;
+            while (first < last && lines[first].trim().isEmpty()) first++;
+            while (last > first && lines[last - 1].trim().isEmpty()) last--;
+            final StringBuilder out = new StringBuilder();
+            for (int i = first; i < last; i++) {
+                if (i > first) out.append('\n');
+                out.append(lines[i]);
+            }
+            return out.toString();
         }
 
         private static final class ContainerAnchor {

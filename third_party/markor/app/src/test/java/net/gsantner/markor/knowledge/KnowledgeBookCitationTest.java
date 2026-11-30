@@ -98,6 +98,21 @@ public class KnowledgeBookCitationTest {
                 KnowledgeBookCitation.suggestedName(sha, definition));
     }
 
+    @Test public void preformattedCodeCitationPreservesLineOrderAndEscapesMarkup()
+            throws Exception {
+        final String sha = "e".repeat(64);
+        final KnowledgeBookText.Passage source = new KnowledgeBookText.Passage(
+                "Примеры", 2, "  if (x < 2) {\n    print(\"a|b\");\n  }", "код");
+        final String markdown = KnowledgeBookCitation.markdown("Техническая.xhtml", sha, source);
+        assertTrue(markdown.contains("**Код:** 2"));
+        assertTrue(markdown.contains(">   if (x &lt; 2) {\n"
+                + ">     print(\"a\\|b\");\n>   }"));
+        assertFalse(markdown.contains("< 2"));
+        assertEquals("book-quote-eeeeeeeeeeee-code2.md",
+                KnowledgeBookCitation.suggestedName(sha, source));
+        assertNotNull(KnowledgeBookNoteLink.findGeneratedCitation(markdown));
+    }
+
     @Test public void sourceHashDetectsTamperingBeforeCitationExport() throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("books"));
         final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(

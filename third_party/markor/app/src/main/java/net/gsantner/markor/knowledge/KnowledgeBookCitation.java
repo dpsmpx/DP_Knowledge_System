@@ -33,7 +33,8 @@ public final class KnowledgeBookCitation {
                         : "подпись таблицы".equals(quote.unit) ? "Подпись таблицы"
                         : "подпись иллюстрации".equals(quote.unit) ? "Подпись иллюстрации"
                         : "термин".equals(quote.unit) ? "Термин"
-                        : "определение".equals(quote.unit) ? "Определение" : "Абзац")
+                        : "определение".equals(quote.unit) ? "Определение"
+                        : "код".equals(quote.unit) ? "Код" : "Абзац")
                 .append(":** ").append(quote.number)
                 .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n")
                 .append("\n[Открыть источник и проверить цитату в DPKS](")
@@ -54,6 +55,7 @@ public final class KnowledgeBookCitation {
                 : "подпись иллюстрации".equals(quote.unit) ? "-figcaption" + quote.number
                 : "термин".equals(quote.unit) ? "-term" + quote.number
                 : "определение".equals(quote.unit) ? "-definition" + quote.number
+                : "код".equals(quote.unit) ? "-code" + quote.number
                 : "-p" + quote.number;
         return "book-quote-" + sha256.substring(0, 12) + locator + ".md";
     }

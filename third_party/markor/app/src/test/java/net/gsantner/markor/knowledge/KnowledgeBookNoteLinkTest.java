@@ -68,6 +68,27 @@ public class KnowledgeBookNoteLinkTest {
         } catch (IOException expected) { /* Exact type is part of the fingerprint. */ }
     }
 
+    @Test public void preformattedCodeLinkRejectsWhitespaceChangesOrParagraphImpersonation()
+            throws Exception {
+        final KnowledgeBookText.Passage code = new KnowledgeBookText.Passage(
+                "Примеры", 3, "  x\n    y", "код");
+        final KnowledgeBookNoteLink.Reference ref = KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, code));
+        assertNotNull(ref);
+        assertSame(code, KnowledgeBookNoteLink.findVerifiedPassage(
+                new KnowledgeBookText.Result(Arrays.asList(code)), ref));
+        for (final KnowledgeBookText.Passage other : Arrays.asList(
+                new KnowledgeBookText.Passage("Примеры", 3, "  x\n   y", "код"),
+                new KnowledgeBookText.Passage("Примеры", 3, "x y", "код"),
+                new KnowledgeBookText.Passage("Примеры", 3, "  x\n    y"))) {
+            try {
+                KnowledgeBookNoteLink.findVerifiedPassage(
+                        new KnowledgeBookText.Result(Arrays.asList(other)), ref);
+                fail("Changed code source or unit was trusted");
+            } catch (IOException expected) { /* Source whitespace is part of the fingerprint. */ }
+        }
+    }
+
     @Test public void changedSourceDoesNotMasqueradeAsVerifiedCitation() throws Exception {
         final KnowledgeBookText.Passage original = new KnowledgeBookText.Passage(
                 "Глава", 1, "Важный текст");
