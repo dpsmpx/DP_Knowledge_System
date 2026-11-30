@@ -71,6 +71,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView collectionStatus;
     private TextView bookTitle;
     private TextView readingPosition;
+    private TextView epubTocCoverage;
     private Button resumeButton;
     private Button epubTocButton;
     private Button previousPassages;
@@ -164,6 +165,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         epubTocButton = button("Оглавление EPUB · перейти", this::showEpubToc);
         epubTocButton.setVisibility(View.GONE);
         reader.addView(epubTocButton);
+        epubTocCoverage = label("", 13);
+        epubTocCoverage.setVisibility(View.GONE);
+        reader.addView(epubTocCoverage);
         reader.addView(button("Создать шаблон конспекта по разделам", this::showStudyOutline));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
@@ -360,6 +364,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     selected = book;
                     extracted = opened.text;
                     epubTocButton.setVisibility(opened.text.toc.isEmpty() ? View.GONE : View.VISIBLE);
+                    epubTocCoverage.setVisibility("epub".equals(book.extension)
+                            ? View.VISIBLE : View.GONE);
+                    epubTocCoverage.setText(epubTocCoverageLabel(opened.text));
                     bookTitle.setText(book.title);
                     query.setText("");
                     updateReadingPosition(book, opened.text);
@@ -422,6 +429,20 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }, sections -> showSectionsPage(book, text, sections, 0));
     }
 
+    /** Publisher links are not silently presented as fully readable when some targets failed. */
+    private static String epubTocCoverageLabel(final KnowledgeBookText.Result text) {
+        if (text.tocDeclaredEntries == 0) {
+            return "Издательское оглавление EPUB отсутствует или не удалось разобрать. "
+                    + "Доступны извлечённые разделы книги.";
+        }
+        final int confirmed = text.toc.size();
+        return "Оглавление EPUB: проверяемых переходов " + confirmed + " из "
+                + text.tocDeclaredEntries + ". "
+                + (confirmed < text.tocDeclaredEntries
+                ? "Недоступные, неоднозначные или пустые цели скрыты."
+                : "Все заявленные пункты сопоставлены с извлечённым текстом.");
+    }
+
     /** Publisher-declared EPUB hierarchy; each item already resolves to an extracted passage. */
     private void showEpubToc() {
         if (busy || isAppAccessLocked() || selected == null || extracted == null
@@ -454,8 +475,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     .append(entry.firstPassageIndex + 1);
             labels[i - start] = label.toString();
         }
-        resultsStatus.setText("Оглавление заявлено файлом EPUB. В списке только пункты, "
-                + "связанные с проверяемыми фрагментами; номера страниц не подтверждаются.");
+        resultsStatus.setText(epubTocCoverageLabel(text)
+                + " Номера страниц не подтверждаются.");
         final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                 .setTitle("Оглавление EPUB · " + (pageIndex + 1) + "/" + pages)
                 .setItems(labels, (ignored, index) -> openPassageIndex(book, text,

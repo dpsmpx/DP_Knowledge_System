@@ -219,6 +219,7 @@ public class KnowledgeBookTextTest {
                 writeZip("nested.epub", entries), "epub");
         assertEquals(6, book.passages.size());
         assertEquals(5, book.toc.size());
+        assertEquals(10, book.tocDeclaredEntries);
         assertEquals("Вся глава", book.toc.get(0).title);
         assertEquals(0, book.toc.get(0).level);
         assertEquals(0, book.toc.get(0).firstPassageIndex);
@@ -238,6 +239,93 @@ public class KnowledgeBookTextTest {
             book.toc.clear();
             fail("Navigation list must be immutable");
         } catch (UnsupportedOperationException expected) { /* Source-backed snapshot. */ }
+    }
+
+    @Test public void epubDeepHeadingsAndAsideFootnoteRemainSourceLinkedWithHonestTocCount()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#deep4'>Четвёртый уровень</a></li>"
+                + "<li><a href='a.xhtml#deep5'>Пятый уровень</a></li>"
+                + "<li><a href='a.xhtml#deep6'>Шестой уровень</a></li>"
+                + "<li><a href='a.xhtml#footnote'>Сноска</a></li>"
+                + "<li><a href='a.xhtml#missing'>Нет текста</a></li>"
+                + "<li><a href='https://example.org'>Внешняя цель</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<h4 id='deep4'>Подтема</h4><p>Первый текст</p>"
+                + "<h5 id='deep5'>Деталь</h5><p>Второй текст</p>"
+                + "<h6 id='deep6'>Нюанс</h6><p>Третий текст</p>"
+                + "<aside id='footnote'><h6>Примечание издателя</h6>"
+                + "<p>Содержание сноски</p></aside></body></html>");
+
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("deep.epub", entries), "epub");
+        assertEquals(4, book.passages.size());
+        assertEquals("Подтема", book.passages.get(0).section);
+        assertEquals("Деталь", book.passages.get(1).section);
+        assertEquals("Нюанс", book.passages.get(2).section);
+        assertEquals("Примечание издателя", book.passages.get(3).section);
+        assertEquals(6, book.tocDeclaredEntries);
+        assertEquals(4, book.toc.size());
+        for (int i = 0; i < book.toc.size(); i++) {
+            assertEquals(i, book.toc.get(i).firstPassageIndex);
+            assertTrue(book.toc.get(i).anchor);
+        }
+    }
+
+    @Test public void allInvalidPublisherLinksRemainVisibleAsIncompleteTocCoverage()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li>"
+                + "<a href='https://example.org/other.xhtml'>Недоверенная ссылка</a>"
+                + "</li></ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><p>Безопасный текст</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("invalid-toc.epub", entries), "epub");
+        assertEquals(1, book.passages.size());
+        assertEquals(1, book.tocDeclaredEntries);
+        assertTrue(book.toc.isEmpty());
+    }
+
+    @Test public void twoEpub3NavigationDocumentsDoNotPickAnArbitraryPublisherToc()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav1' href='nav1.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='nav2' href='nav2.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav1.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li>"
+                + "<a href='a.xhtml'>Одно название</a></li></ol></nav></body></html>");
+        entries.put("OPS/nav2.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol><li>"
+                + "<a href='a.xhtml'>Другое название</a></li></ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><p>Проверяемый текст</p></body></html>");
+
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("two-nav.epub", entries), "epub");
+        assertEquals(1, book.passages.size());
+        assertEquals("Глава 1", book.passages.get(0).section);
+        assertEquals(0, book.tocDeclaredEntries);
+        assertTrue(book.toc.isEmpty());
     }
 
     @Test public void epub2NestedNcxKeepsPublisherOrderAndSkipsMissingTargets()
@@ -263,6 +351,7 @@ public class KnowledgeBookTextTest {
         final KnowledgeBookText.Result book = KnowledgeBookText.extract(
                 writeZip("ordered.epub", entries), "epub");
         assertEquals(2, book.toc.size());
+        assertEquals(3, book.tocDeclaredEntries);
         assertEquals("Родитель", book.toc.get(0).title);
         assertEquals(0, book.toc.get(0).firstPassageIndex);
         assertEquals(0, book.toc.get(0).level);
