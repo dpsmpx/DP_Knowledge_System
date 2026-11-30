@@ -10,6 +10,20 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_cross_book_question_coverage_reuses_literal_terms_only(self):
+        evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        for invariant in ("static List<String> questionTerms", "words(question, true, null)",
+                          "MAX_TERMS = 16", "matchedWords(final Hit hit)"):
+            self.assertIn(invariant, evidence)
+        for invariant in ("appendLiteralCoverage(note, selected,",
+                          "KnowledgeBookQuestionEvidence.questionTerms(question)",
+                          'hit.matchedWords.split(", ")',
+                          "Матрица буквальных совпадений", "отсутствие **в этом фрагменте**",
+                          "Не найдены ни в одной выбранной выдержке", "store, allBooks, question"):
+            self.assertIn(invariant, worksheet)
+        self.assertNotIn("BookQuestionAI", worksheet)
+
     def test_question_worksheet_has_verifiable_sources_and_explicit_export(self):
         worksheet = (JAVA / "KnowledgeBookQuestionWorksheet.java").read_text()
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()

@@ -101,6 +101,45 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
                 Arrays.asList(b.file.getName(), c.file.getName()));
     }
 
+    @Test public void literalCoverageIsPerChosenTopExcerptNotPerBookOrWordStem()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("coverage"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md", "# A\nЭнергия светит.\n\nАтомов много.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md", "# B\nАтома структура.\n\nСвета нет.");
+        final KnowledgeBookStore.Book c = imported(store, "C.md", "# C\nЭнергии атома нет.");
+        final String question = "Как энергия атома квантовая?";
+        final String result = KnowledgeBookLibraryQuestionWorksheet.markdown(store,
+                Arrays.asList(b, a, c), question,
+                Arrays.asList(a.file.getName(), b.file.getName()));
+        assertTrue(result.contains("| Слово вопроса | Источник 1 | Источник 2 | "
+                + "Фрагментов с совпадением |"));
+        assertTrue(result.contains("| энергия | Да | — | 1/2 |"));
+        assertTrue(result.contains("| атома | — | Да | 1/2 |"));
+        assertTrue(result.contains("| квантовая | — | — | 0/2 |"));
+        assertTrue(result.contains("**Есть хотя бы в одной выбранной выдержке:** 2/3 слов."));
+        assertTrue(result.contains("**Не найдены ни в одной выбранной выдержке:** квантовая."));
+        assertTrue(result.contains("отсутствие **в этом фрагменте**, не в книге целиком"));
+        assertFalse(result.contains("## Источник 3: C.md"));
+    }
+
+    @Test public void literalCoverageHandlesFiveBooksAndFullCoverage() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("coverage-five"));
+        final List<KnowledgeBookStore.Book> books = new ArrayList<>();
+        final List<String> chosen = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            final KnowledgeBookStore.Book book = imported(store, "B" + i + ".md",
+                    "# B" + i + "\nЭнергия и атома.");
+            books.add(book);
+            chosen.add(book.file.getName());
+        }
+        final String result = KnowledgeBookLibraryQuestionWorksheet.markdown(store, books,
+                "энергия атома", chosen);
+        assertTrue(result.contains("| энергия | Да | Да | Да | Да | Да | 5/5 |"));
+        assertTrue(result.contains("| атома | Да | Да | Да | Да | Да | 5/5 |"));
+        assertTrue(result.contains("**Есть хотя бы в одной выбранной выдержке:** 2/2 слов."));
+        assertTrue(result.contains("**Не найдены ни в одной выбранной выдержке:** —."));
+    }
+
     private static KnowledgeBookStore.Book imported(final KnowledgeBookStore store,
                                                     final String title, final String body)
             throws IOException {

@@ -53,6 +53,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 .append("## Мой предварительный ответ\n\n")
                 .append("_Заполнить вручную после чтения источников._\n\n");
 
+        appendLiteralCoverage(note, selected, KnowledgeBookQuestionEvidence.questionTerms(question));
+
         for (int i = 0; i < selected.size(); i++) {
             final KnowledgeBookLibraryQuestionEvidence.Hit hit = selected.get(i);
             final KnowledgeBookText.Passage passage = hit.passage;
@@ -102,6 +104,49 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
             throw new IOException("Cross-book question worksheet exceeds note size limit");
         }
         return result;
+    }
+
+    /** This reports only one verified excerpt per selected book, never claims book-wide absence. */
+    private static void appendLiteralCoverage(final StringBuilder note,
+            final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected,
+            final List<String> terms) {
+        final List<Set<String>> matches = new ArrayList<>();
+        for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : selected) {
+            matches.add(new HashSet<>(Arrays.asList(hit.matchedWords.split(", "))));
+        }
+        note.append("## Матрица буквальных совпадений в выбранных фрагментах\n\n")
+                .append("Каждая колонка «Источник N» соответствует разделу ниже. «Да» означает ")
+                .append("только точное слово в одном приведённом фрагменте; «—» — его ")
+                .append("отсутствие **в этом фрагменте**, не в книге целиком. ")
+                .append("Другие формы слов и синонимы не проверяются.\n\n")
+                .append("| Слово вопроса |");
+        for (int i = 0; i < selected.size(); i++) note.append(" Источник ").append(i + 1).append(" |");
+        note.append(" Фрагментов с совпадением |\n| --- |");
+        for (int i = 0; i <= selected.size(); i++) note.append(" --- |");
+        note.append('\n');
+        int coveredTerms = 0;
+        final List<String> uncovered = new ArrayList<>();
+        for (final String term : terms) {
+            note.append("| ").append(term).append(" |");
+            int sources = 0;
+            for (final Set<String> words : matches) {
+                final boolean present = words.contains(term);
+                if (present) sources++;
+                note.append(present ? " Да |" : " — |");
+            }
+            note.append(' ').append(sources).append('/').append(selected.size()).append(" |\n");
+            if (sources > 0) coveredTerms++;
+            else uncovered.add(term);
+        }
+        note.append("\n**Есть хотя бы в одной выбранной выдержке:** ")
+                .append(coveredTerms).append('/').append(terms.size()).append(" слов.\n")
+                .append("**Не найдены ни в одной выбранной выдержке:** ");
+        if (uncovered.isEmpty()) note.append('—');
+        for (int i = 0; i < uncovered.size(); i++) {
+            if (i > 0) note.append(", ");
+            note.append(uncovered.get(i));
+        }
+        note.append(". Это подсказка для дальнейшего чтения, не вывод о книгах.\n\n");
     }
 
     public static String suggestedName(final String question, final List<String> chosenNames)

@@ -123,7 +123,9 @@ public final class KnowledgeBookQuestionEvidence {
         return new Summary(found, terms, source.passages.size());
     }
 
-    private static List<String> questionTerms(final String question) throws IOException {
+    // Shared with the source-grounded cross-book coverage table. Keep one tokenizer
+    // for question ranking and reporting; do not infer stems or synonyms.
+    static List<String> questionTerms(final String question) throws IOException {
         if (question == null || question.isEmpty() || question.length() > MAX_QUESTION_CHARS) {
             throw new IOException("Question must contain at most 240 characters");
         }
