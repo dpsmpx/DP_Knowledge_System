@@ -812,7 +812,8 @@ public final class KnowledgeBookText {
                 // Empty containers cannot silently point to the next unrelated passage.
                 if (ignored == 0 && capturing == null && id != null
                         && ("div".equals(element) || "section".equals(element)
-                        || "article".equals(element) || "aside".equals(element))
+                        || "article".equals(element) || "aside".equals(element)
+                        || "blockquote".equals(element))
                         && xhtmlDepth <= MAX_EPUB_CONTAINER_DEPTH
                         && openContainers.size() < MAX_EPUB_CONTAINER_DEPTH) {
                     openContainers.push(new ContainerAnchor(id, xhtmlDepth));
@@ -830,9 +831,11 @@ public final class KnowledgeBookText {
                 pendingAnchors.clear();
                 if (xhtmlPath != null && ignored == 0) addPendingAnchor(attrs.getValue("id"));
             } else if (xhtmlPath != null && capturing != null && ignored == 0
-                    && "a".equals(element)) {
-                final String id = attrs.getValue("id");
-                addPendingAnchor(id != null ? id : attrs.getValue("name"));
+                    && ("a".equals(element) || "span".equals(element))) {
+                // These anchors belong to the containing readable passage or heading.
+                // Unlike a detached empty <a>, they do not guess the next passage.
+                addPendingAnchor(attrs.getValue("id"));
+                if ("a".equals(element)) addPendingAnchor(attrs.getValue("name"));
             } else if ("tab".equals(element) || "br".equals(element)) {
                 if (capturing != null) text.append(' ');
             }

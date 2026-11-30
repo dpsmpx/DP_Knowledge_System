@@ -281,6 +281,103 @@ public class KnowledgeBookTextTest {
         }
     }
 
+    @Test public void epubInlineSpansNamedAnchorsAndBlockquotesResolveToContainedText()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#heading'>Заголовок</a></li>"
+                + "<li><a href='a.xhtml#span'>Строка</a></li>"
+                + "<li><a href='a.xhtml#legacy'>Старое имя</a></li>"
+                + "<li><a href='a.xhtml#modern'>Новый ID</a></li>"
+                + "<li><a href='a.xhtml#alias'>Старый псевдоним</a></li>"
+                + "<li><a href='a.xhtml#quote'>Цитата</a></li>"
+                + "<li><a href='a.xhtml#detached'>Пустой якорь</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<h2><span id='heading'>Раздел</span></h2><p>Первый абзац</p>"
+                + "<p><span id='span'>Вложенный</span> текст</p>"
+                + "<p><a name='legacy'>Старое</a> имя</p>"
+                + "<p><a id='modern' name='alias'>Двойной</a> якорь</p>"
+                + "<blockquote id='quote'><p>Дословная цитата</p></blockquote>"
+                + "<span id='detached'></span><p>Отдельный абзац</p>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("inline-anchors.epub", entries), "epub");
+        assertEquals(6, book.passages.size());
+        assertEquals(7, book.tocDeclaredEntries);
+        assertEquals(6, book.toc.size());
+        assertEquals("Раздел", book.passages.get(0).section);
+        for (int i = 0; i < book.toc.size(); i++) {
+            assertEquals(i == 4 ? 3 : i == 5 ? 4 : i, book.toc.get(i).firstPassageIndex);
+            assertTrue(book.toc.get(i).anchor);
+        }
+    }
+
+    @Test public void emptyAndRepeatedInlineAnchorsNeverPointToAnUnrelatedPassage()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#empty'>Пустой</a></li>"
+                + "<li><a href='a.xhtml#dupe'>Повтор</a></li>"
+                + "<li><a href='a.xhtml#outside'>Вне абзаца</a></li>"
+                + "<li><a href='a.xhtml#quoteEmpty'>Пустая цитата</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<p>Первый</p><p><span id='dupe'>Один</span></p>"
+                + "<p><a name='dupe'>Два</a></p>"
+                + "<p><a id='empty' name='empty'/></p>"
+                + "<blockquote id='quoteEmpty'></blockquote>"
+                + "<span id='outside'></span><p>Последний</p>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("unsafe-inline-anchors.epub", entries), "epub");
+        assertEquals(4, book.passages.size());
+        assertEquals(4, book.tocDeclaredEntries);
+        assertTrue(book.toc.isEmpty());
+    }
+
+    @Test public void epub2NcxResolvesNamedAnchorInsideHeadingAndSpanInsideParagraph()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OEBPS/book.opf'/></rootfiles></container>");
+        entries.put("OEBPS/book.opf", "<package><manifest>"
+                + "<item id='ncx' href='toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OEBPS/toc.ncx", "<ncx><navMap>"
+                + "<navPoint><navLabel><text>Заголовок</text></navLabel>"
+                + "<content src='a.xhtml#legacy-head'/></navPoint>"
+                + "<navPoint><navLabel><text>Второй текст</text></navLabel>"
+                + "<content src='a.xhtml#span-text'/></navPoint>"
+                + "</navMap></ncx>");
+        entries.put("OEBPS/a.xhtml", "<html><body>"
+                + "<h3><a name='legacy-head'>Глава</a></h3><p>Первый</p>"
+                + "<p><span id='span-text'>Второй</span> абзац</p>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("named-ncx.epub", entries), "epub");
+        assertEquals(2, book.passages.size());
+        assertEquals(2, book.tocDeclaredEntries);
+        assertEquals(2, book.toc.size());
+        assertEquals(0, book.toc.get(0).firstPassageIndex);
+        assertEquals(1, book.toc.get(1).firstPassageIndex);
+    }
+
     @Test public void allInvalidPublisherLinksRemainVisibleAsIncompleteTocCoverage()
             throws Exception {
         final Map<String, String> entries = new LinkedHashMap<>();
