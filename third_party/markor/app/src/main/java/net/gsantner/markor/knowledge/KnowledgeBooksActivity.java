@@ -14,6 +14,8 @@ import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.text.InputFilter;
 import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -199,6 +201,17 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
                 KnowledgeBookQuestionEvidence.MAX_QUESTION_CHARS)});
         query.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        query.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(final CharSequence s, final int start,
+                                                    final int count, final int after) { }
+            @Override public void onTextChanged(final CharSequence s, final int start,
+                                                final int before, final int count) { }
+            @Override public void afterTextChanged(final Editable changed) {
+                if (questionMode && !activeEvidenceQuestion.contentEquals(changed)) {
+                    invalidateQuestionEvidence();
+                }
+            }
+        });
         reader.addView(query);
         reader.addView(button("Поиск по книге", this::search));
         reader.addView(button("Подобрать фрагменты по вопросу (без ИИ)",
@@ -436,7 +449,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(book);
             return KnowledgeBookQuestionEvidence.find(text, question);
         }, evidence -> {
-            if (selected == null || !selected.file.getName().equals(book.file.getName())) return;
+            if (selected == null || !selected.file.getName().equals(book.file.getName())
+                    || !question.contentEquals(query.getText())) return;
             questionEvidence = evidence;
             activeEvidenceQuestion = question;
             questionMode = true;
@@ -469,7 +483,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             final KnowledgeBookText.Passage part = hit.passage;
             results.add(part);
             rows.add("Совпало " + hit.matchedTerms + " из " + questionEvidence.questionTerms
-                    + " значимых слов · " + part.section + " · " + part.unit + " "
+                    + " значимых слов · найдено: " + questionEvidence.matchedWords(hit)
+                    + (hit.matchedTerms == questionEvidence.questionTerms ? ""
+                    : " · нет в этом фрагменте: " + questionEvidence.missingWords(hit))
+                    + "\n" + part.section + " · " + part.unit + " "
                     + part.number + "\n" + KnowledgeBookSearchSnippet.preview(part.text, "", 240));
         }
         resultAdapter.clear();
@@ -483,9 +500,24 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 + "Нажмите фрагмент для повторной проверки оригинала.");
     }
 
+    private void invalidateQuestionEvidence() {
+        // An edited prompt must never leave an old result or export action looking current.
+        questionMode = false;
+        questionEvidence = null;
+        questionPage = Collections.emptyList();
+        activeEvidenceQuestion = "";
+        results.clear();
+        resultAdapter.clear();
+        previousPassages.setEnabled(false);
+        nextPassages.setEnabled(false);
+        evidenceWorksheetButton.setEnabled(false);
+        resultsStatus.setText("Вопрос изменён. Повторите подбор фрагментов по новому вопросу.");
+    }
+
     private void chooseQuestionWorksheetDestination() {
         if (busy || isAppAccessLocked() || selected == null || extracted == null
-                || !questionMode || questionPage.isEmpty()) return;
+                || !questionMode || questionPage.isEmpty()
+                || !activeEvidenceQuestion.contentEquals(query.getText())) return;
         final KnowledgeBookStore.Book book = selected;
         final String question = activeEvidenceQuestion;
         final int pageIndex = passagePageIndex;
@@ -516,7 +548,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     book.file.getName().substring(0, 64), checked, question, pageIndex);
         }, markdown -> {
             if (isAppAccessLocked() || !questionMode
-                    || !question.equals(activeEvidenceQuestion) || selected == null
+                    || !question.equals(activeEvidenceQuestion)
+                    || !question.contentEquals(query.getText()) || selected == null
                     || !selected.file.getName().equals(book.file.getName())) return;
             byte[] bytes = null;
             String token = null;

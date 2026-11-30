@@ -20,15 +20,22 @@ public class KnowledgeBookQuestionEvidenceTest {
         final KnowledgeBookQuestionEvidence.Summary summary = KnowledgeBookQuestionEvidence.find(
                 result(a, b, c), "Как нейросети распознают образы?");
         assertEquals(3, summary.questionTerms);
+        assertEquals(Arrays.asList("нейросети", "распознают", "образы"), summary.terms);
         assertEquals(3, summary.scannedPassages);
         assertEquals(3, summary.hits.size());
         assertSame(c, summary.hits.get(0).passage);
         assertEquals(3, summary.hits.get(0).matchedTerms);
+        assertEquals("нейросети, распознают, образы", summary.matchedWords(summary.hits.get(0)));
+        assertEquals("", summary.missingWords(summary.hits.get(0)));
         assertEquals(2, summary.hits.get(0).passageIndex);
         assertSame(a, summary.hits.get(1).passage);
         assertEquals(2, summary.hits.get(1).matchedTerms);
+        assertEquals("нейросети, образы", summary.matchedWords(summary.hits.get(1)));
+        assertEquals("распознают", summary.missingWords(summary.hits.get(1)));
         assertSame(b, summary.hits.get(2).passage);
         assertEquals(1, summary.hits.get(2).matchedTerms);
+        assertEquals("образы", summary.matchedWords(summary.hits.get(2)));
+        assertEquals("нейросети, распознают", summary.missingWords(summary.hits.get(2)));
         assertEquals("Нейросети распознают образы на основе данных.",
                 summary.hits.get(0).passage.text);
     }
@@ -47,6 +54,22 @@ public class KnowledgeBookQuestionEvidenceTest {
             assertEquals(i, summary.hits.get(i).passageIndex);
             assertEquals(1, summary.hits.get(i).matchedTerms);
         }
+    }
+
+    @Test public void coverageWordsAreImmutableOrderedAndNeverAddedFromSectionTitle()
+            throws Exception {
+        final KnowledgeBookQuestionEvidence.Summary summary = KnowledgeBookQuestionEvidence.find(
+                result(passage(1, "ЭНЕРГИЯ, энергия и тепло!"),
+                        passage(2, "Только энтропия.")), "Что такое ТЕПЛО энергия энтропия?");
+        assertEquals(Arrays.asList("тепло", "энергия", "энтропия"), summary.terms);
+        assertEquals("тепло, энергия", summary.matchedWords(summary.hits.get(0)));
+        assertEquals("энтропия", summary.missingWords(summary.hits.get(0)));
+        assertEquals("энтропия", summary.matchedWords(summary.hits.get(1)));
+        assertEquals("тепло, энергия", summary.missingWords(summary.hits.get(1)));
+        try {
+            summary.terms.add("ложный источник");
+            fail("Query terms were mutable");
+        } catch (UnsupportedOperationException expected) { /* Immutable prompt terms. */ }
     }
 
     @Test public void emptyOrUnmatchedQuestionNeverInventsASource() throws Exception {

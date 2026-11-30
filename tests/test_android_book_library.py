@@ -60,6 +60,24 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("HttpURLConnection", evidence)
         self.assertNotIn("SharedPreferences", evidence)
 
+    def test_question_coverage_is_explainable_and_stale_results_cannot_be_exported(self):
+        evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
+        worksheet = (JAVA / "KnowledgeBookQuestionWorksheet.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("private final int termMask", "Integer.bitCount(mask)",
+                          "Collections.unmodifiableList(new ArrayList<>(queryTerms))",
+                          "matchedWords(final Hit hit)", "missingWords(final Hit hit)"):
+            self.assertIn(invariant, evidence)
+        for invariant in ("Буквально найдены:", "Не найдены в этом фрагменте:",
+                          "evidence.matchedWords(hit)", "evidence.missingWords(hit)"):
+            self.assertIn(invariant, worksheet)
+        for invariant in ("query.addTextChangedListener(new TextWatcher()",
+                          "invalidateQuestionEvidence();", "questionEvidence.matchedWords(hit)",
+                          "questionEvidence.missingWords(hit)",
+                          "!question.contentEquals(query.getText())",
+                          "!activeEvidenceQuestion.contentEquals(query.getText())"):
+            self.assertIn(invariant, activity)
+
     def test_epub_xhtml_preformatted_code_is_bounded_and_source_linked(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
         citations = (JAVA / "KnowledgeBookCitation.java").read_text()

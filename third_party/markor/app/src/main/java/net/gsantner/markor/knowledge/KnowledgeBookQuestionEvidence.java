@@ -37,12 +37,15 @@ public final class KnowledgeBookQuestionEvidence {
         public final int passageIndex;
         /** Count of distinct query terms literally found in this passage's text. */
         public final int matchedTerms;
+        // A compact bitmask indexed by Summary.terms. Avoid per-hit copies of question text.
+        private final int termMask;
 
         private Hit(final KnowledgeBookText.Passage passage, final int index,
-                    final int matched) {
+                    final int mask) {
             this.passage = passage;
             passageIndex = index;
-            matchedTerms = matched;
+            termMask = mask;
+            matchedTerms = Integer.bitCount(mask);
         }
     }
 
@@ -50,11 +53,31 @@ public final class KnowledgeBookQuestionEvidence {
         public final List<Hit> hits;
         public final int questionTerms;
         public final int scannedPassages;
+        /** Significant words in the original query order, normalized only for literal matching. */
+        public final List<String> terms;
 
-        private Summary(final List<Hit> found, final int terms, final int scanned) {
+        private Summary(final List<Hit> found, final List<String> queryTerms, final int scanned) {
             hits = Collections.unmodifiableList(new ArrayList<>(found));
-            questionTerms = terms;
+            terms = Collections.unmodifiableList(new ArrayList<>(queryTerms));
+            questionTerms = terms.size();
             scannedPassages = scanned;
+        }
+
+        /** Exact matching words; an absent word is not evidence that its idea is absent. */
+        public String matchedWords(final Hit hit) { return describeWords(hit, true); }
+
+        /** Exact query words not present in this single fragment, not in the entire book. */
+        public String missingWords(final Hit hit) { return describeWords(hit, false); }
+
+        private String describeWords(final Hit hit, final boolean present) {
+            if (hit == null) return "";
+            final StringBuilder words = new StringBuilder();
+            for (int i = 0; i < terms.size(); i++) {
+                if (((hit.termMask & (1 << i)) != 0) != present) continue;
+                if (words.length() > 0) words.append(", ");
+                words.append(terms.get(i));
+            }
+            return words.toString();
         }
 
         public List<Hit> page(final int index) {
@@ -83,19 +106,21 @@ public final class KnowledgeBookQuestionEvidence {
                 throw new IOException("Book passage is unavailable");
             }
             final Set<String> words = words(part.text, false, querySet);
-            int matched = 0;
-            for (final String term : terms) if (words.contains(term)) matched++;
-            if (matched == 0) continue;
+            int mask = 0;
+            for (int j = 0; j < terms.size(); j++) {
+                if (words.contains(terms.get(j))) mask |= 1 << j;
+            }
+            if (mask == 0) continue;
             // Never offer an excerpt that the citation dialog and note writer cannot verify.
             if (part.text.length() > MAX_PASSAGE_CHARS) {
                 throw new IOException("Matching passage exceeds safe citation limit");
             }
-            found.add(new Hit(part, i, matched));
+            found.add(new Hit(part, i, mask));
         }
         // Ranking is fully explainable: number of matching distinct words, then book order.
         found.sort(Comparator.comparingInt((Hit hit) -> hit.matchedTerms).reversed()
                 .thenComparingInt(hit -> hit.passageIndex));
-        return new Summary(found, terms.size(), source.passages.size());
+        return new Summary(found, terms, source.passages.size());
     }
 
     private static List<String> questionTerms(final String question) throws IOException {

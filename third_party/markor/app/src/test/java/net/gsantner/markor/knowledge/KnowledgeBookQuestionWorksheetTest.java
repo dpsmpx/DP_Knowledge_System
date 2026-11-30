@@ -21,10 +21,22 @@ public class KnowledgeBookQuestionWorksheetTest {
         assertTrue(result.contains("## Исходный вопрос\n\nКак передаётся энергия?"));
         assertTrue(result.contains("## Мой предварительный ответ\n\n_Заполнить вручную"));
         assertTrue(result.contains("Совпало значимых слов:** 2 из 2"));
+        assertTrue(result.contains("**Буквально найдены:** передаётся, энергия"));
+        assertTrue(result.contains("**Не найдены в этом фрагменте:** —"));
         assertTrue(result.contains(KnowledgeBookNoteLink.create(HASH, source)));
         assertTrue(result.contains("Энергия передаётся по цепи."));
         assertFalse(result.contains("Ответ: Энергия"));
         assertFalse(result.contains("подтверждённый факт"));
+    }
+
+    @Test public void incompleteEvidenceNamesMissingLiteralWordsNotAnInventedAnswer()
+            throws Exception {
+        final String result = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
+                book(passage(1, "Энергия солнца.")), "Энергия и энтропия?", 0);
+        assertTrue(result.contains("**Совпало значимых слов:** 1 из 2"));
+        assertTrue(result.contains("**Буквально найдены:** энергия"));
+        assertTrue(result.contains("**Не найдены в этом фрагменте:** энтропия"));
+        assertTrue(result.contains("**Что именно он подтверждает или опровергает:** _заполнить вручную_"));
     }
 
     @Test public void onlyFirstFiveOfSelectedPageAreIncluded() throws Exception {
