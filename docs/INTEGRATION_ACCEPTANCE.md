@@ -7,7 +7,10 @@
 Кандидат объединяет цепочку [#7](https://github.com/dpsmpx/DP_Knowledge_System/pull/7) → [#76](https://github.com/dpsmpx/DP_Knowledge_System/pull/76) → [#292](https://github.com/dpsmpx/DP_Knowledge_System/pull/292) → [#293](https://github.com/dpsmpx/DP_Knowledge_System/pull/293) → [#294](https://github.com/dpsmpx/DP_Knowledge_System/pull/294) → [#295](https://github.com/dpsmpx/DP_Knowledge_System/pull/295) → [#296](https://github.com/dpsmpx/DP_Knowledge_System/pull/296) → [#298](https://github.com/dpsmpx/DP_Knowledge_System/pull/298).
 
 - **Не входит:** Stage 21 automatic backup/peer restore из draft #74; владелец отложил аппаратную приёмку (долг `QA-77`). **Полный пакет миграции #295 — отдельная ручная функция, не фоновый backup.**
-- **Не входит:** объединение DPKS с DPLearn, голосовой ввод и ещё не реализованные нейросетевые учебные сценарии issue #297.
+- **Не входит:** единый APK DPKS + DPLearn, копирование приватного Python-ядра,
+  голосовой ввод и нейросетевые учебные сценарии issue #297. **Отдельный
+  разрешённый эксперимент:** [ручной SAF-обмен v1](DPLEARN_BRIDGE.md) без
+  объединения приложений, автоматической синхронизации и оценок освоения.
 - Тестировать только **созданные специально синтетические заметки и книги**, без загрузки личного блокнота, паролей и реальных путей в CI, GitHub issues, логи или отчёты.
 - `PASS` автоматического теста не означает `PASS` на устройстве. Не переносить существующий установленный APK на другую подпись поверх данных пользователя; использовать отдельное тестовое устройство/профиль после проверки package ID и сертификата.
 

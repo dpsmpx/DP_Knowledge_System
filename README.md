@@ -23,7 +23,7 @@
 - `ksys/` — Python-ядро: Markdown, контролируемый язык, IR, валидация, импортер, журнал, вывод, диалог и запросы.
 - `bin/knowledge` — CLI текущего прототипа.
 - `docs/` — архитектура, модели данных, логика и ограничения.
-- [`docs/IDEAS.md`](docs/IDEAS.md) — идеи на будущее; **не дают разрешения на реализацию** (включая отложенное объединение с DPLearn).
+- [`docs/IDEAS.md`](docs/IDEAS.md) — идеи и решения владельца; запуск интеграции DPLearn разрешён по этапам. Первый ограниченный [контракт обмена](docs/DPLEARN_BRIDGE.md) не переносит ядро обучения в DPKS.
 - `tests/` — автоматические тесты на синтетических данных.
 - `demo/vault/` — **искусственно составленные примеры**, не настоящие пользовательские заметки.
 - `rules/`, `schemas/` — формальные правила и JSON Schema.
@@ -45,7 +45,7 @@ cp ks.example.json ks.json
 
 Android-приложение для управления крупной Markdown-библиотекой, редактором, поиском, связями и проверяемыми решениями. Интеграционная ветка объединяет Android-форк Markor, Python-ядро и журнал ручных решений, офлайн-индексацию, опциональные эмбеддинги M3, системную блокировку приложения, общие или зашифрованные заметки, SAF-миграцию, ручные обновления и библиотеку книг с цитатами. **Автоматическое принятие фактов запрещено**; исходник и интерпретация пользователя разделены.
 
-Стек [#7](https://github.com/dpsmpx/DP_Knowledge_System/pull/7) → [#76](https://github.com/dpsmpx/DP_Knowledge_System/pull/76) → [#292–296](https://github.com/dpsmpx/DP_Knowledge_System/pull/292) → [#298](https://github.com/dpsmpx/DP_Knowledge_System/pull/298) остаётся **кандидатом на интеграцию**, пока не пройдены реальные UI/SAF, приватные и аппаратные проверки. DPLearn не объединяется с DPKS без отдельного решения владельца. Подробности — [единая приёмка](docs/INTEGRATION_ACCEPTANCE.md), [план Android](docs/ANDROID_ROADMAP.md) и [книги](docs/BOOK_LIBRARY.md).
+Стек [#7](https://github.com/dpsmpx/DP_Knowledge_System/pull/7) → [#76](https://github.com/dpsmpx/DP_Knowledge_System/pull/76) → [#292–296](https://github.com/dpsmpx/DP_Knowledge_System/pull/292) → [#298](https://github.com/dpsmpx/DP_Knowledge_System/pull/298) остаётся **кандидатом на интеграцию**, пока не пройдены реальные UI/SAF, приватные и аппаратные проверки. Первый ручной обмен источником с DPLearn разрешён; единый APK пока не создаётся. Подробности — [единая приёмка](docs/INTEGRATION_ACCEPTANCE.md), [план Android](docs/ANDROID_ROADMAP.md), [книги](docs/BOOK_LIBRARY.md) и [контракт DPLearn](docs/DPLEARN_BRIDGE.md).
 
 ## Безопасность и происхождение
 

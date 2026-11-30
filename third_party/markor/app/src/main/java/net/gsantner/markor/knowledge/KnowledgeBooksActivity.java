@@ -90,6 +90,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private byte[] pendingCitation;
     private String pendingCitationName;
     private List<KnowledgeBookStore.Book> pendingCitationSources = Collections.emptyList();
+    private boolean pendingDPLearnTransfer;
     private KnowledgeBookNoteLink.Reference pendingSourceLink;
     private EditText activeAnnotationInput;
     private EditText activeDecisionChecksInput;
@@ -1079,12 +1080,60 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 .setItems(new String[]{"Только подтверждённая цитата",
                         "Цитата и моя аннотация",
                         "Черновик утверждения для проверки в DPKS",
-                        "Учебная карточка: мой вопрос и ответ"}, (dialog, choice) -> {
+                        "Учебная карточка: мой вопрос и ответ",
+                        "Передать выбранный фрагмент в DPLearn (JSON)"}, (dialog, choice) -> {
                     if (choice == 0) chooseNoteDestination(book, passage, null);
                     else if (choice == 1) promptAnnotation(book, passage);
                     else if (choice == 2) promptDecisionDraft(book, passage);
-                    else promptStudyCard(book, passage);
+                    else if (choice == 3) promptStudyCard(book, passage);
+                    else prepareDPLearnTransfer(book, passage);
                 }).show();
+    }
+
+    /** SAF-only, user-selected source transfer; never sends a full book or unlocks notes. */
+    private void prepareDPLearnTransfer(final KnowledgeBookStore.Book book,
+                                        final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked()) return;
+        execute("Проверяю оригинал перед передачей фрагмента…", () -> {
+            store.verify(book);
+            return KnowledgeLearnBridge.bookExcerpt(book.title,
+                    book.file.getName().substring(0, 64), passage);
+        }, payload -> {
+            if (isAppAccessLocked()) {
+                Arrays.fill(payload, (byte) 0);
+                return;
+            }
+            clearPendingCitation();
+            try {
+                pendingCitation = payload;
+                pendingCitationName = KnowledgeLearnBridge.suggestedName(
+                        book.file.getName().substring(0, 64), passage);
+                pendingCitationSources = Collections.singletonList(book);
+                pendingDPLearnTransfer = true;
+                new AlertDialog.Builder(this)
+                        .setTitle("Передать выбранный фрагмент в DPLearn?")
+                        .setMessage("Выбрана только эта цитата из «" + book.title + "» ("
+                                + passage.text.length() + " символов), её раздел, SHA-256 и "
+                                + "ссылка на оригинал. Файл JSON будет НЕЗАШИФРОВАННЫМ. "
+                                + "Вы сами выбираете место через SAF, затем импортируете его "
+                                + "в DPLearn. Приватные заметки и вся книга не передаются. "
+                                + "DPLearn не признаёт материал освоенным автоматически.")
+                        .setNegativeButton("Отмена", (dialog, which) -> clearPendingCitation())
+                        .setOnCancelListener(dialog -> clearPendingCitation())
+                        .setPositiveButton("Выбрать JSON-файл", (dialog, which) -> {
+                            if (isAppAccessLocked()) { clearPendingCitation(); return; }
+                            final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                            intent.addCategory(Intent.CATEGORY_OPENABLE);
+                            intent.setType("application/json");
+                            intent.putExtra(Intent.EXTRA_TITLE, pendingCitationName);
+                            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                            startActivityForResult(intent, CREATE_CITATION);
+                        }).show();
+            } catch (IOException | RuntimeException invalid) {
+                clearPendingCitation();
+                visibleResultStatus("Не удалось подготовить проверенный фрагмент для DPLearn.");
+            }
+        });
     }
 
     private void promptStudyCard(final KnowledgeBookStore.Book book,
@@ -1420,9 +1469,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void finishCitationExport(final int resultCode, @Nullable final Intent data) {
         final byte[] draft = pendingCitation;
         final List<KnowledgeBookStore.Book> sources = pendingCitationSources;
+        final boolean dplearn = pendingDPLearnTransfer;
         pendingCitation = null;
         pendingCitationName = null;
         pendingCitationSources = Collections.emptyList();
+        pendingDPLearnTransfer = false;
         final Uri destination = data == null ? null : data.getData();
         if (resultCode != Activity.RESULT_OK || destination == null || draft == null
                 || sources.isEmpty() || isAppAccessLocked() || busy
@@ -1445,7 +1496,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             } finally {
                 Arrays.fill(draft, (byte) 0);
             }
-        }, written -> visibleResultStatus("Markdown сохранён в выбранный .md. "
+        }, written -> visibleResultStatus(dplearn
+                ? "Фрагмент сохранён в открытом JSON. Импортируйте файл в DPLearn вручную."
+                : "Markdown сохранён в выбранный .md. "
                 + "Для появления в библиотеке заметок обновите индекс DPKS."));
     }
 
@@ -1454,6 +1507,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         pendingCitation = null;
         pendingCitationName = null;
         pendingCitationSources = Collections.emptyList();
+        pendingDPLearnTransfer = false;
     }
 
     private void confirmRemove(final KnowledgeBookStore.Book book) {
