@@ -20,6 +20,8 @@ public final class KnowledgeBookMetadata {
     private static final int MAX_PART_BYTES = 256_000;
     private static final int MAX_OPF_BYTES = 1_048_576;
     private static final int MAX_VALUE_CHARS = 240;
+    private static final int MAX_XHTML_METADATA_DEPTH = 256;
+    private static final String XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 
     public static final class Fields {
         public final String title;
@@ -53,6 +55,13 @@ public final class KnowledgeBookMetadata {
         }
         if ("fb2".equals(extension)) {
             final MetadataHandler handler = new MetadataHandler("FictionBook", "fb2");
+            try (FileInputStream input = new FileInputStream(source)) {
+                KnowledgeBookText.parseXml(input, handler);
+            }
+            return handler.result();
+        }
+        if ("xhtml".equals(extension)) {
+            final XhtmlMetadataHandler handler = new XhtmlMetadataHandler();
             try (FileInputStream input = new FileInputStream(source)) {
                 KnowledgeBookText.parseXml(input, handler);
             }
@@ -112,6 +121,106 @@ public final class KnowledgeBookMetadata {
             if ("rootfile".equals(tag(local, qname)) && path == null) {
                 path = attrs.getValue("full-path");
             }
+        }
+    }
+
+    /** Only document-declared XHTML head fields; not proof of the book's edition or author. */
+    private static final class XhtmlMetadataHandler extends DefaultHandler {
+        int depth;
+        boolean inHead;
+        boolean inTitle;
+        boolean seenHead;
+        boolean seenBody;
+        boolean seenTitle;
+        boolean moreAuthors;
+        String title;
+        String language;
+        final StringBuilder titleText = new StringBuilder();
+        final List<String> authors = new ArrayList<>();
+
+        @Override public void startElement(final String uri, final String local,
+                                           final String qname, final Attributes attrs)
+                throws SAXException {
+            depth++;
+            if (depth > MAX_XHTML_METADATA_DEPTH) {
+                throw new SAXException("XHTML bibliography nesting limit");
+            }
+            final String element = tag(local, qname);
+            if (depth == 1) {
+                if (!"html".equals(element) || !XHTML_NAMESPACE.equals(uri)) {
+                    throw new SAXException("Wrong XHTML bibliography root");
+                }
+                final String regular = safeValue(attrs.getValue("lang"));
+                final String xml = safeValue(attrs.getValue(
+                        "http://www.w3.org/XML/1998/namespace", "lang"));
+                if (regular != null && xml != null && !regular.equalsIgnoreCase(xml)) {
+                    throw new SAXException("Conflicting XHTML languages");
+                }
+                language = xml == null ? regular : xml;
+            } else if (inTitle) {
+                throw new SAXException("XHTML title cannot contain markup");
+            } else if (depth == 2 && "head".equals(element)) {
+                if (seenHead || seenBody || !XHTML_NAMESPACE.equals(uri)) {
+                    throw new SAXException("Invalid XHTML head");
+                }
+                seenHead = true;
+                inHead = true;
+            } else if (depth == 2 && "body".equals(element)) {
+                if (seenBody || !XHTML_NAMESPACE.equals(uri)) {
+                    throw new SAXException("Invalid XHTML body");
+                }
+                seenBody = true;
+            } else if (depth == 3 && inHead && XHTML_NAMESPACE.equals(uri)) {
+                if ("title".equals(element)) {
+                    if (seenTitle) throw new SAXException("Duplicate XHTML title");
+                    seenTitle = true;
+                    inTitle = true;
+                    titleText.setLength(0);
+                } else if ("meta".equals(element)
+                        && "author".equalsIgnoreCase(attrs.getValue("name"))) {
+                    final String author = safeValue(attrs.getValue("content"));
+                    if (author != null && !authors.contains(author)) {
+                        if (authors.size() < 3) authors.add(author);
+                        else moreAuthors = true;
+                    }
+                }
+            }
+        }
+
+        @Override public void characters(final char[] chars, final int start, final int length)
+                throws SAXException {
+            if (!inTitle) return;
+            if (length > MAX_VALUE_CHARS - titleText.length()) {
+                throw new SAXException("XHTML title exceeds length limit");
+            }
+            titleText.append(chars, start, length);
+        }
+
+        @Override public void endElement(final String uri, final String local,
+                                         final String qname) {
+            if (inTitle && depth == 3) {
+                title = MetadataHandler.safeText(titleText.toString());
+                inTitle = false;
+                titleText.setLength(0);
+            } else if (inHead && depth == 2) {
+                inHead = false;
+            }
+            depth--;
+        }
+
+        private static String safeValue(final String raw) throws SAXException {
+            if (raw == null) return null;
+            if (raw.length() > MAX_VALUE_CHARS) {
+                throw new SAXException("XHTML bibliographic field exceeds length limit");
+            }
+            return MetadataHandler.safeText(raw);
+        }
+
+        Fields result() throws IOException {
+            if (!seenBody) throw new IOException("XHTML body missing");
+            final String authorText = authors.isEmpty() ? null
+                    : String.join(", ", authors) + (moreAuthors ? ", …" : "");
+            return new Fields(title, authorText, language, null, null);
         }
     }
 

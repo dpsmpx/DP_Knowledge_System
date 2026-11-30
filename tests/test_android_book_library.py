@@ -351,8 +351,22 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('MAX_VALUE_CHARS = 240', metadata)
         self.assertIn('path.size() >= 16', metadata)
         self.assertIn('Thread.currentThread().isInterrupted()', parser)
-        self.assertNotIn('http://', metadata)
+        # The XHTML XML namespace is a URI identifier, not a network request.
+        self.assertNotIn('openConnection(', metadata)
+        self.assertNotIn('HttpURLConnection', metadata)
         self.assertNotIn('HttpsURLConnection', metadata)
+
+    def test_xhtml_bibliography_uses_bounded_self_declared_head_fields(self):
+        metadata = (JAVA / "KnowledgeBookMetadata.java").read_text()
+        self.assertIn('if ("xhtml".equals(extension))', metadata)
+        self.assertIn('new XhtmlMetadataHandler()', metadata)
+        self.assertIn('XHTML_NAMESPACE.equals(uri)', metadata)
+        self.assertIn('"head".equals(element)', metadata)
+        self.assertIn('"author".equalsIgnoreCase(attrs.getValue("name"))', metadata)
+        self.assertIn('Duplicate XHTML title', metadata)
+        self.assertIn('Conflicting XHTML languages', metadata)
+        self.assertIn('XHTML body missing', metadata)
+        self.assertIn('MetadataHandler.safeText(', metadata)
 
     def test_pdf_bibliography_reuses_bounded_private_pdf_parser(self):
         pdf = (JAVA / "KnowledgePdfText.java").read_text()

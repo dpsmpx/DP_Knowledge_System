@@ -78,6 +78,76 @@ public class KnowledgeBookMetadataTest {
         assertFalse(KnowledgeBookMetadata.read(write("plain.md", "# Hi\nText"), "md").hasFields());
     }
 
+    @Test public void xhtmlBibliographyUsesOnlyHeadAndDocumentDeclaredLanguage()
+            throws Exception {
+        final File source = write("manual.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml' "
+                + "xmlns:xml='http://www.w3.org/XML/1998/namespace' lang='ru' xml:lang='ru'>"
+                + "<head><title>  Руководство &amp; материалы </title>"
+                + "<meta name='author' content=' Анна  Иванова '/>"
+                + "<meta name='author' content='Борис\u202e Петров'/>"
+                + "<meta name='author' content='Анна Иванова'/>"
+                + "<meta name='viewport' content='unrelated'/>"
+                + "<link rel='stylesheet' href='https://invalid.test/never-fetched.css'/></head>"
+                + "<body><h1>Другое название</h1><p>Текст книги.</p>"
+                + "<meta name='author' content='Не из head'/></body></html>");
+        final KnowledgeBookMetadata.Fields metadata = KnowledgeBookMetadata.read(source, "xhtml");
+        assertEquals("Руководство & материалы", metadata.title);
+        assertEquals("Анна Иванова, Борис Петров", metadata.authors);
+        assertEquals("ru", metadata.language);
+        assertNull(metadata.publisher);
+        assertNull(metadata.date);
+        assertEquals(1, KnowledgeBookText.extract(source, "xhtml").passages.size());
+    }
+
+    @Test public void xhtmlWithoutHeadDoesNotInventBibliography() throws Exception {
+        final KnowledgeBookMetadata.Fields empty = KnowledgeBookMetadata.read(
+                write("no-head.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                        + "<body><h2>Раздел</h2><p>Абзац</p></body></html>"), "xhtml");
+        assertFalse(empty.hasFields());
+        final KnowledgeBookMetadata.Fields languageOnly = KnowledgeBookMetadata.read(
+                write("only-lang.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml' "
+                        + "xml:lang='en-GB'><body><p>Text</p></body></html>"), "xhtml");
+        assertEquals("en-GB", languageOnly.language);
+        assertNull(languageOnly.title);
+        assertNull(languageOnly.authors);
+    }
+
+    @Test public void xhtmlAuthorListIsBoundedAndNeverReadsBodyMeta() throws Exception {
+        final File book = write("authors.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                + "<head><meta name='author' content='A'/><meta name='author' content='B'/>"
+                + "<meta name='author' content='C'/><meta name='author' content='D'/></head>"
+                + "<body><meta name='author' content='Wrong'/><p>Text</p></body></html>");
+        assertEquals("A, B, C, …", KnowledgeBookMetadata.read(book, "xhtml").authors);
+    }
+
+    @Test public void xhtmlMetadataRejectsConflictsOverflowAndUnsafeXml() throws Exception {
+        final String ns = "http://www.w3.org/1999/xhtml";
+        reject(write("foreign.xhtml", "<html><head><title>False</title></head>"
+                + "<body><p>Text</p></body></html>"), "xhtml");
+        reject(write("conflict.xhtml", "<html xmlns='" + ns + "' lang='en' xml:lang='ru'>"
+                + "<body><p>Text</p></body></html>"), "xhtml");
+        reject(write("duplicate-title.xhtml", "<html xmlns='" + ns + "'><head>"
+                + "<title>First</title><title>Second</title></head>"
+                + "<body><p>Text</p></body></html>"), "xhtml");
+        reject(write("nested-title.xhtml", "<html xmlns='" + ns + "'><head>"
+                + "<title>First <em>Second</em></title></head>"
+                + "<body><p>Text</p></body></html>"), "xhtml");
+        reject(write("huge-title.xhtml", "<html xmlns='" + ns + "'><head><title>"
+                + "T".repeat(241) + "</title></head><body><p>Text</p></body></html>"), "xhtml");
+        reject(write("huge-author.xhtml", "<html xmlns='" + ns + "'><head>"
+                + "<meta name='author' content='" + "A".repeat(241) + "'/></head>"
+                + "<body><p>Text</p></body></html>"), "xhtml");
+        reject(write("no-body.xhtml", "<html xmlns='" + ns + "'>"
+                + "<head><title>Unattached</title></head></html>"), "xhtml");
+        reject(write("xxe-metadata.xhtml", "<!DOCTYPE html [<!ENTITY spy SYSTEM 'file:///etc/passwd'>]>"
+                + "<html xmlns='" + ns + "'><head><title>&spy;</title></head>"
+                + "<body><p>Text</p></body></html>"), "xhtml");
+        reject(write("bad-xml.xhtml", "<html xmlns='" + ns + "'><head><title>Unclosed"), "xhtml");
+        reject(write("deep-xhtml.xhtml", "<html xmlns='" + ns + "'><body>"
+                + "<div>".repeat(257) + "<p>Text</p>" + "</div>".repeat(257)
+                + "</body></html>"), "xhtml");
+    }
+
     @Test public void rejectExternalEntitiesOversizedFieldsAndZipTraversal() throws Exception {
         reject(write("attack.fb2", "<?xml version='1.0'?>"
                 + "<!DOCTYPE FictionBook [<!ENTITY spy SYSTEM 'file:///etc/passwd'>]>"
