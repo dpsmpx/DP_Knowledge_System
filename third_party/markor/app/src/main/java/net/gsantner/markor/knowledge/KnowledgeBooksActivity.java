@@ -71,6 +71,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView collectionStatus;
     private TextView bookTitle;
     private TextView readingPosition;
+    private TextView readThroughPosition;
     private TextView epubTocCoverage;
     private Button resumeButton;
     private Button epubTocButton;
@@ -174,6 +175,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
         resumeButton.setEnabled(false);
         reader.addView(resumeButton);
+        readThroughPosition = label("", 13);
+        reader.addView(readThroughPosition);
+        reader.addView(button("Прогресс чтения…", this::showReadThroughActions));
         reader.addView(button("Закладки этой книги", this::showBookmarks));
         query = new EditText(this);
         query.setSingleLine(true);
@@ -798,6 +802,106 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     + " · " + passage.unit + " " + passage.number
                     + ". Это не отметка об освоении или прочтении всей книги.");
         }
+        final KnowledgeBookReadThrough.Checked marked = savedReadThrough(book, text);
+        if (marked == null) {
+            readThroughPosition.setText("Действительной ручной отметки прочтения пока нет.");
+        } else {
+            readThroughPosition.setText("Отмечено прочитанным вручную до фрагмента "
+                    + marked.ordinal + " из " + marked.total + ": "
+                    + marked.passage.section + ". Это счёт извлечённых фрагментов, "
+                    + "не страниц и не освоенных знаний.");
+        }
+    }
+
+    @Nullable
+    private KnowledgeBookReadThrough.Checked savedReadThrough(
+            final KnowledgeBookStore.Book book, final KnowledgeBookText.Result text) {
+        final String key = KnowledgeBookReadThrough.key(book.file.getName());
+        if (key == null || text == null) return null;
+        try {
+            final String stored = getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                    .getString(key, null);
+            return KnowledgeBookReadThrough.resolve(book.file.getName(), text, stored);
+        } catch (IOException | ClassCastException invalid) {
+            return null;
+        }
+    }
+
+    private void showReadThroughActions() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        new AlertDialog.Builder(this).setTitle("Ручная отметка чтения")
+                .setMessage("Только вы решаете, какой текст прочитан. Это не время чтения, "
+                        + "не издательские страницы и не подтверждение знаний.")
+                .setItems(new String[]{"Отметить до последнего открытого фрагмента",
+                        "Сбросить ручную отметку"}, (dialog, choice) -> {
+                    if (choice == 0) {
+                        final KnowledgeBookText.Passage opened = savedReadingPassage(book, text);
+                        if (opened == null) {
+                            visibleResultStatus("Откройте проверяемый фрагмент книги, "
+                                    + "затем отдельно подтвердите его прочтение.");
+                        } else confirmMarkReadThrough(book, text, opened);
+                    } else confirmClearReadThrough(book, text);
+                }).setNegativeButton("Закрыть", null).show();
+    }
+
+    private void confirmMarkReadThrough(final KnowledgeBookStore.Book book,
+                                        final KnowledgeBookText.Result text,
+                                        final KnowledgeBookText.Passage passage) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final int ordinal = text.passages.indexOf(passage) + 1;
+        if (ordinal <= 0) return;
+        new AlertDialog.Builder(this).setTitle("Отметить прочитанным?")
+                .setMessage("Отметить вручную фрагменты 1–" + ordinal + " из "
+                        + text.passages.size() + " извлечённых фрагментов? "
+                        + "Это заменит прежнюю отметку и не изменит исходную книгу, "
+                        + "заметки или журнал решений.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Отметить", (dialog, which) -> {
+                    if (isAppAccessLocked()) return;
+                    execute("Сверяю оригинал перед ручной отметкой…", () -> {
+                        store.verify(book);
+                        final String uri = KnowledgeBookReadThrough.checkpoint(
+                                book.file.getName(), text, passage);
+                        final KnowledgeBookReadThrough.Checked checked =
+                                KnowledgeBookReadThrough.resolve(book.file.getName(), text, uri);
+                        if (checked == null || checked.passage != passage) {
+                            throw new IOException("Неоднозначный или устаревший фрагмент");
+                        }
+                        return uri;
+                    }, uri -> {
+                        if (isAppAccessLocked() || selected == null
+                                || !selected.file.getName().equals(book.file.getName())) return;
+                        final String key = KnowledgeBookReadThrough.key(book.file.getName());
+                        if (key == null) return;
+                        getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                                .edit().putString(key, uri).apply();
+                        updateReadingPosition(book, text);
+                        visibleResultStatus("Ручная отметка прочтения сохранена.");
+                    });
+                }).show();
+    }
+
+    private void confirmClearReadThrough(final KnowledgeBookStore.Book book,
+                                         final KnowledgeBookText.Result text) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        new AlertDialog.Builder(this).setTitle("Сбросить отметку чтения?")
+                .setMessage("Удалится только ручная отметка этой книги. "
+                        + "Последний открытый фрагмент, закладки и заметки сохранятся.")
+                .setNegativeButton("Отмена", null)
+                .setPositiveButton("Сбросить", (dialog, which) -> {
+                    if (isAppAccessLocked() || selected == null
+                            || !selected.file.getName().equals(book.file.getName())) return;
+                    final String key = KnowledgeBookReadThrough.key(book.file.getName());
+                    if (key == null) return;
+                    getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
+                            .edit().remove(key).apply();
+                    updateReadingPosition(book, text);
+                    visibleResultStatus("Ручная отметка удалена.");
+                }).show();
     }
 
     private void resumeReading() {
@@ -1601,6 +1705,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     final String key = KnowledgeBookReadingPosition.key(book.file.getName());
                     if (key != null) getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE)
                             .edit().remove(key).apply();
+                    final String readThroughKey = KnowledgeBookReadThrough.key(book.file.getName());
+                    if (readThroughKey != null) getSharedPreferences(
+                            PROGRESS_PREFERENCES, MODE_PRIVATE)
+                            .edit().remove(readThroughKey).apply();
                     final String bookmarksKey = KnowledgeBookBookmarks.key(book.file.getName());
                     if (bookmarksKey != null) getSharedPreferences(
                             KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
