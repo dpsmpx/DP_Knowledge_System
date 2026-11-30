@@ -487,12 +487,17 @@ public final class KnowledgeBookText {
         int chars;
 
         void add(final String section, final int number, final String text) throws IOException {
+            add(section, number, text, "абзац");
+        }
+
+        void add(final String section, final int number, final String text,
+                 final String unit) throws IOException {
             if (text.isEmpty()) return;
             chars += text.length();
             if (chars > MAX_TEXT_CHARS || passages.size() >= MAX_PASSAGES) {
                 throw new IOException("Book text exceeds analysis limit");
             }
-            passages.add(new Passage(section, number, text));
+            passages.add(new Passage(section, number, text, unit));
         }
 
         /** Count XHTML IDs independently of readable passages: even an empty duplicate is unsafe. */
@@ -921,6 +926,8 @@ public final class KnowledgeBookText {
         DetachedPagebreak detachedPagebreak;
         int xhtmlDepth;
         int xhtmlBodyDepth;
+        int xhtmlTableDepth;
+        int xhtmlRowDepth;
         int ignored;
         boolean rootSeen;
         boolean fbBody;
@@ -955,7 +962,9 @@ public final class KnowledgeBookText {
             }
             if ("standalone-xhtml".equals(type)
                     && ("body".equals(element) || "p".equals(element)
-                    || "li".equals(element) || element.matches("h[1-6]"))
+                    || "li".equals(element) || element.matches("h[1-6]")
+                    || "table".equals(element) || "caption".equals(element)
+                    || "tr".equals(element) || "td".equals(element) || "th".equals(element))
                     && !XHTML_NAMESPACE.equals(uri)) {
                 throw new SAXException("Non-XHTML text structure");
             }
@@ -968,6 +977,29 @@ public final class KnowledgeBookText {
                 xhtmlDepth++;
                 if ("body".equals(element) && xhtmlBodyDepth == 0) {
                     xhtmlBodyDepth = xhtmlDepth;
+                }
+                if ("table".equals(element) && xhtmlBodyDepth > 0 && ignored == 0) {
+                    if (xhtmlTableDepth != 0 || capturing != null) {
+                        throw new SAXException("Nested table or table inside readable text");
+                    }
+                    xhtmlTableDepth = xhtmlDepth;
+                } else if ("tr".equals(element) && xhtmlTableDepth > 0 && ignored == 0) {
+                    if (xhtmlRowDepth != 0 || capturing != null) {
+                        throw new SAXException("Nested XHTML table row");
+                    }
+                    xhtmlRowDepth = xhtmlDepth;
+                }
+                if (xhtmlTableDepth != 0
+                        && xhtmlDepth - xhtmlTableDepth > MAX_EPUB_CONTAINER_DEPTH) {
+                    throw new SAXException("XHTML table nesting limit");
+                }
+                if (xhtmlTableDepth != 0 && ("td".equals(element) || "th".equals(element))
+                        && (xhtmlRowDepth == 0 || xhtmlDepth != xhtmlRowDepth + 1)) {
+                    throw new SAXException("XHTML table cell outside direct row");
+                }
+                if (xhtmlTableDepth != 0 && "caption".equals(element)
+                        && (xhtmlRowDepth != 0 || xhtmlDepth != xhtmlTableDepth + 1)) {
+                    throw new SAXException("XHTML table caption outside direct table");
                 }
                 final String id = attrs.getValue("id");
                 collector.noteAnchorId(xhtmlPath, id);
@@ -1010,17 +1042,22 @@ public final class KnowledgeBookText {
                 if (ignored == 0 && capturing == null && id != null
                         && ("div".equals(element) || "section".equals(element)
                         || "article".equals(element) || "aside".equals(element)
-                        || "blockquote".equals(element))
+                        || "blockquote".equals(element) || "table".equals(element))
                         && xhtmlDepth <= MAX_EPUB_CONTAINER_DEPTH
                         && openContainers.size() < MAX_EPUB_CONTAINER_DEPTH) {
                     openContainers.push(new ContainerAnchor(id, xhtmlDepth));
                 }
             }
             if ("script".equals(element) || "style".equals(element)) ignored++;
+            final boolean tableCell = xhtmlPath != null && xhtmlRowDepth > 0
+                    && xhtmlDepth == xhtmlRowDepth + 1
+                    && ("td".equals(element) || "th".equals(element));
+            final boolean tableCaption = xhtmlPath != null && xhtmlTableDepth > 0
+                    && xhtmlDepth == xhtmlTableDepth + 1 && "caption".equals(element);
             final boolean block = "docx".equals(type) ? "p".equals(element)
                     : "p".equals(element) || "v".equals(element) || "li".equals(element)
                     || "subtitle".equals(element) || element.matches("h[1-6]");
-            if (block && capturing == null
+            if ((block || tableCell || tableCaption) && capturing == null && ignored == 0
                     && (xhtmlPath == null || xhtmlBodyDepth > 0)) {
                 if (xhtmlPath != null && ("subtitle".equals(element)
                         || element.matches("h[1-6]"))) awaitingHeadingAnchors.clear();
@@ -1029,6 +1066,10 @@ public final class KnowledgeBookText {
                 pendingAnchors.clear();
                 if (xhtmlPath != null && ignored == 0) addPendingAnchor(attrs.getValue("id"));
                 if (pagebreakForParagraph != null) addPendingAnchor(pagebreakForParagraph);
+            } else if (xhtmlPath != null && capturing != null && isTableUnit(capturing)
+                    && ("p".equals(element) || "li".equals(element)
+                    || "div".equals(element))) {
+                text.append(' ');
             } else if (xhtmlPath != null && capturing != null && ignored == 0
                     && ("a".equals(element) || "span".equals(element))) {
                 // These anchors belong to the containing readable passage or heading.
@@ -1049,6 +1090,11 @@ public final class KnowledgeBookText {
             if (attribute == null || attribute.length() > MAX_SECTION_CHARS) return false;
             return (" " + attribute.trim().replaceAll("\\s+", " ") + " ")
                     .contains(" " + expected + " ");
+        }
+
+        private static boolean isTableUnit(final String element) {
+            return "td".equals(element) || "th".equals(element)
+                    || "caption".equals(element);
         }
 
         @Override public void characters(final char[] ch, final int start, final int length)
@@ -1093,7 +1139,10 @@ public final class KnowledgeBookText {
                             awaitingHeadingAnchors.addAll(pendingAnchors);
                         }
                     } else {
-                        try { collector.add(section, ++number, value); }
+                        final String unit = "caption".equals(element) ? "подпись таблицы"
+                                : ("td".equals(element) || "th".equals(element))
+                                ? "ячейка" : "абзац";
+                        try { collector.add(section, ++number, value, unit); }
                         catch (IOException limit) { throw new SAXException(limit); }
                         if (xhtmlPath != null) {
                             final int index = collector.passages.size() - 1;
@@ -1116,6 +1165,10 @@ public final class KnowledgeBookText {
                 capturing = null;
                 text.setLength(0);
                 pendingAnchors.clear();
+            } else if (capturing != null && isTableUnit(capturing)
+                    && ("p".equals(element) || "li".equals(element)
+                    || "div".equals(element))) {
+                text.append(' ');
             }
             if (("script".equals(element) || "style".equals(element)) && ignored > 0) ignored--;
             if ("fb2".equals(type) && "title".equals(element)) fbTitle = false;
@@ -1145,6 +1198,12 @@ public final class KnowledgeBookText {
                 }
                 if ("body".equals(element) && xhtmlBodyDepth == xhtmlDepth) {
                     xhtmlBodyDepth = 0;
+                }
+                if ("tr".equals(element) && xhtmlRowDepth == xhtmlDepth) {
+                    xhtmlRowDepth = 0;
+                }
+                if ("table".equals(element) && xhtmlTableDepth == xhtmlDepth) {
+                    xhtmlTableDepth = 0;
                 }
                 xhtmlDepth--;
             }

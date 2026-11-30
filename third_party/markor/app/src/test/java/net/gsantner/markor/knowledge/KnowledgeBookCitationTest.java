@@ -54,6 +54,24 @@ public class KnowledgeBookCitationTest {
                 KnowledgeBookCitation.suggestedName(sha, passage));
     }
 
+    @Test public void tableCellsAndCaptionsAreLabeledAsExtractedUnits() throws Exception {
+        final String sha = "c".repeat(64);
+        final KnowledgeBookText.Passage cell = new KnowledgeBookText.Passage(
+                "Измерения", 4, "Значение | 42", "ячейка");
+        final String cellNote = KnowledgeBookCitation.markdown("Данные.xhtml", sha, cell);
+        assertTrue(cellNote.contains("**Раздел:** Измерения"));
+        assertTrue(cellNote.contains("**Ячейка:** 4"));
+        assertTrue(cellNote.contains("Значение \\| 42"));
+        assertEquals("book-quote-cccccccccccc-cell4.md",
+                KnowledgeBookCitation.suggestedName(sha, cell));
+        final KnowledgeBookText.Passage caption = new KnowledgeBookText.Passage(
+                "Измерения", 1, "Таблица 1", "подпись таблицы");
+        final String captionNote = KnowledgeBookCitation.markdown("Данные.xhtml", sha, caption);
+        assertTrue(captionNote.contains("**Подпись таблицы:** 1"));
+        assertEquals("book-quote-cccccccccccc-caption1.md",
+                KnowledgeBookCitation.suggestedName(sha, caption));
+    }
+
     @Test public void sourceHashDetectsTamperingBeforeCitationExport() throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("books"));
         final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(

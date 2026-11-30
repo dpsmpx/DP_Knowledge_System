@@ -10,6 +10,22 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_epub_xhtml_table_cells_have_bounded_source_linked_units(self):
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        citations = (JAVA / "KnowledgeBookCitation.java").read_text()
+        for invariant in ('xhtmlTableDepth', 'xhtmlRowDepth',
+                          'Nested table or table inside readable text',
+                          'XHTML table cell outside direct row',
+                          'XHTML table nesting limit',
+                          '|| "table".equals(element)',
+                          '"подпись таблицы"', '"ячейка"'):
+            self.assertIn(invariant, parser)
+        self.assertIn('"ячейка".equals(passage.unit)', links)
+        self.assertIn('"подпись таблицы".equals(passage.unit)', links)
+        self.assertIn('"ячейка".equals(quote.unit) ? "Ячейка"', citations)
+        self.assertIn('"подпись таблицы".equals(quote.unit) ? "Подпись таблицы"', citations)
+
     def test_standalone_xhtml_is_saf_only_and_source_identity_bound(self):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         parser = (JAVA / "KnowledgeBookText.java").read_text()

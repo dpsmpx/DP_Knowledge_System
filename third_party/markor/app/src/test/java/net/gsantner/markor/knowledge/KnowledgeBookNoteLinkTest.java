@@ -28,6 +28,24 @@ public class KnowledgeBookNoteLinkTest {
                 book, KnowledgeBookNoteLink.parse(uri)));
     }
 
+    @Test public void tableCellLinkCannotBeReusedForAParagraphOrChangedCell() throws Exception {
+        final KnowledgeBookText.Passage cell = new KnowledgeBookText.Passage(
+                "Таблица", 2, "42", "ячейка");
+        final KnowledgeBookNoteLink.Reference ref = KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, cell));
+        assertNotNull(ref);
+        final KnowledgeBookText.Result current = new KnowledgeBookText.Result(Arrays.asList(
+                new KnowledgeBookText.Passage("Таблица", 2, "42"),
+                cell,
+                new KnowledgeBookText.Passage("Таблица", 2, "43", "ячейка")));
+        assertSame(cell, KnowledgeBookNoteLink.findVerifiedPassage(current, ref));
+        try {
+            KnowledgeBookNoteLink.findVerifiedPassage(new KnowledgeBookText.Result(Arrays.asList(
+                    new KnowledgeBookText.Passage("Таблица", 2, "42"))), ref);
+            fail("A paragraph must not masquerade as a verified table cell");
+        } catch (IOException expected) { /* Unit is part of the fingerprint. */ }
+    }
+
     @Test public void changedSourceDoesNotMasqueradeAsVerifiedCitation() throws Exception {
         final KnowledgeBookText.Passage original = new KnowledgeBookText.Passage(
                 "Глава", 1, "Важный текст");

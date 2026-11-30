@@ -908,6 +908,100 @@ public class KnowledgeBookTextTest {
         assertTrue(store.list().isEmpty());
     }
 
+    @Test public void standaloneXhtmlTableCellsAndCaptionAreDistinctCitablePassages()
+            throws Exception {
+        final String source = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                + "<h2>Данные</h2><table id='table'>"
+                + "<caption id='caption'>Таблица <em>1</em></caption>"
+                + "<thead><tr><th>Показатель</th><th>Значение</th></tr></thead>"
+                + "<tbody><tr><td id='name'>Масса <em>тела</em></td>"
+                + "<td><p>Первый</p><p>Второй</p></td></tr>"
+                + "<tr><td/><td>Третий<br/>элемент</td></tr></tbody>"
+                + "</table><p>После таблицы</p></body></html>";
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                write("table.xhtml", source), "xhtml");
+        assertEquals(7, book.passages.size());
+        assertEquals("Данные", book.passages.get(0).section);
+        assertEquals("подпись таблицы", book.passages.get(0).unit);
+        assertEquals("Таблица 1", book.passages.get(0).text);
+        assertEquals("ячейка", book.passages.get(1).unit);
+        assertEquals("Показатель", book.passages.get(1).text);
+        assertEquals("Значение", book.passages.get(2).text);
+        assertEquals("Масса тела", book.passages.get(3).text);
+        assertEquals("Первый Второй", book.passages.get(4).text);
+        assertEquals("Третий элемент", book.passages.get(5).text);
+        assertEquals("абзац", book.passages.get(6).unit);
+        assertEquals("После таблицы", book.passages.get(6).text);
+        assertEquals(7, book.passages.get(6).number);
+        assertEquals(1, book.search("Третий", 5).size());
+        assertEquals("table.xhtml — Данные, ячейка 6",
+                book.passages.get(5).citation("table.xhtml"));
+    }
+
+    @Test public void epubTocCanResolveUniqueTableCellAndCaptionAnchors() throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#table'>Таблица целиком</a></li>"
+                + "<li><a href='a.xhtml#cap'>Подпись</a></li>"
+                + "<li><a href='a.xhtml#cell'>Ячейка</a></li>"
+                + "<li><a href='a.xhtml#inside'>Внутри ячейки</a></li>"
+                + "<li><a href='a.xhtml#duplicate'>Дубликат</a></li>"
+                + "<li><a href='a.xhtml#emptyTable'>Пустая таблица</a></li>"
+                + "</ol></nav><nav epub:type='page-list'><ol>"
+                + "<li><a href='a.xhtml#cell'>12</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><table id='table'>"
+                + "<caption id='cap'>Измерения</caption>"
+                + "<tr><td id='cell'>42<span id='inside'> единицы</span></td>"
+                + "<td id='duplicate'>100</td></tr>"
+                + "<tr><td id='duplicate'>Не выбирать</td></tr>"
+                + "</table><table id='emptyTable'/><p>Дальше</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("table-toc.epub", entries), "epub");
+        assertEquals(4, book.toc.size());
+        assertEquals(6, book.tocDeclaredEntries);
+        assertEquals(0, book.toc.get(0).firstPassageIndex);
+        assertEquals(0, book.toc.get(1).firstPassageIndex);
+        assertEquals(1, book.toc.get(2).firstPassageIndex);
+        assertEquals(1, book.toc.get(3).firstPassageIndex);
+        assertEquals(1, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals("12", book.publisherPages.get(0).label);
+        assertEquals(1, book.publisherPages.get(0).firstPassageIndex);
+        assertEquals("подпись таблицы", book.passages.get(0).unit);
+        assertEquals("ячейка", book.passages.get(1).unit);
+    }
+
+    @Test public void nestedOrMalformedXhtmlTablesFailClosed() throws Exception {
+        final String start = "<html xmlns='http://www.w3.org/1999/xhtml'><body>";
+        final String end = "</body></html>";
+        reject(write("nested-table.xhtml", start + "<table><tr><td>До"
+                + "<table><tr><td>Внутри</td></tr></table></td></tr></table>"
+                + end), "xhtml");
+        reject(write("table-in-p.xhtml", start + "<p>До<table><tr><td>Нет</td>"
+                + "</tr></table></p>" + end), "xhtml");
+        reject(write("cell-outside-row.xhtml", start + "<table><td>Нет</td></table>"
+                + end), "xhtml");
+        reject(write("nested-row.xhtml", start + "<table><tr><tr><td>Нет</td>"
+                + "</tr></tr></table>" + end), "xhtml");
+        reject(write("foreign-cell.xhtml", start + "<table><tr>"
+                + "<td xmlns='urn:foreign'>Нет</td></tr></table>" + end), "xhtml");
+        reject(write("misplaced-caption.xhtml", start + "<table><tbody><caption>Нет</caption>"
+                + "<tr><td>После</td></tr></tbody></table>" + end), "xhtml");
+        final KnowledgeBookText.Result onlyParagraph = KnowledgeBookText.extract(
+                write("no-table.xhtml", start + "<td>Не цитировать</td>"
+                        + "<p>Только абзац</p>" + end), "xhtml");
+        assertEquals(1, onlyParagraph.passages.size());
+        assertEquals("Только абзац", onlyParagraph.passages.get(0).text);
+    }
+
     @Test public void invalidUtf8AndOversizedTextAreRejected() throws Exception {
         final File invalid = temp.newFile("invalid.txt");
         try (FileOutputStream out = new FileOutputStream(invalid)) { out.write(new byte[]{(byte) 0xff}); }

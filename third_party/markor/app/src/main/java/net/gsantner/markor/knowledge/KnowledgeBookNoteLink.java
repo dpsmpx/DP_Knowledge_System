@@ -89,7 +89,9 @@ public final class KnowledgeBookNoteLink {
         if (passage == null || passage.section == null || passage.text == null
                 || passage.unit == null || passage.number <= 0
                 || passage.section.length() > 500 || passage.text.length() > 20_000
-                || !("абзац".equals(passage.unit) || "фрагмент".equals(passage.unit))) {
+                || !("абзац".equals(passage.unit) || "фрагмент".equals(passage.unit)
+                || "ячейка".equals(passage.unit)
+                || "подпись таблицы".equals(passage.unit))) {
             throw new IOException("Invalid citation source");
         }
         // Length-prefixed fields avoid ambiguous delimiters in untrusted book text.
