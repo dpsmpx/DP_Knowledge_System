@@ -224,6 +224,30 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('DOWNLOADED_DIR = "dpks-models-v1"', inventory)
         self.assertNotIn('skipInternal.add("dpks-books-v1")', inventory)
 
+    def test_cross_book_question_overview_is_local_bounded_and_reverified(self):
+        evidence = (JAVA / "KnowledgeBookLibraryQuestionEvidence.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("MAX_BOOKS = KnowledgeBookLibrarySearch.MAX_BOOKS",
+                          "MAX_TOTAL_SOURCE_BYTES", "KnowledgeBookQuestionEvidence.validateQuestion(question)",
+                          "!unique.add(book.file.getName())", "store.verify(book)",
+                          "KnowledgeBookReader.extract(",
+                          "KnowledgeBookQuestionEvidence.find(extracted, question)",
+                          "local.hits.get(0)", "Thread.currentThread().isInterrupted()",
+                          "Collections.unmodifiableList(new ArrayList<>(top))"):
+            self.assertIn(invariant, evidence)
+        for invariant in ("searchCollectionQuestion()",
+                          "KnowledgeBookLibraryQuestionEvidence.find(store, sources, question)",
+                          "collectionQuestionHits.addAll(summary.hits)",
+                          "collectionQuestionMode = true",
+                          "compareCollection.setEnabled(false)",
+                          "openCollectionQuestionHit(collectionQuestionHits.get(position))",
+                          "KnowledgeBookNoteLink.create(hit.sha256, current).equals(",
+                          "collectionQuestionHits.clear()",
+                          "collectionQuery.setText(\"\")"):
+            self.assertIn(invariant, activity)
+        self.assertNotIn("HttpURLConnection", evidence)
+        self.assertNotIn("SharedPreferences", evidence)
+
     def test_collection_search_is_complete_bounded_and_discloses_truncation(self):
         search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
         for invariant in ("MAX_BOOKS = 40", "MAX_TOTAL_SOURCE_BYTES",

@@ -59,6 +59,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private final List<KnowledgeBookStore.Book> books = new ArrayList<>();
     private final List<KnowledgeBookText.Passage> results = new ArrayList<>();
     private final List<KnowledgeBookLibrarySearch.Hit> collectionHits = new ArrayList<>();
+    private final List<KnowledgeBookLibraryQuestionEvidence.Hit> collectionQuestionHits =
+            new ArrayList<>();
     private final List<KnowledgeBookLibrarySearch.BookCount> collectionBookCounts = new ArrayList<>();
     private KnowledgeBookStore store;
     private KnowledgeBookStore.Book selected;
@@ -87,6 +89,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button compareCollection;
     private Button compareBooks;
     private String activeCollectionQuery = "";
+    private boolean collectionQuestionMode;
     private int collectionPageIndex;
     private String activePassageQuery = "";
     private int passagePageIndex;
@@ -149,9 +152,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionQuery = new EditText(this);
         collectionQuery.setSingleLine(true);
         collectionQuery.setHint("Поиск по всей коллекции");
+        collectionQuery.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
+                KnowledgeBookQuestionEvidence.MAX_QUESTION_CHARS)});
+        collectionQuery.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         collectionControls.addView(collectionQuery, new LinearLayout.LayoutParams(0, -2, 1));
         collectionControls.addView(button("Найти", this::searchCollection));
         shelf.addView(collectionControls);
+        shelf.addView(button("По вопросу: лучший фрагмент из каждой книги (без ИИ)",
+                this::searchCollectionQuestion));
         status = label("Выберите книгу для чтения и поиска.", 14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         shelf.addView(status);
@@ -280,8 +288,13 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
                 new ArrayList<>());
         collectionList.setAdapter(collectionAdapter);
-        collectionList.setOnItemClickListener((parent, view, position, id) ->
-                openCollectionHit(collectionHits.get(position)));
+        collectionList.setOnItemClickListener((parent, view, position, id) -> {
+            if (collectionQuestionMode && position < collectionQuestionHits.size()) {
+                openCollectionQuestionHit(collectionQuestionHits.get(position));
+            } else if (!collectionQuestionMode && position < collectionHits.size()) {
+                openCollectionHit(collectionHits.get(position));
+            }
+        });
         collectionResults.addView(collectionList, new LinearLayout.LayoutParams(-1, 0, 1));
         collectionResults.setVisibility(View.GONE);
 
@@ -1343,6 +1356,62 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         showCollectionPage(phrase, 0);
     }
 
+    private void searchCollectionQuestion() {
+        if (busy || isAppAccessLocked()) return;
+        if (books.isEmpty()) {
+            status.setText("Сначала импортируйте хотя бы одну книгу.");
+            return;
+        }
+        final String question = collectionQuery.getText().toString();
+        final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
+        execute("Проверяю книги и подбираю по одному буквальному основанию…",
+                () -> KnowledgeBookLibraryQuestionEvidence.find(store, sources, question),
+                summary -> {
+                    if (isAppAccessLocked()
+                            || !question.contentEquals(collectionQuery.getText())) return;
+                    collectionQuestionMode = true;
+                    activeCollectionQuery = "";
+                    collectionPageIndex = 0;
+                    previousCollection.setEnabled(false);
+                    nextCollection.setEnabled(false);
+                    compareCollection.setEnabled(false);
+                    compareBooks.setEnabled(false);
+                    collectionHits.clear();
+                    collectionBookCounts.clear();
+                    collectionQuestionHits.clear();
+                    collectionQuestionHits.addAll(summary.hits);
+                    final List<String> rows = new ArrayList<>();
+                    for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : summary.hits) {
+                        rows.add(hit.book.title + " · " + hit.sha256.substring(0, 12)
+                                + "… · " + hit.matchingPassagesInBook + " совпадений в книге"
+                                + "\nСовпало " + hit.matchedTerms + "/" + hit.questionTerms
+                                + " слов: " + hit.matchedWords
+                                + (hit.matchedTerms == hit.questionTerms ? ""
+                                : " · не найдены: " + hit.missingWords)
+                                + "\n" + hit.passage.section + " · " + hit.passage.unit + " "
+                                + hit.passage.number + "\n"
+                                + KnowledgeBookSearchSnippet.previewForWords(
+                                        hit.passage.text, java.util.Arrays.asList(
+                                                hit.matchedWords.split(", ")), 180));
+                    }
+                    collectionAdapter.clear();
+                    collectionAdapter.addAll(rows);
+                    collectionAdapter.notifyDataSetChanged();
+                    collectionStatus.setText("Проверено книг: " + summary.scannedBooks
+                            + ", с буквальными совпадениями: " + summary.matchingBooks
+                            + ", всего совпавших фрагментов: " + summary.totalMatchingPassages
+                            + ". Показан только лучший фрагмент из каждой книги (не все). "
+                            + "Рейтинг: число разных совпавших слов. Нет ИИ-ответа. "
+                            + "Нажмите источник для повторной проверки оригинала.");
+                    selected = null;
+                    extracted = null;
+                    reader.setVisibility(View.GONE);
+                    shelf.setVisibility(View.GONE);
+                    collectionResults.setVisibility(View.VISIBLE);
+                    back.setEnabled(true);
+                });
+    }
+
     private void showCollectionPage(final String phrase, final int pageIndex) {
         if (busy || isAppAccessLocked() || pageIndex < 0) return;
         final List<KnowledgeBookStore.Book> sources = new ArrayList<>(books);
@@ -1350,6 +1419,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 () -> KnowledgeBookLibrarySearch.searchPage(store, sources, phrase,
                         pageIndex, COLLECTION_PAGE_SIZE), summary -> {
                     if (pageIndex > 0 && summary.hits.isEmpty()) return;
+                    collectionQuestionMode = false;
+                    collectionQuestionHits.clear();
                     activeCollectionQuery = phrase;
                     collectionPageIndex = pageIndex;
                     previousCollection.setEnabled(pageIndex > 0);
@@ -1394,6 +1465,26 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(hit.book);
             return true;
         }, checked -> showPassage(hit.book, hit.passage));
+    }
+
+    private void openCollectionQuestionHit(final KnowledgeBookLibraryQuestionEvidence.Hit hit) {
+        if (busy || isAppAccessLocked() || !collectionQuestionMode) return;
+        execute("Повторно сверяю книгу и точный фрагмент вопроса…", () -> {
+            store.verify(hit.book);
+            final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
+                    hit.book.file, hit.book.extension);
+            if (hit.passageIndex < 0 || hit.passageIndex >= checked.passages.size()) {
+                throw new IOException("Question source position has changed");
+            }
+            final KnowledgeBookText.Passage current = checked.passages.get(hit.passageIndex);
+            if (!KnowledgeBookNoteLink.create(hit.sha256, current).equals(
+                    KnowledgeBookNoteLink.create(hit.sha256, hit.passage))) {
+                throw new IOException("Question source citation has changed");
+            }
+            return current;
+        }, checked -> {
+            if (collectionQuestionMode && !isAppAccessLocked()) showPassage(hit.book, checked);
+        });
     }
 
     /** Counts are literal occurrences of a phrase across verified sources, not a comparison of claims. */
@@ -2051,6 +2142,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (evidenceWorksheetButton != null) evidenceWorksheetButton.setEnabled(false);
         if (query != null) query.setText("");
         collectionHits.clear();
+        collectionQuestionHits.clear();
+        collectionQuestionMode = false;
         collectionAdapter.clear();
         collectionBookCounts.clear();
         compareCollection.setEnabled(false);
@@ -2160,6 +2253,13 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             nextPassages.setEnabled(false);
             evidenceWorksheetButton.setEnabled(false);
             resultsStatus.setText("Подбор вопроса очищен при уходе в фон. Повторите поиск.");
+        }
+        if (collectionQuestionMode) {
+            collectionQuestionMode = false;
+            collectionQuestionHits.clear();
+            collectionAdapter.clear();
+            if (collectionQuery != null) collectionQuery.setText("");
+            collectionStatus.setText("Вопрос по библиотеке очищен при уходе в фон.");
         }
         super.onStop();
     }
