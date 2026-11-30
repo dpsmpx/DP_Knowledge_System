@@ -157,6 +157,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Библиографическая карточка", this::showBibliography));
         reader.addView(button("Заметки и аннотации по этой книге", this::showRelatedNotes));
         reader.addView(button("Разделы книги · перейти", this::showSections));
+        reader.addView(button("Создать шаблон конспекта по разделам", this::showStudyOutline));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
         resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
@@ -408,6 +409,117 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(book);
             return KnowledgeBookSections.from(text);
         }, sections -> showSectionsPage(book, text, sections, 0));
+    }
+
+    /** Manual outline with independently resolvable first-passage links, not an AI summary. */
+    private void showStudyOutline() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю книгу для шаблона конспекта…", () -> {
+            store.verify(book);
+            return KnowledgeBookSections.from(text);
+        }, sections -> showOutlinePart(book, text, sections, 0));
+    }
+
+    private void showOutlinePart(final KnowledgeBookStore.Book book,
+                                 final KnowledgeBookText.Result text,
+                                 final List<KnowledgeBookSections.Section> sections,
+                                 final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        final List<KnowledgeBookSections.Section> page =
+                KnowledgeBookSections.page(sections, pageIndex);
+        if (page.isEmpty()) return;
+        final List<String> options = new ArrayList<>();
+        options.add("Создать шаблон для этой части (" + page.size() + " разделов)");
+        if (pageIndex > 0) options.add("← Предыдущая часть");
+        if (pageIndex + 1 < KnowledgeBookSections.pageCount(sections)) {
+            options.add("Следующая часть →");
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Конспект · часть " + (pageIndex + 1) + "/"
+                        + KnowledgeBookSections.pageCount(sections))
+                .setMessage("Разделы от «" + page.get(0).title + "» до «"
+                        + page.get(page.size() - 1).title + "». "
+                        + "Создаётся пустой конспект без придуманных выводов. "
+                        + "Каждый раздел получает ссылку на первый исходный фрагмент. "
+                        + "Большие книги разбиваются на части до 40 разделов.")
+                .setItems(options.toArray(new String[0]), (dialog, choice) -> {
+                    if (choice == 0) chooseOutlineDestination(book, text, pageIndex);
+                    else if (pageIndex > 0 && choice == 1) {
+                        showOutlinePart(book, text, sections, pageIndex - 1);
+                    } else {
+                        showOutlinePart(book, text, sections, pageIndex + 1);
+                    }
+                })
+                .setNegativeButton("Закрыть", null)
+                .show();
+    }
+
+    private void chooseOutlineDestination(final KnowledgeBookStore.Book book,
+                                          final KnowledgeBookText.Result text,
+                                          final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())) return;
+        if (!KnowledgeNotesMode.isPrivate(this)) {
+            prepareOutlineExport(book, text, pageIndex);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Куда сохранить черновик конспекта?")
+                .setItems(new String[]{"В зашифрованные заметки DPKS",
+                        "Открытый .md через SAF"}, (dialog, choice) -> {
+                    if (choice == 0) sendOutlineToPrivate(book, text, pageIndex);
+                    else prepareOutlineExport(book, text, pageIndex);
+                }).show();
+    }
+
+    private void sendOutlineToPrivate(final KnowledgeBookStore.Book book,
+                                      final KnowledgeBookText.Result text,
+                                      final int pageIndex) {
+        if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        execute("Проверяю источник и ссылки разделов…", () -> {
+            store.verify(book);
+            return KnowledgeBookStudyOutline.markdown(book.title,
+                    book.file.getName().substring(0, 64), text, pageIndex);
+        }, markdown -> {
+            if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+            byte[] bytes = null;
+            String token = null;
+            try {
+                final String sha256 = book.file.getName().substring(0, 64);
+                bytes = markdown.getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(
+                        KnowledgeBookStudyOutline.suggestedName(sha256, pageIndex), bytes);
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
+                startActivity(intent);
+                visibleResultStatus("Откройте зашифрованный блокнот и подтвердите конспект.");
+            } catch (IOException | RuntimeException failed) {
+                if (token != null) KnowledgeBookQuoteTransfer.cancel(token);
+                visibleResultStatus("Не удалось передать конспект в приватный блокнот.");
+            } finally {
+                if (bytes != null) Arrays.fill(bytes, (byte) 0);
+            }
+        });
+    }
+
+    private void prepareOutlineExport(final KnowledgeBookStore.Book book,
+                                      final KnowledgeBookText.Result text,
+                                      final int pageIndex) {
+        if (busy || isAppAccessLocked()) return;
+        clearPendingCitation();
+        try {
+            final String sha256 = book.file.getName().substring(0, 64);
+            pendingCitation = KnowledgeBookStudyOutline.markdown(
+                    book.title, sha256, text, pageIndex).getBytes(StandardCharsets.UTF_8);
+            pendingCitationName = KnowledgeBookStudyOutline.suggestedName(sha256, pageIndex);
+            pendingCitationSource = book;
+            showPendingMarkdownExportDialog();
+        } catch (IOException | RuntimeException invalid) {
+            clearPendingCitation();
+            visibleResultStatus("Не удалось создать шаблон конспекта по разделам.");
+        }
     }
 
     private void showSectionsPage(final KnowledgeBookStore.Book book,
@@ -1058,6 +1170,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             visibleResultStatus("Цитата или аннотация слишком велика или недействительна.");
             return;
         }
+        showPendingMarkdownExportDialog();
+    }
+
+    private void showPendingMarkdownExportDialog() {
         new AlertDialog.Builder(this)
                 .setTitle("Создать открытую Markdown-заметку?")
                 .setMessage("Вы сами выбираете папку через Android SAF. Файл будет обычным "
@@ -1090,7 +1206,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 || source == null || isAppAccessLocked() || busy
                 || !"content".equals(destination.getScheme())) {
             if (draft != null) Arrays.fill(draft, (byte) 0);
-            visibleResultStatus("Сохранение цитаты отменено или заблокировано. "
+            visibleResultStatus("Сохранение Markdown отменено или заблокировано. "
                     + "Если документ уже создан через SAF, проверьте, не остался ли он пустым.");
             return;
         }
@@ -1106,7 +1222,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             } finally {
                 Arrays.fill(draft, (byte) 0);
             }
-        }, written -> visibleResultStatus("Цитата сохранена в выбранный .md. "
+        }, written -> visibleResultStatus("Markdown сохранён в выбранный .md. "
                 + "Для появления в библиотеке заметок обновите индекс DPKS."));
     }
 
