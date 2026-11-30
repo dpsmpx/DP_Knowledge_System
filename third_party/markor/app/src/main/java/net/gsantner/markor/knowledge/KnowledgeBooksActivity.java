@@ -88,6 +88,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private int collectionPageIndex;
     private String activePassageQuery = "";
     private int passagePageIndex;
+    private KnowledgeBookQuestionEvidence.Summary questionEvidence;
+    private List<KnowledgeBookQuestionEvidence.Hit> questionPage = Collections.emptyList();
+    private boolean questionMode;
     private EditText query;
     private EditText collectionQuery;
     private Button importButton;
@@ -190,20 +193,25 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Закладки этой книги", this::showBookmarks));
         query = new EditText(this);
         query.setSingleLine(true);
-        query.setHint("Найти слова в этой книге");
+        query.setHint("Слова или вопрос по этой книге");
+        query.setFilters(new InputFilter[]{new InputFilter.LengthFilter(
+                KnowledgeBookQuestionEvidence.MAX_QUESTION_CHARS)});
+        query.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         reader.addView(query);
         reader.addView(button("Поиск по книге", this::search));
+        reader.addView(button("Подобрать фрагменты по вопросу (без ИИ)",
+                this::searchQuestionEvidence));
         resultsStatus = label("", 13);
         resultsStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         reader.addView(resultsStatus);
         final LinearLayout pageControls = new LinearLayout(this);
         pageControls.setOrientation(LinearLayout.HORIZONTAL);
         previousPassages = button("← Предыдущие", () ->
-                showPassagesPage(activePassageQuery, passagePageIndex - 1));
+                showCurrentPassagePage(passagePageIndex - 1));
         previousPassages.setEnabled(false);
         pageControls.addView(previousPassages, new LinearLayout.LayoutParams(0, -2, 1));
         nextPassages = button("Следующие →", () ->
-                showPassagesPage(activePassageQuery, passagePageIndex + 1));
+                showCurrentPassagePage(passagePageIndex + 1));
         nextPassages.setEnabled(false);
         pageControls.addView(nextPassages, new LinearLayout.LayoutParams(0, -2, 1));
         reader.addView(pageControls);
@@ -211,8 +219,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         resultAdapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1,
                 new ArrayList<>());
         resultList.setAdapter(resultAdapter);
-        resultList.setOnItemClickListener((parent, view, position, id) ->
-                showPassage(selected, results.get(position)));
+        resultList.setOnItemClickListener((parent, view, position, id) -> {
+            if (questionMode && selected != null && extracted != null
+                    && position < questionPage.size()) {
+                openPassageIndex(selected, extracted, questionPage.get(position).passageIndex);
+            } else if (position < results.size()) {
+                showPassage(selected, results.get(position));
+            }
+        });
         resultList.setOnItemLongClickListener((parent, view, position, id) -> {
             toggleBookmark(selected, results.get(position));
             return true;
@@ -407,9 +421,66 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
     }
 
+    private void searchQuestionEvidence() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final String question = query.getText().toString();
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал и ищу буквальные основания без ИИ…", () -> {
+            store.verify(book);
+            return KnowledgeBookQuestionEvidence.find(text, question);
+        }, evidence -> {
+            if (selected == null || !selected.file.getName().equals(book.file.getName())) return;
+            questionEvidence = evidence;
+            questionMode = true;
+            showQuestionEvidencePage(0);
+        });
+    }
+
+    private void showCurrentPassagePage(final int pageIndex) {
+        if (questionMode) showQuestionEvidencePage(pageIndex);
+        else showPassagesPage(activePassageQuery, pageIndex);
+    }
+
+    private void showQuestionEvidencePage(final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null || questionEvidence == null
+                || pageIndex < 0) return;
+        final List<KnowledgeBookQuestionEvidence.Hit> page = questionEvidence.page(pageIndex);
+        if (pageIndex > 0 && page.isEmpty()) return;
+        questionMode = true;
+        questionPage = page;
+        passagePageIndex = pageIndex;
+        final int total = questionEvidence.hits.size();
+        final long first = (long) pageIndex * KnowledgeBookQuestionEvidence.PAGE_SIZE;
+        final long last = first + KnowledgeBookQuestionEvidence.PAGE_SIZE;
+        previousPassages.setEnabled(pageIndex > 0);
+        nextPassages.setEnabled(last < total);
+        results.clear();
+        final List<String> rows = new ArrayList<>();
+        for (final KnowledgeBookQuestionEvidence.Hit hit : page) {
+            final KnowledgeBookText.Passage part = hit.passage;
+            results.add(part);
+            rows.add("Совпало " + hit.matchedTerms + " из " + questionEvidence.questionTerms
+                    + " значимых слов · " + part.section + " · " + part.unit + " "
+                    + part.number + "\n" + KnowledgeBookSearchSnippet.preview(part.text, "", 240));
+        }
+        resultAdapter.clear();
+        resultAdapter.addAll(rows);
+        resultAdapter.notifyDataSetChanged();
+        resultsStatus.setText("Подбор буквальных фрагментов по вопросу (не ответ ИИ): "
+                + total + " из " + questionEvidence.scannedPassages + " фрагментов совпали. "
+                + "Показаны " + (total == 0 ? 0 : first + 1) + "–"
+                + Math.min(last, total) + " из " + total
+                + ". Порядок: число разных совпавших слов, затем исходный порядок. "
+                + "Нажмите фрагмент для повторной проверки оригинала.");
+    }
+
     private void showPassagesPage(final String phrase, final int pageIndex) {
         if (extracted == null || selected == null || busy || isAppAccessLocked()
                 || pageIndex < 0) return;
+        questionMode = false;
+        questionEvidence = null;
+        questionPage = Collections.emptyList();
         final List<KnowledgeBookText.Passage> page;
         final int total;
         if (phrase.isEmpty()) {
@@ -1804,6 +1875,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         nextPassages.setEnabled(false);
         activePassageQuery = "";
         passagePageIndex = 0;
+        questionMode = false;
+        questionEvidence = null;
+        questionPage = Collections.emptyList();
+        if (query != null) query.setText("");
         collectionHits.clear();
         collectionAdapter.clear();
         collectionBookCounts.clear();

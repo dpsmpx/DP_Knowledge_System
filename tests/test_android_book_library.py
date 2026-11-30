@@ -10,6 +10,28 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_question_evidence_is_offline_literal_and_requires_source_reverification(self):
+        evidence = (JAVA / "KnowledgeBookQuestionEvidence.java").read_text()
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        for invariant in ("MAX_QUESTION_CHARS = 240", "MAX_TERMS = 16",
+                          "PAGE_SIZE = 40", "MAX_PASSAGES = 10_000",
+                          "MAX_PASSAGE_CHARS = 20_000",
+                          "Thread.currentThread().isInterrupted()",
+                          "onlyThese.contains(token)",
+                          "hit.matchedTerms).reversed()",
+                          "Collections.unmodifiableList(new ArrayList<>(found))"):
+            self.assertIn(invariant, evidence)
+        for invariant in ("searchQuestionEvidence()", "KnowledgeBookQuestionEvidence.find(text, question)",
+                          "store.verify(book)", "showQuestionEvidencePage(0)",
+                          "showCurrentPassagePage(passagePageIndex - 1)",
+                          "showCurrentPassagePage(passagePageIndex + 1)",
+                          "openPassageIndex(selected, extracted, questionPage.get(position).passageIndex)",
+                          "questionEvidence = null", "questionMode = false",
+                          "Подбор буквальных фрагментов по вопросу (не ответ ИИ)"):
+            self.assertIn(invariant, activity)
+        self.assertNotIn("HttpURLConnection", evidence)
+        self.assertNotIn("SharedPreferences", evidence)
+
     def test_epub_xhtml_preformatted_code_is_bounded_and_source_linked(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
         citations = (JAVA / "KnowledgeBookCitation.java").read_text()
@@ -144,8 +166,9 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)",
                           "store.verify(book)", "KnowledgeBookReader.extract(",
                           "extracted.searchPage(phrase, pageIndex, PASSAGE_PAGE_SIZE)",
-                          "showPassagesPage(activePassageQuery, passagePageIndex + 1)",
-                          "showPassagesPage(activePassageQuery, passagePageIndex - 1)",
+                          "showCurrentPassagePage(passagePageIndex + 1)",
+                          "showCurrentPassagePage(passagePageIndex - 1)",
+                          "else showPassagesPage(activePassageQuery, pageIndex)",
                           "nextPassages.setEnabled(last < total)",
                           "found.totalMatches"):
             self.assertIn(invariant, activity)
