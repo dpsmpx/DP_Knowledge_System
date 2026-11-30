@@ -102,6 +102,88 @@ public class KnowledgeBookTextTest {
         assertTrue(result.search("secret", 10).isEmpty());
     }
 
+    @Test public void epub3TocNamesOnlyUniqueWholeFilesAndBodyHeadingTakesPrecedence()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/content.opf'/></rootfiles></container>");
+        entries.put("OPS/content.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/>"
+                + "<item id='a' href='text/a.xhtml' media-type='application/xhtml+xml'/>"
+                + "<item id='b' href='text/b.xhtml' media-type='application/xhtml+xml'/>"
+                + "<item id='c' href='text/c.xhtml' media-type='application/xhtml+xml'/>"
+                + "<item id='d' href='text/d.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/><itemref idref='b'/>"
+                + "<itemref idref='c'/><itemref idref='d'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml' "
+                + "xmlns:epub='http://www.idpf.org/2007/ops'><body>"
+                + "<nav epub:type='landmarks'><a href='text/a.xhtml'>Неверное меню</a></nav>"
+                + "<nav epub:type='toc'><ol>"
+                + "<li><a href='text/a.xhtml'>Издательский <span>раздел</span></a></li>"
+                + "<li><a href='text/b.xhtml'>Заголовок навигации</a></li>"
+                + "<li><a href='text/c.xhtml#second'>Только якорь</a></li>"
+                + "<li><a href='text/d.xhtml'>Первый</a></li>"
+                + "<li><a href='text/d.xhtml'>Второй</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/text/a.xhtml", "<html><body><p>Абзац А</p></body></html>");
+        entries.put("OPS/text/b.xhtml", "<html><body><h2>Заголовок текста</h2>"
+                + "<p>Абзац Б</p></body></html>");
+        entries.put("OPS/text/c.xhtml", "<html><body><p>Абзац В</p></body></html>");
+        entries.put("OPS/text/d.xhtml", "<html><body><p>Абзац Г</p></body></html>");
+
+        final List<KnowledgeBookText.Passage> passages = KnowledgeBookText.extract(
+                writeZip("nav.epub", entries), "epub").passages;
+        assertEquals(4, passages.size());
+        assertEquals("Издательский раздел", passages.get(0).section);
+        assertEquals("nav.epub — Издательский раздел, абзац 1",
+                passages.get(0).citation("nav.epub"));
+        assertEquals("Заголовок текста", passages.get(1).section);
+        assertEquals("Глава 3", passages.get(2).section);
+        assertEquals("Глава 4", passages.get(3).section);
+    }
+
+    @Test public void epub2NcxCanNameUniqueSpineFilesWithoutInventingPageNumbers()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OEBPS/book.opf'/></rootfiles></container>");
+        entries.put("OEBPS/book.opf", "<package><manifest>"
+                + "<item id='ncx' href='nav/toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='text/a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OEBPS/nav/toc.ncx", "<ncx><navMap><navPoint>"
+                + "<navLabel><text>Вступление автора</text></navLabel>"
+                + "<content src='../text/a.xhtml'/></navPoint></navMap></ncx>");
+        entries.put("OEBPS/text/a.xhtml", "<html><body><p>Текст вступления</p></body></html>");
+
+        final List<KnowledgeBookText.Passage> passages = KnowledgeBookText.extract(
+                writeZip("ncx.epub", entries), "epub").passages;
+        assertEquals(1, passages.size());
+        assertEquals("Вступление автора", passages.get(0).section);
+        assertEquals(1, passages.get(0).number);
+    }
+
+    @Test public void maliciousOptionalTocFallsBackWithoutLoadingExternalEntities()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='content.opf'/></rootfiles></container>");
+        entries.put("content.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("nav.xhtml", "<!DOCTYPE html [<!ENTITY leak SYSTEM 'file:///etc/passwd'>]>"
+                + "<html><body><nav epub:type='toc' xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<a href='a.xhtml'>&leak;</a></nav></body></html>");
+        entries.put("a.xhtml", "<html><body><p>Проверяемый текст</p></body></html>");
+
+        final List<KnowledgeBookText.Passage> passages = KnowledgeBookText.extract(
+                writeZip("unsafe-nav.epub", entries), "epub").passages;
+        assertEquals(1, passages.size());
+        assertEquals("Глава 1", passages.get(0).section);
+        assertEquals("Проверяемый текст", passages.get(0).text);
+    }
+
     @Test public void fb2AndDocxExtractWithoutNetwork() throws Exception {
         final File fb2 = write("fiction.fb2", "<?xml version='1.0'?><FictionBook>"
                 + "<description><title-info><book-title>Название</book-title></title-info></description>"

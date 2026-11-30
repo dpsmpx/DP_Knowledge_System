@@ -199,6 +199,7 @@ public final class KnowledgeBookText {
             parseXml(new ByteArrayInputStream(readEntry(zip, required(zip, root.path),
                     MAX_ENTRY_BYTES)), manifest);
             if (manifest.spine.isEmpty()) throw new IOException("EPUB spine missing");
+            final Map<String, String> titles = epubTocTitles(zip, root.path, manifest);
             int chapter = 0;
             for (final String id : manifest.spine) {
                 final Item entry = manifest.items.get(id);
@@ -206,10 +207,46 @@ public final class KnowledgeBookText {
                 if (!"application/xhtml+xml".equals(entry.type)) continue;
                 final String path = resolve(root.path, entry.href);
                 final ZipEntry chapterFile = required(zip, path);
-                final String heading = "Глава " + (++chapter);
+                final String fallback = "Глава " + (++chapter);
+                final String heading = titles.getOrDefault(path, fallback);
                 parseXml(new ByteArrayInputStream(readEntry(zip, chapterFile, MAX_ENTRY_BYTES)),
                         new ParagraphHandler(out, "xhtml", heading));
             }
+        }
+    }
+
+    /** Only unambiguous, whole-XHTML-file publisher labels can name cited passages. */
+    private static Map<String, String> epubTocTitles(final ZipFile zip, final String packagePath,
+                                                      final Manifest manifest) {
+        String navHref = null;
+        for (final Item item : manifest.items.values()) {
+            if (item.nav && "application/xhtml+xml".equals(item.type)) {
+                navHref = item.href;
+                break;
+            }
+        }
+        if (navHref != null) {
+            final Map<String, String> labels = readToc(zip, packagePath, navHref, true);
+            if (!labels.isEmpty()) return labels;
+        }
+        final Item ncx = manifest.items.get(manifest.tocId);
+        if (ncx != null && "application/x-dtbncx+xml".equals(ncx.type)) {
+            return readToc(zip, packagePath, ncx.href, false);
+        }
+        return Collections.emptyMap();
+    }
+
+    /** Optional navigation must never prevent safe extraction of otherwise readable text. */
+    private static Map<String, String> readToc(final ZipFile zip, final String packagePath,
+                                                final String href, final boolean epub3) {
+        try {
+            final String path = resolve(packagePath, href);
+            final TocLabels labels = new TocLabels(path);
+            parseXml(new ByteArrayInputStream(readEntry(zip, required(zip, path), MAX_ENTRY_BYTES)),
+                    epub3 ? new Epub3Nav(labels) : new Epub2Ncx(labels));
+            return labels.unique;
+        } catch (IOException invalidNavigation) {
+            return Collections.emptyMap();
         }
     }
 
@@ -367,13 +404,20 @@ public final class KnowledgeBookText {
     private static final class Item {
         final String href;
         final String type;
+        final boolean nav;
 
-        Item(final String href, final String type) { this.href = href; this.type = type; }
+        Item(final String href, final String type, final String properties) {
+            this.href = href;
+            this.type = type;
+            this.nav = properties != null
+                    && (" " + properties.trim().replaceAll("\\s+", " ") + " ").contains(" nav ");
+        }
     }
 
     private static final class Manifest extends DefaultHandler {
         final Map<String, Item> items = new HashMap<>();
         final List<String> spine = new ArrayList<>();
+        String tocId;
 
         @Override public void startElement(final String uri, final String local,
                                            final String name, final Attributes attrs) throws SAXException {
@@ -382,9 +426,12 @@ public final class KnowledgeBookText {
                 final String id = attrs.getValue("id");
                 final String href = attrs.getValue("href");
                 if (id == null || href == null || items.put(id,
-                        new Item(href, attrs.getValue("media-type"))) != null) {
+                        new Item(href, attrs.getValue("media-type"),
+                                attrs.getValue("properties"))) != null) {
                     throw new SAXException("Duplicate or invalid manifest entry");
                 }
+            } else if ("spine".equals(element)) {
+                tocId = attrs.getValue("toc");
             } else if ("itemref".equals(element)) {
                 final String id = attrs.getValue("idref");
                 if (id == null || spine.size() >= MAX_ZIP_ENTRIES) {
@@ -393,6 +440,148 @@ public final class KnowledgeBookText {
                 spine.add(id);
             }
         }
+    }
+
+    /** Keeps only a unique file-level link, not anchor targets or ambiguous subchapters. */
+    private static final class TocLabels {
+        final String tocPath;
+        final Map<String, String> unique = new HashMap<>();
+        final Set<String> ambiguous = new HashSet<>();
+        int count;
+
+        TocLabels(final String tocPath) { this.tocPath = tocPath; }
+
+        void add(final String href, final String text) throws SAXException {
+            if (++count > MAX_ZIP_ENTRIES) throw new SAXException("Too many navigation links");
+            if (href == null || text == null) return;
+            final String title = text.trim().replaceAll("\\s+", " ");
+            if (title.isEmpty() || title.length() > MAX_SECTION_CHARS) return;
+            try {
+                final URI uri = new URI(href);
+                // Fragment links may point to the middle of a file; naming the entire
+                // file after such a target would make earlier citations misleading.
+                if (uri.getFragment() != null || uri.getRawQuery() != null
+                        || uri.getScheme() != null || uri.getAuthority() != null
+                        || uri.getPath() == null || uri.getPath().isEmpty()) return;
+                final String path = resolve(tocPath, href);
+                if (!ambiguous.contains(path)) {
+                    if (unique.containsKey(path)) {
+                        unique.remove(path);
+                        ambiguous.add(path);
+                    } else {
+                        unique.put(path, title);
+                    }
+                }
+            } catch (IOException | java.net.URISyntaxException invalid) {
+                // An external, broken or escaping TOC link never becomes a source label.
+            }
+        }
+    }
+
+    private static final class Epub3Nav extends DefaultHandler {
+        final TocLabels labels;
+        final StringBuilder text = new StringBuilder();
+        String href;
+        int depth;
+        int navDepth;
+        int linkDepth;
+        boolean rootSeen;
+
+        Epub3Nav(final TocLabels labels) { this.labels = labels; }
+
+        @Override public void startElement(final String uri, final String local,
+                                           final String name, final Attributes attrs) throws SAXException {
+            final String element = tag(local, name);
+            if (!rootSeen) {
+                rootSeen = true;
+                if (!"html".equals(element)) throw new SAXException("Wrong EPUB navigation root");
+            }
+            depth++;
+            if (navDepth == 0 && "nav".equals(element)) {
+                final String type = attrs.getValue("http://www.idpf.org/2007/ops", "type");
+                final String fallback = attrs.getValue("epub:type");
+                if ("toc".equals(type) || "toc".equals(fallback)) navDepth = depth;
+            } else if (navDepth > 0 && linkDepth == 0 && "a".equals(element)) {
+                linkDepth = depth;
+                href = attrs.getValue("href");
+                text.setLength(0);
+            }
+        }
+
+        @Override public void characters(final char[] ch, final int start, final int length)
+                throws SAXException {
+            if (linkDepth > 0) {
+                if (text.length() > MAX_SECTION_CHARS - length) {
+                    throw new SAXException("Oversized EPUB navigation label");
+                }
+                text.append(ch, start, length);
+            }
+        }
+
+        @Override public void endElement(final String uri, final String local,
+                                         final String name) throws SAXException {
+            if (linkDepth == depth && "a".equals(tag(local, name))) {
+                labels.add(href, text.toString());
+                linkDepth = 0;
+            }
+            if (navDepth == depth && "nav".equals(tag(local, name))) navDepth = 0;
+            depth--;
+        }
+    }
+
+    private static final class Epub2Ncx extends DefaultHandler {
+        final TocLabels labels;
+        final ArrayDeque<NcxPoint> points = new ArrayDeque<>();
+        int depth;
+        int labelDepth;
+        boolean rootSeen;
+
+        Epub2Ncx(final TocLabels labels) { this.labels = labels; }
+
+        @Override public void startElement(final String uri, final String local,
+                                           final String name, final Attributes attrs) throws SAXException {
+            final String element = tag(local, name);
+            if (!rootSeen) {
+                rootSeen = true;
+                if (!"ncx".equals(element)) throw new SAXException("Wrong EPUB NCX root");
+            }
+            depth++;
+            if ("navPoint".equals(element)) {
+                if (points.size() >= MAX_ZIP_ENTRIES) throw new SAXException("Deep EPUB NCX");
+                points.push(new NcxPoint());
+            } else if (!points.isEmpty() && "content".equals(element)) {
+                points.peek().href = attrs.getValue("src");
+            } else if (!points.isEmpty() && "text".equals(element) && labelDepth == 0) {
+                labelDepth = depth;
+            }
+        }
+
+        @Override public void characters(final char[] ch, final int start, final int length)
+                throws SAXException {
+            if (labelDepth > 0 && !points.isEmpty()) {
+                final StringBuilder label = points.peek().label;
+                if (label.length() > MAX_SECTION_CHARS - length) {
+                    throw new SAXException("Oversized EPUB NCX label");
+                }
+                label.append(ch, start, length);
+            }
+        }
+
+        @Override public void endElement(final String uri, final String local,
+                                         final String name) throws SAXException {
+            final String element = tag(local, name);
+            if ("text".equals(element) && labelDepth == depth) labelDepth = 0;
+            if ("navPoint".equals(element) && !points.isEmpty()) {
+                final NcxPoint point = points.pop();
+                labels.add(point.href, point.label.toString());
+            }
+            depth--;
+        }
+    }
+
+    private static final class NcxPoint {
+        String href;
+        final StringBuilder label = new StringBuilder();
     }
 
     private static final class ParagraphHandler extends DefaultHandler {
