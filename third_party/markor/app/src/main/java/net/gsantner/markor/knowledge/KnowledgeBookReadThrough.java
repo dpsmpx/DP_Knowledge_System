@@ -2,6 +2,9 @@
 package net.gsantner.markor.knowledge;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 
 /** Explicit human reading checkpoint, never inferred from opening or searching a passage. */
 public final class KnowledgeBookReadThrough {
@@ -32,7 +35,7 @@ public final class KnowledgeBookReadThrough {
         return KnowledgeBookNoteLink.create(bookFileName.substring(0, 64), passage);
     }
 
-    /** Save a versioned position and total as well as the opaque source/citation hashes. */
+    /** Save a versioned position, total and prefix integrity digest without source text. */
     public static String checkpoint(final String bookFileName,
                                     final KnowledgeBookText.Result text,
                                     final KnowledgeBookText.Passage passage) throws IOException {
@@ -40,6 +43,7 @@ public final class KnowledgeBookReadThrough {
         final int index = text.passages.indexOf(passage);
         if (index < 0 || text.passages.isEmpty()) throw new IOException("Passage not in book");
         final String saved = "v1:" + (index + 1) + ":" + text.passages.size()
+                + ":" + prefixFingerprint(text, index + 1)
                 + ":" + reference(bookFileName, passage);
         final Checked checked = resolve(bookFileName, text, saved);
         if (checked == null || checked.passage != passage) {
@@ -53,9 +57,9 @@ public final class KnowledgeBookReadThrough {
                                   final KnowledgeBookText.Result text,
                                   final String savedCheckpoint) throws IOException {
         if (key(bookFileName) == null || text == null) throw new IOException("Invalid book");
-        if (savedCheckpoint == null || savedCheckpoint.length() > 180) return null;
-        final String[] fields = savedCheckpoint.split(":", 4);
-        if (fields.length != 4 || !"v1".equals(fields[0])) return null;
+        if (savedCheckpoint == null || savedCheckpoint.length() > 260) return null;
+        final String[] fields = savedCheckpoint.split(":", 5);
+        if (fields.length != 5 || !"v1".equals(fields[0])) return null;
         final int ordinal;
         final int total;
         try {
@@ -66,12 +70,14 @@ public final class KnowledgeBookReadThrough {
                 || total != text.passages.size()
                 || !Integer.toString(ordinal).equals(fields[1])
                 || !Integer.toString(total).equals(fields[2])) return null;
+        if (!fields[3].matches("[0-9a-f]{64}")) return null;
         final KnowledgeBookNoteLink.Reference parsed =
-                KnowledgeBookNoteLink.parse(fields[3]);
+                KnowledgeBookNoteLink.parse(fields[4]);
         if (parsed == null || !KnowledgeBookReadingPosition.matchesSource(
                 bookFileName, parsed.originalSha256)) return null;
         final KnowledgeBookText.Passage passage = text.passages.get(ordinal - 1);
-        if (!fields[3].equals(reference(bookFileName, passage))) return null;
+        if (!fields[4].equals(reference(bookFileName, passage))
+                || !fields[3].equals(prefixFingerprint(text, ordinal))) return null;
         // Repeated identical citations cannot justify choosing one index as "read through".
         for (int i = 0; i < text.passages.size(); i++) {
             if (Thread.currentThread().isInterrupted()) throw new IOException("Scan cancelled");
@@ -82,5 +88,31 @@ public final class KnowledgeBookReadThrough {
                     && passage.text.equals(other.text)) return null;
         }
         return new Checked(passage, ordinal, total);
+    }
+
+    /** Any change in the confirmed prefix invalidates the checkpoint, even at the same index. */
+    private static String prefixFingerprint(final KnowledgeBookText.Result text,
+                                            final int ordinal) throws IOException {
+        final MessageDigest digest;
+        try { digest = MessageDigest.getInstance("SHA-256"); }
+        catch (NoSuchAlgorithmException missing) { throw new IOException(missing); }
+        for (int i = 0; i < ordinal; i++) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Scan cancelled");
+            final KnowledgeBookText.Passage item = text.passages.get(i);
+            if (item == null || item.section == null || item.unit == null || item.text == null) {
+                throw new IOException("Invalid extracted passage");
+            }
+            final String record = item.section.length() + ":" + item.section
+                    + item.unit.length() + ":" + item.unit + item.number + ":"
+                    + item.text.length() + ":" + item.text;
+            digest.update(record.getBytes(StandardCharsets.UTF_8));
+            digest.update((byte) 0);
+        }
+        final StringBuilder hex = new StringBuilder(64);
+        for (final byte b : digest.digest()) {
+            hex.append(Character.forDigit((b >>> 4) & 0x0f, 16));
+            hex.append(Character.forDigit(b & 0x0f, 16));
+        }
+        return hex.toString();
     }
 }

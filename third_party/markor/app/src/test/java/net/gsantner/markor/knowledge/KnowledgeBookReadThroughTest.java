@@ -21,7 +21,8 @@ public class KnowledgeBookReadThroughTest {
         final String saved = KnowledgeBookReadThrough.checkpoint(SOURCE, book, SECOND);
         assertEquals("read_through_" + SOURCE, KnowledgeBookReadThrough.key(SOURCE));
         assertFalse(saved.contains("Второй"));
-        assertTrue(saved.startsWith("v1:2:2:dpksbook://source/"));
+        assertTrue(saved.startsWith("v1:2:2:"));
+        assertTrue(saved.contains(":dpksbook://source/"));
         final KnowledgeBookReadThrough.Checked checked =
                 KnowledgeBookReadThrough.resolve(SOURCE, book, saved);
         assertNotNull(checked);
@@ -68,5 +69,18 @@ public class KnowledgeBookReadThroughTest {
             KnowledgeBookReadThrough.checkpoint("book.epub", original, SECOND);
             fail("A title-based preference key was accepted");
         } catch (IOException expected) { /* No private title in the preference key. */ }
+    }
+
+    @Test public void changedEarlierPassagesInvalidateEvenIfTargetIndexStaysTheSame()
+            throws Exception {
+        final KnowledgeBookText.Passage third =
+                new KnowledgeBookText.Passage("Финал", 1, "Третий текст");
+        final KnowledgeBookText.Result original = new KnowledgeBookText.Result(Arrays.asList(
+                FIRST, SECOND, third));
+        final KnowledgeBookText.Result reordered = new KnowledgeBookText.Result(Arrays.asList(
+                SECOND, FIRST, third));
+        final String saved = KnowledgeBookReadThrough.checkpoint(SOURCE, original, third);
+        assertNull(KnowledgeBookReadThrough.resolve(SOURCE, reordered, saved));
+        assertNotNull(KnowledgeBookReadThrough.resolve(SOURCE, original, saved));
     }
 }
