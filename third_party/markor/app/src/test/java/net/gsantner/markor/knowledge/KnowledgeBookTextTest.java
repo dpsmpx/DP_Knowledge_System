@@ -438,7 +438,8 @@ public class KnowledgeBookTextTest {
                 + "<pageTarget><navLabel><text>iii</text></navLabel>"
                 + "<content src='a.xhtml#again'/></pageTarget>"
                 + "</pageList></ncx>");
-        entries.put("OPS/a.xhtml", "<html><body><p id='start'>Начало</p>"
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<a role='doc-pagebreak' id='start'/><p>Начало</p>"
                 + "<p id='again'>Продолжение</p></body></html>");
         final KnowledgeBookText.Result book = KnowledgeBookText.extract(
                 writeZip("pages-epub2.epub", entries), "epub");
@@ -548,6 +549,77 @@ public class KnowledgeBookTextTest {
         assertEquals(1, book.pageDeclaredEntries);
         assertEquals(1, book.publisherPages.size());
         assertEquals("7", book.publisherPages.get(0).label);
+    }
+
+    @Test public void standaloneSemanticPagebreaksResolveOnlyToDirectNextParagraph()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='page-list'><ol>"
+                + "<li><a href='a.xhtml#semantic'>12</a></li>"
+                + "<li><a href='a.xhtml#aria'>13</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><p>Вступление</p>"
+                + "<span epub:type='pagebreak note' id='semantic'/>\n  <p>Страница двенадцать</p>"
+                + "<a role='doc-pagebreak' id='aria'/>\n  <p>Страница тринадцать</p>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("detached-pagebreak.epub", entries), "epub");
+        assertEquals(3, book.passages.size());
+        assertEquals(2, book.pageDeclaredEntries);
+        assertEquals(2, book.publisherPages.size());
+        assertEquals(1, book.publisherPages.get(0).firstPassageIndex);
+        assertEquals(2, book.publisherPages.get(1).firstPassageIndex);
+    }
+
+    @Test public void detachedPagebreakCannotLeapAcrossContentOrStructuralBoundary()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='page-list'><ol>"
+                + "<li><a href='a.xhtml#plain'>Нет семантики</a></li>"
+                + "<li><a href='a.xhtml#nested'>Другая глубина</a></li>"
+                + "<li><a href='a.xhtml#intervening'>Посторонний текст</a></li>"
+                + "<li><a href='a.xhtml#empty'>Пустой абзац</a></li>"
+                + "<li><a href='a.xhtml#visible'>Непустая метка</a></li>"
+                + "<li><a href='a.xhtml#cross'>Закрыт контейнер</a></li>"
+                + "<li><a href='a.xhtml#heading'>Между заголовком</a></li>"
+                + "<li><a href='a.xhtml#dupe'>Повтор ID</a></li>"
+                + "<li><a href='a.xhtml#head'>Вне body</a></li>"
+                + "<li><a href='a.xhtml#fake'>Неверный токен</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<head><span epub:type='pagebreak' id='head'/><p>Недопустимая метка</p></head>"
+                + "<body><p>Первый</p>"
+                + "<span id='plain'/><p>Второй</p>"
+                + "<span epub:type='notpagebreak' id='fake'/><p>Не метка</p>"
+                + "<span epub:type='pagebreak' id='nested'/><div><p>Третий</p></div>"
+                + "<span epub:type='pagebreak' id='intervening'/>X<p>Четвёртый</p>"
+                + "<span epub:type='pagebreak' id='empty'/><p/><p>Пятый</p>"
+                + "<span epub:type='pagebreak' id='visible'>Текст</span><p>Шестой</p>"
+                + "<div><span epub:type='pagebreak' id='cross'/></div><p>Седьмой</p>"
+                + "<span epub:type='pagebreak' id='heading'/><h2>Глава</h2><p>Восьмой</p>"
+                + "<span epub:type='pagebreak' id='dupe'/><p>Девятый</p>"
+                + "<span id='dupe'/>"
+                + "</body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("unsafe-detached.epub", entries), "epub");
+        assertEquals(10, book.pageDeclaredEntries);
+        assertTrue(book.publisherPages.isEmpty());
+        assertEquals("Девятый", book.passages.get(book.passages.size() - 1).text);
     }
 
     @Test public void allInvalidPublisherLinksRemainVisibleAsIncompleteTocCoverage()

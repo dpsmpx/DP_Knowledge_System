@@ -910,7 +910,9 @@ public final class KnowledgeBookText {
         final List<String> pendingAnchors = new ArrayList<>();
         final List<String> awaitingHeadingAnchors = new ArrayList<>();
         final ArrayDeque<ContainerAnchor> openContainers = new ArrayDeque<>();
+        DetachedPagebreak detachedPagebreak;
         int xhtmlDepth;
+        int xhtmlBodyDepth;
         int ignored;
         boolean rootSeen;
         boolean fbBody;
@@ -931,6 +933,7 @@ public final class KnowledgeBookText {
         @Override public void startElement(final String uri, final String local,
                                            final String name, final Attributes attrs) throws SAXException {
             final String element = tag(local, name);
+            String pagebreakForParagraph = null;
             if (!rootSeen) {
                 rootSeen = true;
                 if (("fb2".equals(type) && !"FictionBook".equals(element))
@@ -946,6 +949,9 @@ public final class KnowledgeBookText {
             }
             if (xhtmlPath != null) {
                 xhtmlDepth++;
+                if ("body".equals(element) && xhtmlBodyDepth == 0) {
+                    xhtmlBodyDepth = xhtmlDepth;
+                }
                 final String id = attrs.getValue("id");
                 collector.noteAnchorId(xhtmlPath, id);
                 if ("a".equals(element)) {
@@ -953,6 +959,30 @@ public final class KnowledgeBookText {
                     if (nameAnchor != null && !nameAnchor.equals(id)) {
                         collector.noteAnchorId(xhtmlPath, nameAnchor);
                     }
+                }
+                if (detachedPagebreak != null) {
+                    if (detachedPagebreak.open) {
+                        // A nested element makes the marker nonempty or structurally uncertain.
+                        detachedPagebreak.invalid = true;
+                    } else if (xhtmlDepth == detachedPagebreak.depth
+                            && "p".equals(element) && capturing == null && ignored == 0) {
+                        // Only a directly adjacent paragraph in the same parent is safe.
+                        pagebreakForParagraph = detachedPagebreak.id;
+                        detachedPagebreak = null;
+                    } else {
+                        detachedPagebreak = null;
+                    }
+                }
+                if (detachedPagebreak == null && capturing == null && ignored == 0
+                        && xhtmlBodyDepth > 0
+                        && id != null && !id.isEmpty() && id.length() <= MAX_SECTION_CHARS
+                        && xhtmlDepth <= MAX_EPUB_CONTAINER_DEPTH
+                        && ("span".equals(element) || "a".equals(element))
+                        && (hasToken(attrs.getValue("http://www.idpf.org/2007/ops", "type"),
+                                "pagebreak")
+                        || hasToken(attrs.getValue("epub:type"), "pagebreak")
+                        || hasToken(attrs.getValue("role"), "doc-pagebreak"))) {
+                    detachedPagebreak = new DetachedPagebreak(id, xhtmlDepth);
                 }
                 // A container ID points to its first *contained* readable paragraph only.
                 // Empty containers cannot silently point to the next unrelated passage.
@@ -976,6 +1006,7 @@ public final class KnowledgeBookText {
                 text.setLength(0);
                 pendingAnchors.clear();
                 if (xhtmlPath != null && ignored == 0) addPendingAnchor(attrs.getValue("id"));
+                if (pagebreakForParagraph != null) addPendingAnchor(pagebreakForParagraph);
             } else if (xhtmlPath != null && capturing != null && ignored == 0
                     && ("a".equals(element) || "span".equals(element))) {
                 // These anchors belong to the containing readable passage or heading.
@@ -992,8 +1023,23 @@ public final class KnowledgeBookText {
                     && pendingAnchors.size() < 32) pendingAnchors.add(id);
         }
 
+        private static boolean hasToken(final String attribute, final String expected) {
+            if (attribute == null || attribute.length() > MAX_SECTION_CHARS) return false;
+            return (" " + attribute.trim().replaceAll("\\s+", " ") + " ")
+                    .contains(" " + expected + " ");
+        }
+
         @Override public void characters(final char[] ch, final int start, final int length)
                 throws SAXException {
+            if (detachedPagebreak != null) {
+                for (int i = start; i < start + length; i++) {
+                    if (!Character.isWhitespace(ch[i])) {
+                        if (detachedPagebreak.open) detachedPagebreak.invalid = true;
+                        else detachedPagebreak = null;
+                        break;
+                    }
+                }
+            }
             if (capturing != null && ignored == 0) {
                 if (text.length() > MAX_TEXT_CHARS - length) {
                     throw new SAXException("Oversized book paragraph");
@@ -1048,8 +1094,21 @@ public final class KnowledgeBookText {
             if ("fb2".equals(type) && "title".equals(element)) fbTitle = false;
             if ("fb2".equals(type) && "body".equals(element)) fbBody = false;
             if (xhtmlPath != null) {
+                if (detachedPagebreak != null) {
+                    if (detachedPagebreak.open && detachedPagebreak.depth == xhtmlDepth) {
+                        if (detachedPagebreak.invalid) detachedPagebreak = null;
+                        else detachedPagebreak.open = false;
+                    } else if (!detachedPagebreak.open
+                            && detachedPagebreak.depth == xhtmlDepth + 1) {
+                        // The parent closed without a directly adjacent readable paragraph.
+                        detachedPagebreak = null;
+                    }
+                }
                 if (!openContainers.isEmpty() && openContainers.peek().depth == xhtmlDepth) {
                     openContainers.pop();
+                }
+                if ("body".equals(element) && xhtmlBodyDepth == xhtmlDepth) {
+                    xhtmlBodyDepth = 0;
                 }
                 xhtmlDepth--;
             }
@@ -1061,6 +1120,18 @@ public final class KnowledgeBookText {
             boolean resolved;
 
             ContainerAnchor(final String id, final int depth) {
+                this.id = id;
+                this.depth = depth;
+            }
+        }
+
+        private static final class DetachedPagebreak {
+            final String id;
+            final int depth;
+            boolean open = true;
+            boolean invalid;
+
+            DetachedPagebreak(final String id, final int depth) {
                 this.id = id;
                 this.depth = depth;
             }
