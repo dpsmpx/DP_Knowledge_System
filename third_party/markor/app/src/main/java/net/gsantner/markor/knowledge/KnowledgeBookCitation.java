@@ -30,7 +30,10 @@ public final class KnowledgeBookCitation {
                         ? quote.section.replaceFirst("^Страница\\s+", "") : quote.section))
                 .append("\n**").append("фрагмент".equals(quote.unit) ? "Фрагмент"
                         : "ячейка".equals(quote.unit) ? "Ячейка"
-                        : "подпись таблицы".equals(quote.unit) ? "Подпись таблицы" : "Абзац")
+                        : "подпись таблицы".equals(quote.unit) ? "Подпись таблицы"
+                        : "подпись иллюстрации".equals(quote.unit) ? "Подпись иллюстрации"
+                        : "термин".equals(quote.unit) ? "Термин"
+                        : "определение".equals(quote.unit) ? "Определение" : "Абзац")
                 .append(":** ").append(quote.number)
                 .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n")
                 .append("\n[Открыть источник и проверить цитату в DPKS](")
@@ -48,6 +51,9 @@ public final class KnowledgeBookCitation {
                 ? "-page" + quote.section.replaceAll("[^0-9]", "") + "-f" + quote.number
                 : "ячейка".equals(quote.unit) ? "-cell" + quote.number
                 : "подпись таблицы".equals(quote.unit) ? "-caption" + quote.number
+                : "подпись иллюстрации".equals(quote.unit) ? "-figcaption" + quote.number
+                : "термин".equals(quote.unit) ? "-term" + quote.number
+                : "определение".equals(quote.unit) ? "-definition" + quote.number
                 : "-p" + quote.number;
         return "book-quote-" + sha256.substring(0, 12) + locator + ".md";
     }

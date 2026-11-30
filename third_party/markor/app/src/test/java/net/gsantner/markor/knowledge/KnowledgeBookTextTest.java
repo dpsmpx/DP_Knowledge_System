@@ -1002,6 +1002,105 @@ public class KnowledgeBookTextTest {
         assertEquals("Только абзац", onlyParagraph.passages.get(0).text);
     }
 
+    @Test public void standaloneXhtmlFigureCaptionsAndDefinitionsAreSeparateSourceText()
+            throws Exception {
+        final String source = "<html xmlns='http://www.w3.org/1999/xhtml'><body>"
+                + "<h2>Словарь</h2><figure id='illustration'><img alt='Не текст оригинала'/>"
+                + "<figcaption id='figcaption'>Схема <span id='label'>потока</span>"
+                + "<p>Пояснение</p></figcaption></figure>"
+                + "<dl id='glossary'><dt id='term'>Энтропия</dt>"
+                + "<dd id='definition'><p>Мера</p><p>неопределённости</p></dd>"
+                + "<dt/><dd>Второе определение<br/>пример</dd></dl>"
+                + "<p>Обычный абзац</p></body></html>";
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                write("figures.xhtml", source), "xhtml");
+        assertEquals(5, book.passages.size());
+        assertEquals("подпись иллюстрации", book.passages.get(0).unit);
+        assertEquals("Схема потока Пояснение", book.passages.get(0).text);
+        assertFalse(book.passages.get(0).text.contains("Не текст оригинала"));
+        assertEquals("термин", book.passages.get(1).unit);
+        assertEquals("Энтропия", book.passages.get(1).text);
+        assertEquals("определение", book.passages.get(2).unit);
+        assertEquals("Мера неопределённости", book.passages.get(2).text);
+        assertEquals("определение", book.passages.get(3).unit);
+        assertEquals("Второе определение пример", book.passages.get(3).text);
+        assertEquals("абзац", book.passages.get(4).unit);
+        assertEquals("Обычный абзац", book.passages.get(4).text);
+        assertEquals("figures.xhtml — Словарь, термин 2",
+                book.passages.get(1).citation("figures.xhtml"));
+        assertEquals(1, book.search("неопределённости", 5).size());
+    }
+
+    @Test public void epubNavAndPublisherPageResolveOnlyRealFigureAndDefinitionAnchors()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' media-type='application/xhtml+xml' properties='nav'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml#figure'>Рисунок</a></li>"
+                + "<li><a href='a.xhtml#caption'>Подпись</a></li>"
+                + "<li><a href='a.xhtml#glossary'>Глоссарий</a></li>"
+                + "<li><a href='a.xhtml#term'>Термин</a></li>"
+                + "<li><a href='a.xhtml#inside'>Внутри определения</a></li>"
+                + "<li><a href='a.xhtml#duplicate'>Повтор ID</a></li>"
+                + "<li><a href='a.xhtml#emptyFigure'>Пустой рисунок</a></li>"
+                + "</ol></nav><nav epub:type='page-list'><ol>"
+                + "<li><a href='a.xhtml#inside'>18</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body><figure id='figure'>"
+                + "<img alt='Не использовать'/><figcaption id='caption'>Рис. 1</figcaption>"
+                + "</figure><figure id='emptyFigure'><img alt='Без подписи'/></figure>"
+                + "<dl id='glossary'><dt id='term'>Слово</dt><dd>"
+                + "Значение <span id='inside'>слова</span></dd>"
+                + "<dt id='duplicate'>Первое</dt><dd id='duplicate'>Второе</dd></dl>"
+                + "<p>После</p></body></html>");
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("figures-nav.epub", entries), "epub");
+        assertEquals(7, book.tocDeclaredEntries);
+        assertEquals(5, book.toc.size());
+        assertEquals(0, book.toc.get(0).firstPassageIndex);
+        assertEquals(0, book.toc.get(1).firstPassageIndex);
+        assertEquals(1, book.toc.get(2).firstPassageIndex);
+        assertEquals(1, book.toc.get(3).firstPassageIndex);
+        assertEquals(2, book.toc.get(4).firstPassageIndex);
+        assertEquals(1, book.pageDeclaredEntries);
+        assertEquals(1, book.publisherPages.size());
+        assertEquals(2, book.publisherPages.get(0).firstPassageIndex);
+        assertEquals("определение", book.passages.get(2).unit);
+    }
+
+    @Test public void malformedOrForeignFigureAndDefinitionsFailClosed() throws Exception {
+        final String begin = "<html xmlns='http://www.w3.org/1999/xhtml'><body>";
+        final String end = "</body></html>";
+        reject(write("nested-figure.xhtml", begin + "<figure><figure>"
+                + "<figcaption>Текст</figcaption></figure></figure>" + end), "xhtml");
+        reject(write("figure-in-p.xhtml", begin + "<p>До<figure>"
+                + "<figcaption>Текст</figcaption></figure></p>" + end), "xhtml");
+        reject(write("misplaced-figcaption.xhtml", begin + "<figure><div>"
+                + "<figcaption>Текст</figcaption></div></figure>" + end), "xhtml");
+        reject(write("two-figcaptions.xhtml", begin + "<figure>"
+                + "<figcaption>Одна</figcaption><figcaption>Две</figcaption>"
+                + "</figure>" + end), "xhtml");
+        reject(write("foreign-figcaption.xhtml", begin + "<figure>"
+                + "<figcaption xmlns='urn:foreign'>Чужая</figcaption></figure>" + end), "xhtml");
+        reject(write("nested-dl.xhtml", begin + "<dl><dt>Термин</dt><dd>"
+                + "<dl><dt>Другой</dt><dd>Текст</dd></dl></dd></dl>" + end), "xhtml");
+        reject(write("indirect-definition.xhtml", begin + "<dl><div>"
+                + "<dt>Термин</dt></div></dl>" + end), "xhtml");
+        reject(write("foreign-definition.xhtml", begin + "<dl><dd"
+                + " xmlns='urn:foreign'>Текст</dd></dl>" + end), "xhtml");
+        final KnowledgeBookText.Result withoutCaption = KnowledgeBookText.extract(
+                write("image-only.xhtml", begin + "<figure><img alt='Скрытый'/>"
+                        + "</figure><p>Только исходный текст</p>" + end), "xhtml");
+        assertEquals(1, withoutCaption.passages.size());
+        assertEquals("Только исходный текст", withoutCaption.passages.get(0).text);
+    }
+
     @Test public void invalidUtf8AndOversizedTextAreRejected() throws Exception {
         final File invalid = temp.newFile("invalid.txt");
         try (FileOutputStream out = new FileOutputStream(invalid)) { out.write(new byte[]{(byte) 0xff}); }

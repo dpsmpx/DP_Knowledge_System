@@ -10,6 +10,23 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_xhtml_structured_figure_captions_and_definitions_remain_citable(self):
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        citations = (JAVA / "KnowledgeBookCitation.java").read_text()
+        for invariant in ('xhtmlFigureDepth', 'xhtmlDefinitionListDepth',
+                          'figureCaptionSeen',
+                          'XHTML figure caption outside direct figure',
+                          'XHTML definition outside direct list',
+                          'XHTML structured text nesting limit',
+                          '|| "figure".equals(element) || "dl".equals(element)',
+                          '"подпись иллюстрации"', '"термин"', '"определение"'):
+            self.assertIn(invariant, parser)
+        for unit in ('"подпись иллюстрации"', '"термин"', '"определение"'):
+            self.assertIn(unit + '.equals(passage.unit)', links)
+            self.assertIn(unit + '.equals(quote.unit)', citations)
+        self.assertNotIn('attrs.getValue("alt")', parser)
+
     def test_epub_xhtml_table_cells_have_bounded_source_linked_units(self):
         parser = (JAVA / "KnowledgeBookText.java").read_text()
         links = (JAVA / "KnowledgeBookNoteLink.java").read_text()

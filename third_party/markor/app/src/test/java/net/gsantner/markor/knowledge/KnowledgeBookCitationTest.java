@@ -72,6 +72,32 @@ public class KnowledgeBookCitationTest {
                 KnowledgeBookCitation.suggestedName(sha, caption));
     }
 
+    @Test public void figureCaptionTermAndDefinitionHaveHonestCitationLabels() throws Exception {
+        final String sha = "d".repeat(64);
+        final KnowledgeBookText.Passage figure = new KnowledgeBookText.Passage(
+                "Глава", 1, "Схема <входа>", "подпись иллюстрации");
+        final KnowledgeBookText.Passage term = new KnowledgeBookText.Passage(
+                "Глава", 2, "Энтропия", "термин");
+        final KnowledgeBookText.Passage definition = new KnowledgeBookText.Passage(
+                "Глава", 3, "Мера | неопределённости", "определение");
+        assertTrue(KnowledgeBookCitation.markdown("Книга", sha, figure)
+                .contains("**Подпись иллюстрации:** 1"));
+        assertTrue(KnowledgeBookCitation.markdown("Книга", sha, figure)
+                .contains("&lt;входа&gt;"));
+        assertTrue(KnowledgeBookCitation.markdown("Книга", sha, term)
+                .contains("**Термин:** 2"));
+        assertTrue(KnowledgeBookCitation.markdown("Книга", sha, definition)
+                .contains("**Определение:** 3"));
+        assertTrue(KnowledgeBookCitation.markdown("Книга", sha, definition)
+                .contains("Мера \\| неопределённости"));
+        assertEquals("book-quote-dddddddddddd-figcaption1.md",
+                KnowledgeBookCitation.suggestedName(sha, figure));
+        assertEquals("book-quote-dddddddddddd-term2.md",
+                KnowledgeBookCitation.suggestedName(sha, term));
+        assertEquals("book-quote-dddddddddddd-definition3.md",
+                KnowledgeBookCitation.suggestedName(sha, definition));
+    }
+
     @Test public void sourceHashDetectsTamperingBeforeCitationExport() throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("books"));
         final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(

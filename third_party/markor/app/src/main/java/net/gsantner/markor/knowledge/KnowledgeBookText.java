@@ -928,6 +928,9 @@ public final class KnowledgeBookText {
         int xhtmlBodyDepth;
         int xhtmlTableDepth;
         int xhtmlRowDepth;
+        int xhtmlFigureDepth;
+        int xhtmlDefinitionListDepth;
+        boolean figureCaptionSeen;
         int ignored;
         boolean rootSeen;
         boolean fbBody;
@@ -964,7 +967,9 @@ public final class KnowledgeBookText {
                     && ("body".equals(element) || "p".equals(element)
                     || "li".equals(element) || element.matches("h[1-6]")
                     || "table".equals(element) || "caption".equals(element)
-                    || "tr".equals(element) || "td".equals(element) || "th".equals(element))
+                    || "tr".equals(element) || "td".equals(element) || "th".equals(element)
+                    || "figure".equals(element) || "figcaption".equals(element)
+                    || "dl".equals(element) || "dt".equals(element) || "dd".equals(element))
                     && !XHTML_NAMESPACE.equals(uri)) {
                 throw new SAXException("Non-XHTML text structure");
             }
@@ -989,9 +994,28 @@ public final class KnowledgeBookText {
                     }
                     xhtmlRowDepth = xhtmlDepth;
                 }
+                if ("figure".equals(element) && xhtmlBodyDepth > 0 && ignored == 0) {
+                    if (xhtmlFigureDepth != 0 || capturing != null) {
+                        throw new SAXException("Nested figure or figure inside readable text");
+                    }
+                    xhtmlFigureDepth = xhtmlDepth;
+                    figureCaptionSeen = false;
+                }
+                if ("dl".equals(element) && xhtmlBodyDepth > 0 && ignored == 0) {
+                    if (xhtmlDefinitionListDepth != 0 || capturing != null) {
+                        throw new SAXException("Nested definition list or list inside readable text");
+                    }
+                    xhtmlDefinitionListDepth = xhtmlDepth;
+                }
                 if (xhtmlTableDepth != 0
                         && xhtmlDepth - xhtmlTableDepth > MAX_EPUB_CONTAINER_DEPTH) {
                     throw new SAXException("XHTML table nesting limit");
+                }
+                if ((xhtmlFigureDepth != 0
+                        && xhtmlDepth - xhtmlFigureDepth > MAX_EPUB_CONTAINER_DEPTH)
+                        || (xhtmlDefinitionListDepth != 0
+                        && xhtmlDepth - xhtmlDefinitionListDepth > MAX_EPUB_CONTAINER_DEPTH)) {
+                    throw new SAXException("XHTML structured text nesting limit");
                 }
                 if (xhtmlTableDepth != 0 && ("td".equals(element) || "th".equals(element))
                         && (xhtmlRowDepth == 0 || xhtmlDepth != xhtmlRowDepth + 1)) {
@@ -1000,6 +1024,19 @@ public final class KnowledgeBookText {
                 if (xhtmlTableDepth != 0 && "caption".equals(element)
                         && (xhtmlRowDepth != 0 || xhtmlDepth != xhtmlTableDepth + 1)) {
                     throw new SAXException("XHTML table caption outside direct table");
+                }
+                if ("figcaption".equals(element) && xhtmlBodyDepth > 0 && ignored == 0) {
+                    if (xhtmlFigureDepth == 0 || xhtmlDepth != xhtmlFigureDepth + 1
+                            || figureCaptionSeen || capturing != null) {
+                        throw new SAXException("XHTML figure caption outside direct figure");
+                    }
+                    figureCaptionSeen = true;
+                }
+                if (("dt".equals(element) || "dd".equals(element))
+                        && xhtmlBodyDepth > 0 && ignored == 0
+                        && (xhtmlDefinitionListDepth == 0
+                        || xhtmlDepth != xhtmlDefinitionListDepth + 1 || capturing != null)) {
+                    throw new SAXException("XHTML definition outside direct list");
                 }
                 final String id = attrs.getValue("id");
                 collector.noteAnchorId(xhtmlPath, id);
@@ -1042,7 +1079,8 @@ public final class KnowledgeBookText {
                 if (ignored == 0 && capturing == null && id != null
                         && ("div".equals(element) || "section".equals(element)
                         || "article".equals(element) || "aside".equals(element)
-                        || "blockquote".equals(element) || "table".equals(element))
+                        || "blockquote".equals(element) || "table".equals(element)
+                        || "figure".equals(element) || "dl".equals(element))
                         && xhtmlDepth <= MAX_EPUB_CONTAINER_DEPTH
                         && openContainers.size() < MAX_EPUB_CONTAINER_DEPTH) {
                     openContainers.push(new ContainerAnchor(id, xhtmlDepth));
@@ -1054,10 +1092,16 @@ public final class KnowledgeBookText {
                     && ("td".equals(element) || "th".equals(element));
             final boolean tableCaption = xhtmlPath != null && xhtmlTableDepth > 0
                     && xhtmlDepth == xhtmlTableDepth + 1 && "caption".equals(element);
+            final boolean figureCaption = xhtmlPath != null && xhtmlFigureDepth > 0
+                    && xhtmlDepth == xhtmlFigureDepth + 1 && "figcaption".equals(element);
+            final boolean definitionItem = xhtmlPath != null && xhtmlDefinitionListDepth > 0
+                    && xhtmlDepth == xhtmlDefinitionListDepth + 1
+                    && ("dt".equals(element) || "dd".equals(element));
             final boolean block = "docx".equals(type) ? "p".equals(element)
                     : "p".equals(element) || "v".equals(element) || "li".equals(element)
                     || "subtitle".equals(element) || element.matches("h[1-6]");
-            if ((block || tableCell || tableCaption) && capturing == null && ignored == 0
+            if ((block || tableCell || tableCaption || figureCaption || definitionItem)
+                    && capturing == null && ignored == 0
                     && (xhtmlPath == null || xhtmlBodyDepth > 0)) {
                 if (xhtmlPath != null && ("subtitle".equals(element)
                         || element.matches("h[1-6]"))) awaitingHeadingAnchors.clear();
@@ -1066,7 +1110,7 @@ public final class KnowledgeBookText {
                 pendingAnchors.clear();
                 if (xhtmlPath != null && ignored == 0) addPendingAnchor(attrs.getValue("id"));
                 if (pagebreakForParagraph != null) addPendingAnchor(pagebreakForParagraph);
-            } else if (xhtmlPath != null && capturing != null && isTableUnit(capturing)
+            } else if (xhtmlPath != null && capturing != null && isStructuredTextUnit(capturing)
                     && ("p".equals(element) || "li".equals(element)
                     || "div".equals(element))) {
                 text.append(' ');
@@ -1092,9 +1136,10 @@ public final class KnowledgeBookText {
                     .contains(" " + expected + " ");
         }
 
-        private static boolean isTableUnit(final String element) {
+        private static boolean isStructuredTextUnit(final String element) {
             return "td".equals(element) || "th".equals(element)
-                    || "caption".equals(element);
+                    || "caption".equals(element) || "figcaption".equals(element)
+                    || "dt".equals(element) || "dd".equals(element);
         }
 
         @Override public void characters(final char[] ch, final int start, final int length)
@@ -1141,7 +1186,10 @@ public final class KnowledgeBookText {
                     } else {
                         final String unit = "caption".equals(element) ? "подпись таблицы"
                                 : ("td".equals(element) || "th".equals(element))
-                                ? "ячейка" : "абзац";
+                                ? "ячейка" : "figcaption".equals(element)
+                                ? "подпись иллюстрации" : "dt".equals(element)
+                                ? "термин" : "dd".equals(element)
+                                ? "определение" : "абзац";
                         try { collector.add(section, ++number, value, unit); }
                         catch (IOException limit) { throw new SAXException(limit); }
                         if (xhtmlPath != null) {
@@ -1165,7 +1213,7 @@ public final class KnowledgeBookText {
                 capturing = null;
                 text.setLength(0);
                 pendingAnchors.clear();
-            } else if (capturing != null && isTableUnit(capturing)
+            } else if (capturing != null && isStructuredTextUnit(capturing)
                     && ("p".equals(element) || "li".equals(element)
                     || "div".equals(element))) {
                 text.append(' ');
@@ -1204,6 +1252,13 @@ public final class KnowledgeBookText {
                 }
                 if ("table".equals(element) && xhtmlTableDepth == xhtmlDepth) {
                     xhtmlTableDepth = 0;
+                }
+                if ("figure".equals(element) && xhtmlFigureDepth == xhtmlDepth) {
+                    xhtmlFigureDepth = 0;
+                    figureCaptionSeen = false;
+                }
+                if ("dl".equals(element) && xhtmlDefinitionListDepth == xhtmlDepth) {
+                    xhtmlDefinitionListDepth = 0;
                 }
                 xhtmlDepth--;
             }

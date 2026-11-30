@@ -46,6 +46,28 @@ public class KnowledgeBookNoteLinkTest {
         } catch (IOException expected) { /* Unit is part of the fingerprint. */ }
     }
 
+    @Test public void figureAndDefinitionLinksRequireTheOriginalUnit() throws Exception {
+        final KnowledgeBookText.Passage caption = new KnowledgeBookText.Passage(
+                "Иллюстрации", 1, "Рис. 1", "подпись иллюстрации");
+        final KnowledgeBookText.Passage definition = new KnowledgeBookText.Passage(
+                "Иллюстрации", 2, "Объяснение", "определение");
+        final KnowledgeBookNoteLink.Reference captionRef = KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, caption));
+        final KnowledgeBookNoteLink.Reference definitionRef = KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, definition));
+        final KnowledgeBookText.Result book = new KnowledgeBookText.Result(Arrays.asList(
+                new KnowledgeBookText.Passage("Иллюстрации", 1, "Рис. 1"),
+                caption, definition));
+        assertSame(caption, KnowledgeBookNoteLink.findVerifiedPassage(book, captionRef));
+        assertSame(definition, KnowledgeBookNoteLink.findVerifiedPassage(book, definitionRef));
+        try {
+            KnowledgeBookNoteLink.findVerifiedPassage(new KnowledgeBookText.Result(Arrays.asList(
+                    new KnowledgeBookText.Passage("Иллюстрации", 2,
+                            "Объяснение", "абзац"))), definitionRef);
+            fail("A paragraph must not impersonate a definition");
+        } catch (IOException expected) { /* Exact type is part of the fingerprint. */ }
+    }
+
     @Test public void changedSourceDoesNotMasqueradeAsVerifiedCitation() throws Exception {
         final KnowledgeBookText.Passage original = new KnowledgeBookText.Passage(
                 "Глава", 1, "Важный текст");
