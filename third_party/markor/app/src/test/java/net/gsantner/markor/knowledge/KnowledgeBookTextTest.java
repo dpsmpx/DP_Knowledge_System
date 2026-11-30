@@ -184,6 +184,94 @@ public class KnowledgeBookTextTest {
         assertEquals("Проверяемый текст", passages.get(0).text);
     }
 
+    @Test public void epub3NestedTocLinksOnlyToExactHeadingParagraphAndInlineAnchors()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        entries.put("OPS/book.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='a' href='a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='a'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='a.xhtml'>Вся глава</a><ol>"
+                + "<li><a href='a.xhtml#intro'>Начало</a></li>"
+                + "<li><a href='a.xhtml#sub'>Раздел</a><ol>"
+                + "<li><a href='a.xhtml#p2'>Абзац</a></li></ol></li>"
+                + "<li><a href='a.xhtml#inline'>Внутри абзаца</a></li>"
+                + "<li><a href='a.xhtml#missing'>Нет якоря</a></li>"
+                + "<li><a href='a.xhtml#dupe'>Повтор ID</a></li>"
+                + "<li><a href='a.xhtml#empty'>Пустой раздел</a></li>"
+                + "<li><a href='a.xhtml#emptySame'>Пустой раздел с тем же названием</a></li>"
+                + "<li><a href='https://example.com/a.xhtml'>Внешняя ссылка</a></li>"
+                + "</ol></li></ol></nav></body></html>");
+        entries.put("OPS/a.xhtml", "<html><body>"
+                + "<h1 id='intro'>Настоящее начало</h1><p>Первый текст.</p>"
+                + "<h2 id='sub'>Настоящий подраздел</h2><p id='p2'>Второй текст.</p>"
+                + "<p><a id='inline'/>Третий текст.</p>"
+                + "<p id='dupe'>Четвёртый текст.</p><p id='dupe'>Пятый текст.</p>"
+                + "<h2 id='empty'>Без текста</h2>"
+                + "<h2 id='emptySame'>Последний раздел</h2><h2>Последний раздел</h2>"
+                + "<p>Шестой текст.</p></body></html>");
+
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("nested.epub", entries), "epub");
+        assertEquals(6, book.passages.size());
+        assertEquals(5, book.toc.size());
+        assertEquals("Вся глава", book.toc.get(0).title);
+        assertEquals(0, book.toc.get(0).level);
+        assertEquals(0, book.toc.get(0).firstPassageIndex);
+        assertFalse(book.toc.get(0).anchor);
+        assertEquals("Начало", book.toc.get(1).title);
+        assertEquals(1, book.toc.get(1).level);
+        assertEquals(0, book.toc.get(1).firstPassageIndex);
+        assertTrue(book.toc.get(1).anchor);
+        assertEquals("Раздел", book.toc.get(2).title);
+        assertEquals(1, book.toc.get(2).firstPassageIndex);
+        assertEquals(2, book.toc.get(3).level);
+        assertEquals(1, book.toc.get(3).firstPassageIndex);
+        assertEquals("Внутри абзаца", book.toc.get(4).title);
+        assertEquals(2, book.toc.get(4).firstPassageIndex);
+        assertEquals("Настоящий подраздел", book.passages.get(1).section);
+        try {
+            book.toc.clear();
+            fail("Navigation list must be immutable");
+        } catch (UnsupportedOperationException expected) { /* Source-backed snapshot. */ }
+    }
+
+    @Test public void epub2NestedNcxKeepsPublisherOrderAndSkipsMissingTargets()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OEBPS/book.opf'/></rootfiles></container>");
+        entries.put("OEBPS/book.opf", "<package><manifest>"
+                + "<item id='ncx' href='nav/toc.ncx' media-type='application/x-dtbncx+xml'/>"
+                + "<item id='a' href='text/a.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine toc='ncx'><itemref idref='a'/></spine></package>");
+        entries.put("OEBPS/nav/toc.ncx", "<ncx><navMap>"
+                + "<navPoint><navLabel><text>Родитель</text></navLabel>"
+                + "<content src='../text/a.xhtml'/>"
+                + "<navPoint><navLabel><text>Дочерний</text></navLabel>"
+                + "<content src='../text/a.xhtml#part'/></navPoint></navPoint>"
+                + "<navPoint><navLabel><text>Нет такой главы</text></navLabel>"
+                + "<content src='../text/b.xhtml'/></navPoint>"
+                + "</navMap></ncx>");
+        entries.put("OEBPS/text/a.xhtml", "<html><body><p>Начало книги.</p>"
+                + "<h2 id='part'>Часть</h2><p>Текст части.</p></body></html>");
+
+        final KnowledgeBookText.Result book = KnowledgeBookText.extract(
+                writeZip("ordered.epub", entries), "epub");
+        assertEquals(2, book.toc.size());
+        assertEquals("Родитель", book.toc.get(0).title);
+        assertEquals(0, book.toc.get(0).firstPassageIndex);
+        assertEquals(0, book.toc.get(0).level);
+        assertEquals("Дочерний", book.toc.get(1).title);
+        assertEquals(1, book.toc.get(1).firstPassageIndex);
+        assertEquals(1, book.toc.get(1).level);
+        assertEquals("Часть", book.passages.get(1).section);
+    }
+
     @Test public void fb2AndDocxExtractWithoutNetwork() throws Exception {
         final File fb2 = write("fiction.fb2", "<?xml version='1.0'?><FictionBook>"
                 + "<description><title-info><book-title>Название</book-title></title-info></description>"

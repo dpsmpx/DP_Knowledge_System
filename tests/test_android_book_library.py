@@ -90,6 +90,22 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("final long first = (long) pageIndex * pageSize", parser)
         self.assertIn("if (total >= first && total < end) results.add(part)", parser)
 
+    def test_epub_publisher_toc_only_opens_verified_extracted_passages(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        for invariant in (
+                'button("Оглавление EPUB · перейти", this::showEpubToc)',
+                "opened.text.toc.isEmpty() ? View.GONE : View.VISIBLE",
+                "store.verify(book)", "showEpubTocPage(",
+                "openPassageIndex(book, text,",
+                "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)"):
+            self.assertIn(invariant, activity)
+        for invariant in ("public final List<NavigationEntry> toc", "final int firstPassageIndex",
+                          "repeatedFiles.contains(link.path)", "source.anchors.get(link.key())",
+                          "targets.get(link.key()) != 1", "getRawQuery() != null",
+                          "disallow-doctype-decl", "MAX_SECTION_CHARS"):
+            self.assertIn(invariant, parser)
+
     def test_pdf_requires_real_text_layer_and_is_page_cited_without_ocr(self):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         reader = (JAVA / "KnowledgeBookReader.java").read_text()

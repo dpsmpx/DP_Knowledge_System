@@ -72,6 +72,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView bookTitle;
     private TextView readingPosition;
     private Button resumeButton;
+    private Button epubTocButton;
     private Button previousPassages;
     private Button nextPassages;
     private Button previousCollection;
@@ -160,6 +161,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Библиографическая карточка", this::showBibliography));
         reader.addView(button("Заметки и аннотации по этой книге", this::showRelatedNotes));
         reader.addView(button("Разделы книги · перейти", this::showSections));
+        epubTocButton = button("Оглавление EPUB · перейти", this::showEpubToc);
+        epubTocButton.setVisibility(View.GONE);
+        reader.addView(epubTocButton);
         reader.addView(button("Создать шаблон конспекта по разделам", this::showStudyOutline));
         readingPosition = label("", 13);
         reader.addView(readingPosition);
@@ -355,6 +359,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 }, opened -> {
                     selected = book;
                     extracted = opened.text;
+                    epubTocButton.setVisibility(opened.text.toc.isEmpty() ? View.GONE : View.VISIBLE);
                     bookTitle.setText(book.title);
                     query.setText("");
                     updateReadingPosition(book, opened.text);
@@ -415,6 +420,52 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(book);
             return KnowledgeBookSections.from(text);
         }, sections -> showSectionsPage(book, text, sections, 0));
+    }
+
+    /** Publisher-declared EPUB hierarchy; each item already resolves to an extracted passage. */
+    private void showEpubToc() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null
+                || extracted.toc.isEmpty()) return;
+        final KnowledgeBookStore.Book book = selected;
+        final KnowledgeBookText.Result text = extracted;
+        execute("Проверяю оригинал перед переходом по оглавлению…", () -> {
+            store.verify(book);
+            return text.toc;
+        }, entries -> showEpubTocPage(book, text, entries, 0));
+    }
+
+    private void showEpubTocPage(final KnowledgeBookStore.Book book,
+                                 final KnowledgeBookText.Result text,
+                                 final List<KnowledgeBookText.NavigationEntry> entries,
+                                 final int pageIndex) {
+        if (busy || isAppAccessLocked() || selected == null
+                || !selected.file.getName().equals(book.file.getName())
+                || pageIndex < 0 || entries.isEmpty()) return;
+        final int pages = (entries.size() - 1) / PASSAGE_PAGE_SIZE + 1;
+        if (pageIndex >= pages) return;
+        final int start = pageIndex * PASSAGE_PAGE_SIZE;
+        final int end = Math.min(start + PASSAGE_PAGE_SIZE, entries.size());
+        final String[] labels = new String[end - start];
+        for (int i = start; i < end; i++) {
+            final KnowledgeBookText.NavigationEntry entry = entries.get(i);
+            final StringBuilder label = new StringBuilder();
+            for (int depth = 0; depth < entry.level; depth++) label.append("  · ");
+            label.append(entry.title).append(" · фрагмент ")
+                    .append(entry.firstPassageIndex + 1);
+            labels[i - start] = label.toString();
+        }
+        resultsStatus.setText("Оглавление заявлено файлом EPUB. В списке только пункты, "
+                + "связанные с проверяемыми фрагментами; номера страниц не подтверждаются.");
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle("Оглавление EPUB · " + (pageIndex + 1) + "/" + pages)
+                .setItems(labels, (ignored, index) -> openPassageIndex(book, text,
+                        entries.get(start + index).firstPassageIndex))
+                .setNegativeButton("Закрыть", null);
+        if (pageIndex > 0) dialog.setNeutralButton("Назад", (ignored, which) ->
+                showEpubTocPage(book, text, entries, pageIndex - 1));
+        if (pageIndex + 1 < pages) dialog.setPositiveButton("Далее", (ignored, which) ->
+                showEpubTocPage(book, text, entries, pageIndex + 1));
+        dialog.show();
     }
 
     /** Manual outline with independently resolvable first-passage links, not an AI summary. */
@@ -562,13 +613,19 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void openSection(final KnowledgeBookStore.Book book,
                              final KnowledgeBookText.Result text,
                              final KnowledgeBookSections.Section section) {
+        openPassageIndex(book, text, section.firstPassageIndex);
+    }
+
+    private void openPassageIndex(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Result text, final int passageIndex) {
         if (busy || isAppAccessLocked() || selected == null
-                || !selected.file.getName().equals(book.file.getName())) return;
+                || !selected.file.getName().equals(book.file.getName())
+                || passageIndex < 0 || passageIndex >= text.passages.size()) return;
         final KnowledgeBookNoteLink.Reference reference;
         try {
             reference = KnowledgeBookNoteLink.parse(KnowledgeBookNoteLink.create(
                     book.file.getName().substring(0, 64),
-                    text.passages.get(section.firstPassageIndex)));
+                    text.passages.get(passageIndex)));
             if (reference == null) throw new IOException("Cannot resolve section reference");
         } catch (IOException | RuntimeException invalid) {
             resultsStatus.setText("Не удалось определить первый фрагмент раздела.");
