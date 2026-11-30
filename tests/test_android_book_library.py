@@ -10,6 +10,21 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_standalone_xhtml_is_saf_only_and_source_identity_bound(self):
+        activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        parser = (JAVA / "KnowledgeBookText.java").read_text()
+        store = (JAVA / "KnowledgeBookStore.java").read_text()
+        position = (JAVA / "KnowledgeBookReadingPosition.java").read_text()
+        self.assertIn('"application/xhtml+xml"', activity)
+        self.assertIn('"xhtml".equals(extension)', parser)
+        self.assertIn('new ParagraphHandler(items, "standalone-xhtml"', parser)
+        self.assertIn('XHTML_NAMESPACE.equals(uri)', parser)
+        self.assertIn('xhtmlBodyDepth > 0', parser)
+        self.assertIn('KnowledgeBookReader.extract(staged, ext)', store)
+        self.assertIn('pdf|xhtml)', store)
+        self.assertIn('pdf|xhtml)', position)
+        self.assertNotIn('"html".equals(extension)', parser)
+
     def test_books_are_explicit_saf_import_and_private_unexported_ui(self):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         manifest = (ROOT / "third_party/markor/app/src/main/AndroidManifest.xml").read_text()

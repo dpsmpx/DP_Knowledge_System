@@ -8,7 +8,7 @@ public final class KnowledgeBookReadingPosition {
     /** Store only a SHA-256-derived identity, never a title, quote or external path. */
     public static String key(final String bookFileName) {
         if (bookFileName == null || !bookFileName.matches(
-                "[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown|pdf)")) return null;
+                "[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown|pdf|xhtml)")) return null;
         return "last_opened_" + bookFileName;
     }
 

@@ -45,6 +45,7 @@ public final class KnowledgeBookText {
     private static final int MAX_PASSAGES = 10_000;
     private static final int MAX_ZIP_ENTRIES = 2_000;
     private static final int MAX_EPUB_CONTAINER_DEPTH = 128;
+    private static final String XHTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
 
     public static final class Passage {
         public final String section;
@@ -177,7 +178,7 @@ public final class KnowledgeBookText {
         return "txt".equals(extension) || "md".equals(extension)
                 || "markdown".equals(extension) || "fb2".equals(extension)
                 || "epub".equals(extension) || "docx".equals(extension)
-                || "pdf".equals(extension);
+                || "pdf".equals(extension) || "xhtml".equals(extension);
     }
 
     public static Result extract(final File source, final String extension) throws IOException {
@@ -198,6 +199,13 @@ public final class KnowledgeBookText {
             case "fb2":
                 try (InputStream in = new FileInputStream(source)) {
                     parseXml(in, new ParagraphHandler(items, "fb2", "Текст"));
+                }
+                break;
+            case "xhtml":
+                // Strict XHTML only. Generic HTML5 is not reliably parseable as XML.
+                try (InputStream in = new FileInputStream(source)) {
+                    parseXml(in, new ParagraphHandler(items, "standalone-xhtml",
+                            "Документ", "document.xhtml"));
                 }
                 break;
             case "docx":
@@ -938,9 +946,18 @@ public final class KnowledgeBookText {
                 rootSeen = true;
                 if (("fb2".equals(type) && !"FictionBook".equals(element))
                         || ("docx".equals(type) && !"document".equals(element))
-                        || ("xhtml".equals(type) && !"html".equals(element))) {
+                        || (("xhtml".equals(type) || "standalone-xhtml".equals(type))
+                        && !"html".equals(element))
+                        || ("standalone-xhtml".equals(type)
+                        && !XHTML_NAMESPACE.equals(uri))) {
                     throw new SAXException("Wrong book document root");
                 }
+            }
+            if ("standalone-xhtml".equals(type)
+                    && ("body".equals(element) || "p".equals(element)
+                    || "li".equals(element) || element.matches("h[1-6]"))
+                    && !XHTML_NAMESPACE.equals(uri)) {
+                throw new SAXException("Non-XHTML text structure");
             }
             if ("fb2".equals(type)) {
                 if ("body".equals(element) && attrs.getValue("name") == null) fbBody = true;
@@ -1003,7 +1020,8 @@ public final class KnowledgeBookText {
             final boolean block = "docx".equals(type) ? "p".equals(element)
                     : "p".equals(element) || "v".equals(element) || "li".equals(element)
                     || "subtitle".equals(element) || element.matches("h[1-6]");
-            if (block && capturing == null) {
+            if (block && capturing == null
+                    && (xhtmlPath == null || xhtmlBodyDepth > 0)) {
                 if (xhtmlPath != null && ("subtitle".equals(element)
                         || element.matches("h[1-6]"))) awaitingHeadingAnchors.clear();
                 capturing = element;

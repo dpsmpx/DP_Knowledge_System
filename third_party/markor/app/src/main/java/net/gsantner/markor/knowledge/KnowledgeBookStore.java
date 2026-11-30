@@ -133,7 +133,7 @@ public final class KnowledgeBookStore {
             throw new IOException("Book is outside the private library");
         }
         final String name = book.file.getName();
-        if (!name.matches("[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown|pdf)")
+        if (!name.matches("[0-9a-f]{64}\\.(epub|fb2|docx|txt|md|markdown|pdf|xhtml)")
                 || !name.endsWith("." + book.extension)
                 || book.file.length() > KnowledgeBookText.MAX_SOURCE_BYTES) {
             throw new IOException("Invalid stored book identity");

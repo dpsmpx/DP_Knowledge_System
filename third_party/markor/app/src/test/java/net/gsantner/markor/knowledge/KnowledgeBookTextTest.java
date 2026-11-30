@@ -842,6 +842,72 @@ public class KnowledgeBookTextTest {
         reject(writeZip("bad.docx", zip), "docx");
     }
 
+    @Test public void standaloneXhtmlImportsOnlyBodyTextWithVerifiableIdentity() throws Exception {
+        final String xhtml = "<?xml version='1.0' encoding='UTF-8'?>"
+                + "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                + "<head><title>Название страницы</title><p>Чужой текст заголовка</p></head>"
+                + "<body><h2>Раздел книги</h2>"
+                + "<p>Первый <em>дословный</em> абзац.</p>"
+                + "<ul><li>Второй текстовый пункт</li></ul>"
+                + "<script><p>Скрытый скрипт</p></script>"
+                + "<p>Последний абзац</p></body></html>";
+        final KnowledgeBookText.Result parsed = KnowledgeBookText.extract(
+                write("manual.xhtml", xhtml), "xhtml");
+        assertEquals(3, parsed.passages.size());
+        assertEquals("Раздел книги", parsed.passages.get(0).section);
+        assertEquals("Первый дословный абзац.", parsed.passages.get(0).text);
+        assertEquals("Второй текстовый пункт", parsed.passages.get(1).text);
+        assertEquals("Последний абзац", parsed.passages.get(2).text);
+        assertTrue(parsed.search("Скрытый", 10).isEmpty());
+        assertTrue(parsed.search("Чужой", 10).isEmpty());
+        assertTrue(parsed.toc.isEmpty());
+        assertTrue(parsed.publisherPages.isEmpty());
+
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("xhtml-library"));
+        final KnowledgeBookStore.Book imported = store.importBook(
+                new ByteArrayInputStream(xhtml.getBytes(StandardCharsets.UTF_8)), "Руководство.xhtml");
+        assertEquals("xhtml", imported.extension);
+        assertEquals("Руководство.xhtml", imported.title);
+        assertEquals(1, store.list().size());
+        store.verify(imported);
+        assertNotNull(KnowledgeBookReadingPosition.key(imported.file.getName()));
+        assertTrue(KnowledgeBookReadingPosition.matchesSource(
+                imported.file.getName(), imported.file.getName().substring(0, 64)));
+        assertFalse(KnowledgeBookReadingPosition.matchesSource(
+                imported.file.getName(), "0".repeat(64)));
+    }
+
+    @Test public void standaloneXhtmlRejectsHtml5DtdWrongNamespaceAndMissingBody()
+            throws Exception {
+        final String ns = "http://www.w3.org/1999/xhtml";
+        reject(write("html-not-xhtml.xhtml", "<html><body><p>Текст</p></body></html>"), "xhtml");
+        reject(write("malformed.xhtml", "<html xmlns='" + ns + "'><body><p>Текст"), "xhtml");
+        reject(write("wrong-body.xhtml", "<html xmlns='" + ns + "'>"
+                + "<body xmlns='urn:foreign'><p>Текст</p></body></html>"), "xhtml");
+        reject(write("wrong-paragraph.xhtml", "<html xmlns='" + ns + "'>"
+                + "<body><p xmlns='urn:foreign'>Текст</p></body></html>"), "xhtml");
+        reject(write("head-only.xhtml", "<html xmlns='" + ns + "'>"
+                + "<head><p>Не текст книги</p></head></html>"), "xhtml");
+        reject(write("script-only.xhtml", "<html xmlns='" + ns + "'>"
+                + "<body><script><p>Не читать</p></script></body></html>"), "xhtml");
+        reject(write("xxe.xhtml", "<!DOCTYPE html [<!ENTITY spy SYSTEM 'file:///etc/passwd'>]>"
+                + "<html xmlns='" + ns + "'><body><p>&spy;</p></body></html>"), "xhtml");
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("reject-xhtml"));
+        try {
+            store.importBook(new ByteArrayInputStream(("<html xmlns='" + ns + "'>"
+                    + "<body><p>Текст</p></body></html>").getBytes(StandardCharsets.UTF_8)),
+                    "untrusted.html");
+            fail("Generic HTML must not be accepted as strict XHTML");
+        } catch (IOException expected) { /* HTML5 importer is a separate backlog task. */ }
+        try {
+            store.importBook(new ByteArrayInputStream(("<html xmlns='" + ns + "'>"
+                    + "<body><p>Не закрыт</body></html>").getBytes(StandardCharsets.UTF_8)),
+                    "broken.xhtml");
+            fail("Malformed XHTML must not be stored");
+        } catch (IOException expected) { /* Staged invalid source must be removed. */ }
+        assertTrue(store.list().isEmpty());
+    }
+
     @Test public void invalidUtf8AndOversizedTextAreRejected() throws Exception {
         final File invalid = temp.newFile("invalid.txt");
         try (FileOutputStream out = new FileOutputStream(invalid)) { out.write(new byte[]{(byte) 0xff}); }

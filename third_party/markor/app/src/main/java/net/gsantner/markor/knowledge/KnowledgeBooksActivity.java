@@ -300,6 +300,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         intent.setType("*/*");
         intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/epub+zip",
                 "application/pdf",
+                "application/xhtml+xml",
                 "application/x-fictionbook+xml", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "text/plain", "text/markdown", "text/xml", "application/xml",
                 "application/zip", "application/x-zip-compressed", "application/octet-stream"});
@@ -332,7 +333,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final String filename = title;
         try { KnowledgeBookStore.extension(filename); }
         catch (IOException unsupported) {
-            status.setText("Поддерживаются PDF с текстом, EPUB, FB2, DOCX, TXT и Markdown.");
+            status.setText("Поддерживаются PDF с текстом, EPUB, FB2, DOCX, XHTML, TXT и Markdown.");
             return;
         }
         execute("Проверяю книгу и копирую в приватный каталог…", () -> {
