@@ -312,6 +312,65 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         assertFalse(changed.contains("**Ответ ИИ:**"));
     }
 
+    @Test public void nextReadingOffersOneVerifiedLinkWithoutPromotingAnotherCitation()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("next-reading"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md",
+                "# A\nЭнергия исходная.\nАтома один.\nАтома квант.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md",
+                "# B\nЭнергия другая.");
+        final String question = "энергия атома квант";
+        final KnowledgeBookQuestionEvidence.Summary local = KnowledgeBookQuestionEvidence.find(
+                KnowledgeBookReader.extract(a.file, a.extension), question);
+        assertEquals(3, local.hits.size());
+        assertEquals(2, local.hits.get(0).matchedTerms);
+        assertEquals(1, local.hits.get(1).matchedTerms);
+        final String chosenLink = KnowledgeBookNoteLink.create(
+                a.file.getName().substring(0, 64), local.hits.get(1).passage);
+        final String suggestedLink = KnowledgeBookNoteLink.create(
+                a.file.getName().substring(0, 64), local.hits.get(0).passage);
+        final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> picks = Arrays.asList(
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 1),
+                new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
+        final String result = KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                store, Arrays.asList(b, a), question, picks);
+        final String reading = result.substring(result.indexOf("**Где продолжить чтение"),
+                result.indexOf("Здесь перечислены только дополнительные"));
+        assertTrue(reading.contains("- Источник 1: атома, квант"));
+        assertTrue(reading.contains("(в нём: атома, квант)"));
+        assertTrue(reading.contains("[Проверить другой фрагмент в DPKS](" + suggestedLink + ")"));
+        assertTrue(reading.contains("- Источник 2: —"));
+        assertEquals(1, reading.split("Проверить другой фрагмент", -1).length - 1);
+        assertTrue(result.contains("**Выбранный результат по рейтингу книги:** №2 из 3"));
+        assertTrue(result.contains("[Открыть полный фрагмент и проверить книгу в DPKS]("
+                + chosenLink + ")"));
+        assertTrue(result.contains("не добавленная основная цитата"));
+        assertFalse(reading.contains("Атома квант.")); // No extra quote text in plain Markdown.
+    }
+
+    @Test public void nextReadingBreaksEqualCoverageTiesByOriginalPassageOrder()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("next-tie"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md",
+                "# A\nЭнергия тут.\nАтома раньше.\nАтома позже.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md", "# B\nЭнергия ещё.");
+        final KnowledgeBookQuestionEvidence.Summary local = KnowledgeBookQuestionEvidence.find(
+                KnowledgeBookReader.extract(a.file, a.extension), "энергия атома");
+        assertEquals(3, local.hits.size());
+        final String earlier = KnowledgeBookNoteLink.create(
+                a.file.getName().substring(0, 64), local.hits.get(1).passage);
+        final String later = KnowledgeBookNoteLink.create(
+                a.file.getName().substring(0, 64), local.hits.get(2).passage);
+        final String result = KnowledgeBookLibraryQuestionWorksheet.markdown(store,
+                Arrays.asList(a, b), "энергия атома",
+                Arrays.asList(a.file.getName(), b.file.getName()));
+        final String reading = result.substring(result.indexOf("**Где продолжить чтение"),
+                result.indexOf("Здесь перечислены только дополнительные"));
+        assertTrue(reading.contains(earlier));
+        assertFalse(reading.contains(later));
+        assertEquals(1, reading.split("Проверить другой фрагмент", -1).length - 1);
+    }
+
     @Test public void guideRejectsMismatchedStageOrStalePriorSelections() throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("guide-stale"));
         final KnowledgeBookStore.Book a = imported(store, "A.md", "# A\nЭнергия.");

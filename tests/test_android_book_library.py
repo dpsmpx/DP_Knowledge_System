@@ -10,12 +10,25 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_follow_up_reading_link_is_bounded_and_not_a_promoted_quote(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        for invariant in ("private static final class FurtherReading",
+                          "suggestedReading.add(suggestFurtherReading(local, local.hits.get(rank)))",
+                          "candidate.passageIndex == chosen.passageIndex",
+                          "candidate.passageIndex < best.passageIndex",
+                          "KnowledgeBookNoteLink.create(selected.get(i).sha256, next.passage)",
+                          "Ссылка — один проверяемый",
+                          "не добавленная основная цитата"):
+            self.assertIn(invariant, worksheet)
+        self.assertNotIn("HttpURLConnection", worksheet)
+        self.assertNotIn("SharedPreferences", worksheet)
+
     def test_cross_book_extracted_text_coverage_is_distinct_from_selected_excerpts(self):
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
         for invariant in ("final List<Set<String>> extractedBookWords = new ArrayList<>()",
                           "for (final KnowledgeBookQuestionEvidence.Hit passage : local.hits)",
                           "present.addAll(wordsIn(local.matchedWords(passage)))",
-                          "appendExtractedBookCoverage(note, selected, extractedBookWords, terms)",
+                          "appendExtractedBookCoverage(note, selected, extractedBookWords,",
                           "Буквальные слова во всём извлечённом тексте выбранных книг",
                           "«—» не доказывает отсутствия понятия",
                           "wholeExtractedText.get(i).contains(term) && !selectedWords.contains(term)",

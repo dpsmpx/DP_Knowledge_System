@@ -64,6 +64,17 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         }
     }
 
+    /** One optional navigation hint, never a second automatically selected evidence excerpt. */
+    private static final class FurtherReading {
+        final KnowledgeBookText.Passage passage;
+        final List<String> newWords;
+
+        FurtherReading(final KnowledgeBookText.Passage source, final List<String> words) {
+            passage = source;
+            newWords = Collections.unmodifiableList(new ArrayList<>(words));
+        }
+    }
+
     /** Re-check the entire library, then offer up to five bounded alternatives per chosen book. */
     public static List<BookOptions> alternatives(final KnowledgeBookStore store,
             final List<KnowledgeBookStore.Book> allBooks, final String question,
@@ -169,6 +180,7 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         for (final PassageChoice choice : choices) wanted.put(choice.bookName, choice.rank);
         final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected = new ArrayList<>();
         final List<Set<String>> extractedBookWords = new ArrayList<>();
+        final List<FurtherReading> suggestedReading = new ArrayList<>();
         for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : verified.hits) {
             final Integer rank = wanted.get(hit.book.file.getName());
             if (rank == null) continue;
@@ -185,6 +197,7 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 present.addAll(wordsIn(local.matchedWords(passage)));
             }
             extractedBookWords.add(present);
+            suggestedReading.add(suggestFurtherReading(local, local.hits.get(rank)));
         }
         if (selected.size() != choices.size()) {
             throw new IOException("Selected book no longer has verifiable literal evidence");
@@ -208,7 +221,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
 
         final List<String> terms = KnowledgeBookQuestionEvidence.questionTerms(question);
         appendLiteralCoverage(note, selected, terms);
-        appendExtractedBookCoverage(note, selected, extractedBookWords, terms);
+        appendExtractedBookCoverage(note, selected, extractedBookWords,
+                suggestedReading, terms);
 
         for (int i = 0; i < selected.size(); i++) {
             final KnowledgeBookLibraryQuestionEvidence.Hit hit = selected.get(i);
@@ -324,7 +338,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
     private static void appendExtractedBookCoverage(final StringBuilder note,
             final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected,
             final List<Set<String>> wholeExtractedText,
-            final List<String> terms) {
+            final List<FurtherReading> suggestedReading,
+            final List<String> terms) throws IOException {
         note.append("## Буквальные слова во всём извлечённом тексте выбранных книг\n\n")
                 .append("«Да» означает, что точное слово найдено хотя бы в одном ")
                 .append("**извлечённом текстовом фрагменте** соответствующей книги. ")
@@ -357,11 +372,46 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 }
             }
             note.append("- Источник ").append(i + 1).append(": ")
-                    .append(outside.isEmpty() ? "—" : String.join(", ", outside))
-                    .append("\n");
+                    .append(outside.isEmpty() ? "—" : String.join(", ", outside));
+            final FurtherReading next = suggestedReading.get(i);
+            if (next != null) {
+                // Link only; do not silently make this an additional primary citation.
+                note.append(" · [Проверить другой фрагмент в DPKS](")
+                        .append(KnowledgeBookNoteLink.create(selected.get(i).sha256, next.passage))
+                        .append(") (в нём: ")
+                        .append(String.join(", ", next.newWords)).append(')');
+            }
+            note.append('\n');
         }
         note.append("\nЗдесь перечислены только дополнительные буквальные слова из ")
-                .append("других извлечённых фрагментов, без автоматического вывода.\n\n");
+                .append("других извлечённых фрагментов. Ссылка — один проверяемый ")
+                .append("вариант для последующего чтения, не добавленная основная цитата, ")
+                .append("не вывод ИИ и не подтверждение позиции автора.\n\n");
+    }
+
+    /** Best next literal excerpt for words absent in the chosen excerpt; deterministic tie-break. */
+    private static FurtherReading suggestFurtherReading(
+            final KnowledgeBookQuestionEvidence.Summary local,
+            final KnowledgeBookQuestionEvidence.Hit chosen) {
+        final Set<String> already = new HashSet<>(wordsIn(local.matchedWords(chosen)));
+        KnowledgeBookQuestionEvidence.Hit best = null;
+        List<String> bestWords = Collections.emptyList();
+        for (final KnowledgeBookQuestionEvidence.Hit candidate : local.hits) {
+            if (candidate.passageIndex == chosen.passageIndex) continue;
+            final Set<String> words = new HashSet<>(wordsIn(local.matchedWords(candidate)));
+            final List<String> newWords = new ArrayList<>();
+            for (final String term : local.terms) {
+                if (!already.contains(term) && words.contains(term)) newWords.add(term);
+            }
+            if (newWords.size() > bestWords.size()
+                    || (best != null && !newWords.isEmpty()
+                    && newWords.size() == bestWords.size()
+                    && candidate.passageIndex < best.passageIndex)) {
+                best = candidate;
+                bestWords = newWords;
+            }
+        }
+        return best == null ? null : new FurtherReading(best.passage, bestWords);
     }
 
     public static String suggestedName(final String question, final List<String> chosenNames)
