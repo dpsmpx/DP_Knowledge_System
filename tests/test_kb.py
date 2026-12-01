@@ -95,6 +95,70 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(head, kb.journal.head)
         self.assertEqual(1, len(kb.state.records))
 
+    def test_reviewed_batch_inference_conflict_is_atomic_in_both_layers(self):
+        kb = self.kb
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("p(X) :- f1(X)", "not p(X) :- f2(X)")])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for role, expected_layer in (("fact", "auth"), ("claim", "full")):
+            with self.subTest(role=role):
+                items = [{"node": parse_one(text, ksf_symbol), "role": role,
+                          "provenance": {"source_type": "synthetic"}}
+                         for text in ("f1(a)", "f2(a)")]
+                with self.assertRaisesRegex(KSError, "contradiction in " + expected_layer):
+                    kb.batch_accept_reviewed(items)
+                self.assertEqual(head, kb.journal.head)
+                self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+                self.assertEqual(2, len(kb.state.records))
+                self.assertEqual([], kb.journal.verify())
+
+    def test_reviewed_batch_multihop_refutation_and_existing_conflict(self):
+        kb = self.kb
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("f2(X) :- f1(X)", "not f3(X) :- f2(X)", "f4(b)", "not f4(b)")])
+        def item(text, role="fact"):
+            return {"node": parse_one(text, ksf_symbol), "role": role,
+                    "provenance": {"source_type": "synthetic"}}
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        with self.assertRaisesRegex(KSError, "refutes a selected hypothesis"):
+            kb.batch_accept_reviewed([item("f1(a)"), item("f3(a)", "hypothesis")])
+        self.assertEqual(head, kb.journal.head)
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        result = kb.batch_accept_reviewed([item("f1(a)"), item("f5(a)", "hypothesis")])
+        self.assertEqual(1, len(result.entries))
+        self.assertIn(parse_one("not f3(a)", ksf_symbol).assertion.id, kb.auth.items)
+        self.assertNotIn(parse_one("f5(a)", ksf_symbol).assertion.id, kb.full.items)
+        self.assertEqual(kb.auth.snapshot(), self.t.reopen().auth.snapshot())
+
+    def test_reviewed_batch_new_conclusion_conflicts_with_existing_fact(self):
+        kb = self.kb
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("f2(X) :- f1(X)", "f3(X) :- f2(X)", "not f3(a)")])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        items = [{"node": parse_one(text, ksf_symbol), "role": "fact",
+                  "provenance": {"source_type": "synthetic"}}
+                 for text in ("f1(a)", "f5(a)")]
+        with self.assertRaisesRegex(KSError, "contradiction in auth"):
+            kb.batch_accept_reviewed(items)
+        self.assertEqual(head, kb.journal.head)
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+
+    def test_reviewed_batch_inference_limit_failure_preserves_engines(self):
+        kb = self.kb
+        kb.auth.max_items = 1
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        items = [{"node": parse_one(text, ksf_symbol), "role": "fact",
+                  "provenance": {"source_type": "synthetic"}}
+                 for text in ("f1(a)", "f2(a)")]
+        with self.assertRaisesRegex(KSError, "inference exceeded"):
+            kb.batch_accept_reviewed(items)
+        self.assertEqual([], kb.journal.entries())
+        self.assertEqual({}, kb.state.records)
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+
     def test_reviewed_batch_replay_invalid_last_item_is_atomic(self):
         from ksys.store.state import KnowledgeState
         kb = self.kb

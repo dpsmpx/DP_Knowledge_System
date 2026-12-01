@@ -333,6 +333,37 @@ class KnowledgeBase:
         e, da, df = self._commit("batch_accept", {"items": payload}, note)
         return CommitResult([e], da, df, self._decision_impact(da))
 
+    def _check_reviewed_batch_inference(self, nodes: list[Node]) -> None:
+        """Dry-run only: reject new opposing conclusions before journal append.
+
+        Datalog is monotonic for additions. Every newly created conflicting
+        pair therefore contains at least one assertion absent from the old
+        layer. Existing unrelated contradictions need not be scanned again.
+        Hypotheses never become premises, even in the full simulation.
+        """
+        from ..inference.engine import complement_support
+        hypotheses = [n for n in nodes if isinstance(n, Hypothesis)]
+        for layer, current, eligible in (
+                ("auth", self.auth, (Fact,)),
+                ("full", self.full, (Fact, Claim))):
+            additions = [n for n in nodes if isinstance(n, eligible)]
+            if not additions:
+                continue
+            trial = copy.deepcopy(current)
+            added = set()
+            for node in additions:
+                added.update(trial.add_base(node.assertion, node.id).added)
+            for aid in sorted(added):
+                if complement_support(trial, trial.items[aid]):
+                    raise KSError(ErrorKind.LOGIC_ERROR,
+                                  f"reviewed batch creates a contradiction in {layer}")
+            for node in hypotheses:
+                if any(aid in added for aid in complement_support(trial, node.assertion)):
+                    raise KSError(ErrorKind.LOGIC_ERROR,
+                                  f"reviewed batch refutes a selected hypothesis in {layer}")
+            # Do not keep both large temporary inference engines alive.
+            del trial
+
     def batch_accept_reviewed(self, items: list[dict], *, note: str | None = None) -> CommitResult:
         """Atomic 2–8 human-reviewed statements with explicit individual roles.
 
@@ -357,6 +388,7 @@ class KnowledgeBase:
         nodes = self.state.validate_reviewed_batch(payload)
         if self.conflicts_for(nodes):
             raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch conflicts with existing knowledge")
+        self._check_reviewed_batch_inference(nodes)
         e, da, df = self._commit("batch_accept", {"version": 2, "items": payload}, note)
         return CommitResult([e], da, df, self._decision_impact(da))
 
