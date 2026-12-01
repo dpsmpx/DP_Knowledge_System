@@ -34,10 +34,10 @@ public class KnowledgeBookStudyOutlineTest {
         assertTrue(markdown.contains("3. Глава &lt;один&gt;"));
         assertTrue(markdown.contains("**Фрагментов в разделе:** 2"));
         assertEquals(3, count(markdown, "[Открыть первый фрагмент раздела в DPKS]"));
-        assertEquals(1, count(markdown, KnowledgeBookNoteLink.create(SHA, first)));
-        assertEquals(1, count(markdown, KnowledgeBookNoteLink.create(SHA, third)));
-        assertEquals(1, count(markdown, KnowledgeBookNoteLink.create(SHA, fourth)));
-        assertEquals(0, count(markdown, KnowledgeBookNoteLink.create(SHA, second)));
+        assertEquals(1, count(markdown, KnowledgeBookNoteLink.create(SHA, first, 0) + ")"));
+        assertEquals(1, count(markdown, KnowledgeBookNoteLink.create(SHA, third, 2) + ")"));
+        assertEquals(1, count(markdown, KnowledgeBookNoteLink.create(SHA, fourth, 3) + ")"));
+        assertEquals(0, count(markdown, KnowledgeBookNoteLink.create(SHA, second, 1) + ")"));
         assertTrue(markdown.contains("_заполнить вручную_"));
         assertFalse(markdown.contains("Первая проверяемая фраза"));
         assertFalse(markdown.contains("# Цитата из книги"));

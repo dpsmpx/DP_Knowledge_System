@@ -10,6 +10,24 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_book_links_support_backward_compatible_indexed_passage_v2(self):
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        back = (JAVA / "KnowledgeBookBacklinks.java").read_text()
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        worksheet = (JAVA / "KnowledgeBookQuestionWorksheet.java").read_text()
+        outline = (JAVA / "KnowledgeBookStudyOutline.java").read_text()
+        for invariant in ('position < 0 ? "" : "&p=" + position',
+                          'suffix.matches("&p=(0|[1-9][0-9]{0,3})")',
+                          'static Reference parseAt(final String markdown, final int start)',
+                          'reference.passageIndex >= extracted.passages.size()',
+                          'reference.citationSha256.equals(fingerprint(indexed))',
+                          'KnowledgeBookText.Passage unique = null'):
+            self.assertIn(invariant, links)
+        self.assertIn('KnowledgeBookNoteLink.parseAt(markdown, start)', back)
+        self.assertIn('text.passages.get(passageIndex), passageIndex)', books)
+        self.assertIn('KnowledgeBookNoteLink.create(sha256, part, hit.passageIndex)', worksheet)
+        self.assertIn('sha256, first, section.firstPassageIndex)', outline)
+
     def test_book_source_link_rejects_repeated_locations_before_review_or_open(self):
         links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
         cases = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge")
@@ -66,7 +84,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "suggestedReading.add(suggestFurtherReading(local, local.hits.get(rank)))",
                           "candidate.passageIndex == chosen.passageIndex",
                           "candidate.passageIndex < best.passageIndex",
-                          "KnowledgeBookNoteLink.create(selected.get(i).sha256, next.passage)",
+                          "next.passage, next.passageIndex)",
                           "Ссылка — один проверяемый",
                           "не добавленная основная цитата"):
             self.assertIn(invariant, worksheet)
@@ -145,7 +163,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         for invariant in ("MAX_SOURCES = 5", "MAX_MARKDOWN_BYTES = 96_000",
                           "KnowledgeBookQuestionEvidence.find(source, question)",
-                          "KnowledgeBookNoteLink.create(sha256, part)",
+                          "KnowledgeBookNoteLink.create(sha256, part, hit.passageIndex)",
                           "KnowledgeBookCitation.escape(question.trim())",
                           "KnowledgeBookCitation.escape(preview)",
                           "не ответ ИИ", "Заполнить вручную",
@@ -360,7 +378,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         for invariant in ("MIN_BOOKS = 2", "MAX_BOOKS = 5", "MAX_MARKDOWN_BYTES = 96_000",
                           "KnowledgeBookLibraryQuestionEvidence.find(store, allBooks, question)",
                           "selected.size() != choices.size()", "!unique.add(name)",
-                          "KnowledgeBookNoteLink.create(hit.sha256, passage)",
+                          "hit.sha256, passage, hit.passageIndex)",
                           "KnowledgeBookCitation.escape(preview)",
                           "Заполнить вручную", "Collections.sort(stable)"):
             self.assertIn(invariant, worksheet)
@@ -531,7 +549,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
             self.assertIn(invariant, private)
         for invariant in ("MAX_SHARED_NOTES = 20_000", "MAX_SHARED_BYTES",
                           "MAX_LINK_CANDIDATES_PER_NOTE", "getCanonicalFile()",
-                          "KnowledgeBookNoteLink.parse(", "CodingErrorAction.REPORT",
+                          "KnowledgeBookNoteLink.parseAt(", "CodingErrorAction.REPORT",
                           "Arrays.fill(content, (byte) 0)", "PAGE_SIZE = 40",
                           "readMatchingNote(note, sha)", "Scan cancelled"):
             self.assertIn(invariant, links)

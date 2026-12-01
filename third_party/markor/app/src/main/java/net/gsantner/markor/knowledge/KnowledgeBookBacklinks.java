@@ -200,16 +200,13 @@ public final class KnowledgeBookBacklinks {
         }
         int start = markdown.indexOf(KnowledgeBookNoteLink.PREFIX);
         int inspected = 0;
-        final int length = KnowledgeBookNoteLink.PREFIX.length() + 64 + 4 + 64;
         while (start >= 0) {
             if (++inspected > MAX_LINK_CANDIDATES_PER_NOTE) {
                 throw new IOException("Too many book links in note");
             }
-            if (start <= markdown.length() - length) {
-                final KnowledgeBookNoteLink.Reference candidate =
-                        KnowledgeBookNoteLink.parse(markdown.substring(start, start + length));
-                if (candidate != null && sha.equals(candidate.originalSha256)) return true;
-            }
+            final KnowledgeBookNoteLink.Reference candidate =
+                    KnowledgeBookNoteLink.parseAt(markdown, start);
+            if (candidate != null && sha.equals(candidate.originalSha256)) return true;
             start = markdown.indexOf(KnowledgeBookNoteLink.PREFIX,
                     start + KnowledgeBookNoteLink.PREFIX.length());
         }

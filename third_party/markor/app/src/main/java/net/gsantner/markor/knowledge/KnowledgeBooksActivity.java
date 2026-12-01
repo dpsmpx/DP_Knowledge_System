@@ -978,7 +978,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         try {
             reference = KnowledgeBookNoteLink.parse(KnowledgeBookNoteLink.create(
                     book.file.getName().substring(0, 64),
-                    text.passages.get(passageIndex)));
+                    text.passages.get(passageIndex), passageIndex));
             if (reference == null) throw new IOException("Cannot resolve section reference");
         } catch (IOException | RuntimeException invalid) {
             resultsStatus.setText("Не удалось определить первый фрагмент раздела.");

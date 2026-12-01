@@ -24,7 +24,7 @@ public class KnowledgeBookQuestionWorksheetTest {
         assertTrue(result.contains("Совпало значимых слов:** 2 из 2"));
         assertTrue(result.contains("**Буквально найдены:** передаётся, энергия"));
         assertTrue(result.contains("**Не найдены в этом фрагменте:** —"));
-        assertTrue(result.contains(KnowledgeBookNoteLink.create(HASH, source)));
+        assertTrue(result.contains(KnowledgeBookNoteLink.create(HASH, source, 0) + ")"));
         assertTrue(result.contains("Энергия передаётся по цепи."));
         assertFalse(result.contains("Ответ: Энергия"));
         assertFalse(result.contains("подтверждённый факт"));
@@ -61,12 +61,12 @@ public class KnowledgeBookQuestionWorksheetTest {
                 original, "энергия", 1);
         assertTrue(first.contains("Совпадающих фрагментов всего:** 47"));
         assertTrue(first.contains("Ссылок в этом листе:** 5"));
-        assertTrue(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(0))));
-        assertTrue(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(4))));
-        assertFalse(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(5))));
-        assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40))));
-        assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(44))));
-        assertFalse(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(45))));
+        assertTrue(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(0), 0) + ")"));
+        assertTrue(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(4), 4) + ")"));
+        assertFalse(first.contains(KnowledgeBookNoteLink.create(HASH, parts.get(5), 5) + ")"));
+        assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40), 40) + ")"));
+        assertTrue(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(44), 44) + ")"));
+        assertFalse(next.contains(KnowledgeBookNoteLink.create(HASH, parts.get(45), 45) + ")"));
     }
 
     @Test public void manuallyChosenNonconsecutiveSourcesAreTheOnlyLinksInWorksheet()
@@ -82,16 +82,16 @@ public class KnowledgeBookQuestionWorksheetTest {
         assertTrue(selected.contains("**Позиция в исходной выдаче:** 19"));
         assertTrue(selected.contains("**Позиция в исходной выдаче:** 40"));
         for (final int i : new int[]{2, 18, 39}) {
-            assertTrue(selected.contains(KnowledgeBookNoteLink.create(HASH, parts.get(i))));
+            assertTrue(selected.contains(KnowledgeBookNoteLink.create(HASH, parts.get(i), i) + ")"));
         }
         for (final int i : new int[]{0, 1, 17, 38}) {
-            assertFalse(selected.contains(KnowledgeBookNoteLink.create(HASH, parts.get(i))));
+            assertFalse(selected.contains(KnowledgeBookNoteLink.create(HASH, parts.get(i), i) + ")"));
         }
         final String lastPage = KnowledgeBookQuestionWorksheet.markdown("Учебник", HASH,
                 original, "энергия", 1, Arrays.asList(1, 6));
         assertTrue(lastPage.contains("**Позиция в исходной выдаче:** 42"));
         assertTrue(lastPage.contains("**Позиция в исходной выдаче:** 47"));
-        assertFalse(lastPage.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40))));
+        assertFalse(lastPage.contains(KnowledgeBookNoteLink.create(HASH, parts.get(40), 40) + ")"));
     }
 
     @Test public void invalidManualSelectionFailsClosedWithoutPartialWorksheet()

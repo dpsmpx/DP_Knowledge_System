@@ -40,6 +40,23 @@ public class KnowledgeBookBacklinksTest {
         assertEquals(1, KnowledgeBookBacklinks.pageCount(summary));
     }
 
+    @Test public void indexedLinksCountAsBacklinksButMalformedPositionDoesNot()
+            throws Exception {
+        final String indexed = KnowledgeBookNoteLink.create(TARGET,
+                new KnowledgeBookText.Passage("Раздел", 1, "Точная цитата"), 7);
+        final Map<String, byte[]> notes = new LinkedHashMap<>();
+        notes.put("valid.md", ("[Читать](" + indexed + ")")
+                .getBytes(StandardCharsets.UTF_8));
+        notes.put("invalid.md", ("[Подмена](" + indexed + "-more)")
+                .getBytes(StandardCharsets.UTF_8));
+        notes.put("other.md", ("[Читать](" + link(OTHER) + ")")
+                .getBytes(StandardCharsets.UTF_8));
+        final KnowledgeBookBacklinks.Summary results =
+                KnowledgeBookBacklinks.privateNotes(notes, TARGET);
+        assertEquals(3, results.scannedNotes);
+        assertEquals(List.of("valid.md"), results.names);
+    }
+
     @Test public void sharedNotebookScansNestedMarkdownAndRechecksSelectedLink()
             throws Exception {
         final File root = temp.newFolder("notes");

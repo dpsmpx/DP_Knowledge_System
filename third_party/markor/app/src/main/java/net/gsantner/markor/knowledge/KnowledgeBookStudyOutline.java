@@ -36,7 +36,7 @@ public final class KnowledgeBookStudyOutline {
                 .append("> Пустой шаблон для ручного изучения. Заголовки разделов извлечены ")
                 .append("парсером и не являются подтверждённым оглавлением издателя. ")
                 .append("Ссылки только открывают исходный текст для повторной проверки. ")
-                .append("При полностью одинаковых фрагментах ссылка может открыть первое совпадение. ")
+                .append("Позиция фрагмента проверяется вместе с его точным отпечатком. ")
                 .append("Никакие выводы не подтверждены и не записаны в журнал решений DPKS.\n\n");
 
         for (int i = 0; i < page.size(); i++) {
@@ -46,7 +46,8 @@ public final class KnowledgeBookStudyOutline {
             if (section.title == null || section.title.length() > 500) {
                 throw new IOException("Invalid extracted section title");
             }
-            final String link = KnowledgeBookNoteLink.create(sha256, first);
+            final String link = KnowledgeBookNoteLink.create(
+                    sha256, first, section.firstPassageIndex);
             final int number = pageIndex * KnowledgeBookSections.PAGE_SIZE + i + 1;
             note.append("## ").append(number).append(". ")
                     .append(KnowledgeBookCitation.escape(section.title)).append("\n\n")

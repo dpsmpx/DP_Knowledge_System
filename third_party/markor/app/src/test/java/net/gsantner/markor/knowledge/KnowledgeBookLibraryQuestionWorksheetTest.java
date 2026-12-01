@@ -42,10 +42,10 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : summary.hits) {
             if (chosen.contains(hit.book.file.getName())) {
                 assertTrue(markdown.contains(KnowledgeBookNoteLink.create(
-                        hit.sha256, hit.passage)));
+                        hit.sha256, hit.passage, hit.passageIndex) + ")"));
             } else {
                 assertFalse(markdown.contains(KnowledgeBookNoteLink.create(
-                        hit.sha256, hit.passage)));
+                        hit.sha256, hit.passage, hit.passageIndex) + ")"));
             }
         }
     }
@@ -199,9 +199,11 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         final KnowledgeBookQuestionEvidence.Summary local = KnowledgeBookQuestionEvidence.find(
                 KnowledgeBookReader.extract(a.file, a.extension), question);
         assertTrue(result.contains(KnowledgeBookNoteLink.create(
-                a.file.getName().substring(0, 64), local.hits.get(1).passage)));
+                a.file.getName().substring(0, 64), local.hits.get(1).passage,
+                local.hits.get(1).passageIndex) + ")"));
         assertFalse(result.contains(KnowledgeBookNoteLink.create(
-                a.file.getName().substring(0, 64), local.hits.get(0).passage)));
+                a.file.getName().substring(0, 64), local.hits.get(0).passage,
+                local.hits.get(0).passageIndex) + ")"));
     }
 
     @Test public void choicesRejectInvalidRankDuplicatesAndTamperedUnselectedBook()
@@ -378,9 +380,11 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         assertEquals(2, local.hits.get(0).matchedTerms);
         assertEquals(1, local.hits.get(1).matchedTerms);
         final String chosenLink = KnowledgeBookNoteLink.create(
-                a.file.getName().substring(0, 64), local.hits.get(1).passage);
+                a.file.getName().substring(0, 64), local.hits.get(1).passage,
+                local.hits.get(1).passageIndex);
         final String suggestedLink = KnowledgeBookNoteLink.create(
-                a.file.getName().substring(0, 64), local.hits.get(0).passage);
+                a.file.getName().substring(0, 64), local.hits.get(0).passage,
+                local.hits.get(0).passageIndex);
         final List<KnowledgeBookLibraryQuestionWorksheet.PassageChoice> picks = Arrays.asList(
                 new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 1),
                 new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 0));
@@ -410,16 +414,18 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
                 KnowledgeBookReader.extract(a.file, a.extension), "энергия атома");
         assertEquals(3, local.hits.size());
         final String earlier = KnowledgeBookNoteLink.create(
-                a.file.getName().substring(0, 64), local.hits.get(1).passage);
+                a.file.getName().substring(0, 64), local.hits.get(1).passage,
+                local.hits.get(1).passageIndex);
         final String later = KnowledgeBookNoteLink.create(
-                a.file.getName().substring(0, 64), local.hits.get(2).passage);
+                a.file.getName().substring(0, 64), local.hits.get(2).passage,
+                local.hits.get(2).passageIndex);
         final String result = KnowledgeBookLibraryQuestionWorksheet.markdown(store,
                 Arrays.asList(a, b), "энергия атома",
                 Arrays.asList(a.file.getName(), b.file.getName()));
         final String reading = result.substring(result.indexOf("**Где продолжить чтение"),
                 result.indexOf("Здесь перечислены только дополнительные"));
-        assertTrue(reading.contains(earlier));
-        assertFalse(reading.contains(later));
+        assertTrue(reading.contains(earlier + ")"));
+        assertFalse(reading.contains(later + ")"));
         assertEquals(1, reading.split("Проверить другой фрагмент", -1).length - 1);
     }
 

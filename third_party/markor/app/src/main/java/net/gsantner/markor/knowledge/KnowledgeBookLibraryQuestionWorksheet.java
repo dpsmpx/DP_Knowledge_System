@@ -67,10 +67,13 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
     /** One optional navigation hint, never a second automatically selected evidence excerpt. */
     private static final class FurtherReading {
         final KnowledgeBookText.Passage passage;
+        final int passageIndex;
         final List<String> newWords;
 
-        FurtherReading(final KnowledgeBookText.Passage source, final List<String> words) {
+        FurtherReading(final KnowledgeBookText.Passage source, final int position,
+                final List<String> words) {
             passage = source;
+            passageIndex = position;
             newWords = Collections.unmodifiableList(new ArrayList<>(words));
         }
     }
@@ -238,7 +241,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                     || !hit.sha256.matches("[0-9a-f]{64}")) {
                 throw new IOException("Invalid cited book evidence");
             }
-            final String link = KnowledgeBookNoteLink.create(hit.sha256, passage);
+            final String link = KnowledgeBookNoteLink.create(
+                    hit.sha256, passage, hit.passageIndex);
             final String preview = KnowledgeBookSearchSnippet.previewForWords(
                     passage.text, Arrays.asList(hit.matchedWords.split(", ")), 260);
             note.append("## Источник ").append(i + 1).append(": ")
@@ -413,7 +417,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
             if (next != null) {
                 // Link only; do not silently make this an additional primary citation.
                 note.append(" · [Проверить другой фрагмент в DPKS](")
-                        .append(KnowledgeBookNoteLink.create(selected.get(i).sha256, next.passage))
+                        .append(KnowledgeBookNoteLink.create(selected.get(i).sha256,
+                                next.passage, next.passageIndex))
                         .append(") (в нём: ")
                         .append(String.join(", ", next.newWords)).append(')');
             }
@@ -447,7 +452,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 bestWords = newWords;
             }
         }
-        return best == null ? null : new FurtherReading(best.passage, bestWords);
+        return best == null ? null : new FurtherReading(
+                best.passage, best.passageIndex, bestWords);
     }
 
     public static String suggestedName(final String question, final List<String> chosenNames)

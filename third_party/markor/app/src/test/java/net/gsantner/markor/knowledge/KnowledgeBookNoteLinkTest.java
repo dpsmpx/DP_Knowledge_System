@@ -126,6 +126,45 @@ public class KnowledgeBookNoteLinkTest {
         }
     }
 
+    @Test public void indexedV2LinkDisambiguatesRepeatedPassagesAndRejectsStalePositions()
+            throws Exception {
+        final KnowledgeBookText.Passage first = new KnowledgeBookText.Passage(
+                "Повторный раздел", 1, "Одинаковый тезис");
+        final KnowledgeBookText.Passage second = new KnowledgeBookText.Passage(
+                "Повторный раздел", 1, "Одинаковый тезис");
+        final KnowledgeBookText.Result repeated =
+                new KnowledgeBookText.Result(Arrays.asList(first, second));
+        final String uri = KnowledgeBookNoteLink.create(ORIGINAL_SHA, second, 1);
+        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(uri);
+        assertNotNull(reference);
+        assertEquals(1, reference.passageIndex);
+        assertEquals(uri, reference.uri);
+        assertSame(second, KnowledgeBookNoteLink.findVerifiedPassage(repeated, reference));
+        assertEquals(uri, KnowledgeBookNoteLink.findFirst("[Источник](" + uri + ")").uri);
+        assertEquals(uri, KnowledgeBookNoteLink.findGeneratedCitation(
+                "[Открыть источник и проверить цитату в DPKS](" + uri + ")\n").uri);
+        assertEquals(-1, KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, first)).passageIndex);
+
+        final KnowledgeBookText.Result reordered = new KnowledgeBookText.Result(Arrays.asList(
+                second, new KnowledgeBookText.Passage("Раздел", 1, "Новый текст")));
+        try {
+            KnowledgeBookNoteLink.findVerifiedPassage(reordered, reference);
+            fail("A stale v2 extraction index was accepted");
+        } catch (IOException expected) { /* Exact text and index are both required. */ }
+        for (final String suffix : Arrays.asList("&p=-1", "&p=01", "&p=10000",
+                "&p=", "&p=1&x=2", "&p=1-more", "&p=1x")) {
+            assertNull(KnowledgeBookNoteLink.parse(
+                    KnowledgeBookNoteLink.create(ORIGINAL_SHA, first) + suffix));
+            assertNull(KnowledgeBookNoteLink.findFirst("[Ссылка]("
+                    + KnowledgeBookNoteLink.create(ORIGINAL_SHA, first) + suffix + ")"));
+        }
+        try {
+            KnowledgeBookNoteLink.create(ORIGINAL_SHA, first, 10_000);
+            fail("An oversized passage index was accepted");
+        } catch (IOException expected) { /* Bounded to 10k extracted passages. */ }
+    }
+
     @Test public void malformedUriNeverTriggersBookLookup() throws Exception {
         final String valid = KnowledgeBookNoteLink.create(ORIGINAL_SHA,
                 new KnowledgeBookText.Passage("Раздел", 1, "Текст"));
