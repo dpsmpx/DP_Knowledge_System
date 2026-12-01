@@ -434,6 +434,14 @@ class KnowledgeBase:
         target = self.resolve_id(target)
         if not self.state.active(target):
             raise KSError(ErrorKind.LOGIC_ERROR, f"{target} is not active")
+        # A revision creates a new successor, not a self-loop, an implicit
+        # merge with an existing record, or an override of a human rejection.
+        if new_node.id in self.state.records or new_node.id in self.state.rejected:
+            raise KSError(ErrorKind.LOGIC_ERROR, "revision successor must be new and unrejected")
+        try:
+            Confidence(confidence or "unrated")
+        except (ValueError, TypeError) as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid confidence") from exc
         errs = [d for d in check_node(new_node) if d.severity == Severity.ERROR]
         if errs:
             raise KSError(errs[0].kind, errs[0].message)

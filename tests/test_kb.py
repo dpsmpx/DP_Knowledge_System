@@ -198,6 +198,54 @@ class ReasoningScenarioTests(unittest.TestCase):
         self.assertEqual(rec_old.status.value, "OBSOLETE")
         self.assertTrue(rec_old.superseded_by.startswith("F:"))
 
+    def test_revision_invalid_successors_do_not_change_journal_or_inference(self):
+        kb = self.kb
+        old = parse_one("f1(a)", ksf_symbol)
+        existing = parse_one("f1(b)", ksf_symbol)
+        rejected = parse_one("f1(c)", ksf_symbol)
+        fresh = parse_one("f1(d)", ksf_symbol)
+        kb.accept([old, existing])
+        kb.reject(targets=[rejected.id], reason="synthetic rejection")
+        head = kb.journal.head
+        before = [e.id for e in kb.journal.entries()]
+        for successor, confidence in ((old, None), (existing, None),
+                                      (rejected, None), (fresh, "invalid")):
+            with self.subTest(successor=successor.id, confidence=confidence):
+                with self.assertRaises(KSError):
+                    kb.revise(old.id, successor, confidence=confidence)
+                self.assertEqual(head, kb.journal.head)
+                self.assertEqual(before, [e.id for e in kb.journal.entries()])
+                self.assertTrue(kb.state.active(old.id))
+                self.assertTrue(kb.state.active(existing.id))
+                self.assertFalse(kb.state.active(rejected.id))
+                self.assertFalse(kb.state.active(fresh.id))
+                self.assertEqual("PROVEN", self.ans.ask_literals("?", [lit("f1(a)")]).status)
+        reopened = self.t.reopen()
+        self.assertTrue(reopened.state.active(old.id))
+        self.assertEqual([], reopened.journal.verify())
+        # Normal revision still works and survives replay.
+        kb.revise(old.id, fresh, confidence="high")
+        reopened = self.t.reopen()
+        self.assertFalse(reopened.state.active(old.id))
+        self.assertTrue(reopened.state.active(fresh.id))
+        self.assertEqual("high", reopened.state.records[fresh.id].confidence.value)
+        self.assertEqual(old.id, reopened.state.records[fresh.id].supersedes[0])
+        self.assertEqual([], reopened.journal.verify())
+
+    def test_revision_cannot_reactivate_an_obsolete_predecessor(self):
+        kb = self.kb
+        first = parse_one("f1(a)", ksf_symbol)
+        second = parse_one("f1(b)", ksf_symbol)
+        kb.accept([first])
+        kb.revise(first.id, second)
+        head = kb.journal.head
+        with self.assertRaises(KSError):
+            kb.revise(second.id, first)
+        self.assertEqual(head, kb.journal.head)
+        self.assertFalse(kb.state.active(first.id))
+        self.assertTrue(kb.state.active(second.id))
+        self.assertEqual([], kb.journal.verify())
+
     def test_retraction_reports_decision_impact(self):
         kb = self.kb
         kb.accept_text("Linux является бесплатным.")
