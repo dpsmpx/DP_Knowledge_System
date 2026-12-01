@@ -25,7 +25,7 @@ public class KnowledgeBookMetadataTest {
                 + "<book-title>  Книга   о   мире </book-title>"
                 + "<author><first-name>Анна</first-name><last-name>Иванова</last-name></author>"
                 + "<lang>ru</lang></title-info><publish-info><publisher>Издательство</publisher>"
-                + "<year>2024</year></publish-info></description>"
+                + "<year>2024</year><isbn>978-0-306-40615-7</isbn></publish-info></description>"
                 + "<body><section><title><p>Ложное название</p></title>"
                 + "<p>Текст книги</p></section></body></FictionBook>");
         final KnowledgeBookMetadata.Fields metadata = KnowledgeBookMetadata.read(book, "fb2");
@@ -35,6 +35,7 @@ public class KnowledgeBookMetadataTest {
         assertEquals("ru", metadata.language);
         assertEquals("Издательство", metadata.publisher);
         assertEquals("2024", metadata.date);
+        assertEquals("9780306406157", metadata.isbn);
         assertFalse(metadata.title.contains("Ложное"));
     }
 
@@ -46,7 +47,9 @@ public class KnowledgeBookMetadataTest {
                 + "<metadata><dc:title>Sample &amp; Text</dc:title>"
                 + "<dc:creator>Alice</dc:creator><dc:creator>Bob</dc:creator>"
                 + "<dc:language>en</dc:language><dc:publisher>Local</dc:publisher>"
-                + "<dc:date>2026-11-29</dc:date></metadata>"
+                + "<dc:date>2026-11-29</dc:date>"
+                + "<dc:identifier>urn:uuid:unrelated</dc:identifier>"
+                + "<dc:identifier>urn:isbn:0-306-40615-2</dc:identifier></metadata>"
                 + "<manifest><item id='a' href='chapter.xhtml' media-type='application/xhtml+xml'/>"
                 + "</manifest><spine><itemref idref='a'/></spine></package>");
         entries.put("OPS/chapter.xhtml", "<html><body><p>Text</p></body></html>");
@@ -57,6 +60,7 @@ public class KnowledgeBookMetadataTest {
         assertEquals("en", metadata.language);
         assertEquals("Local", metadata.publisher);
         assertEquals("2026-11-29", metadata.date);
+        assertEquals("0306406152", metadata.isbn);
         assertEquals(1, KnowledgeBookText.extract(book, "epub").passages.size());
     }
 
@@ -72,6 +76,7 @@ public class KnowledgeBookMetadataTest {
                 zip("book.docx", entries), "docx");
         assertEquals("Manual", metadata.title);
         assertEquals("Author", metadata.authors);
+        assertNull(metadata.isbn);
         assertFalse(metadata.authors.contains("Not author"));
         entries.remove("docProps/core.xml");
         assertFalse(KnowledgeBookMetadata.read(zip("plain.docx", entries), "docx").hasFields());
@@ -96,6 +101,7 @@ public class KnowledgeBookMetadataTest {
         assertEquals("ru", metadata.language);
         assertNull(metadata.publisher);
         assertNull(metadata.date);
+        assertNull(metadata.isbn);
         assertEquals(1, KnowledgeBookText.extract(source, "xhtml").passages.size());
     }
 
@@ -110,6 +116,48 @@ public class KnowledgeBookMetadataTest {
         assertEquals("en-GB", languageOnly.language);
         assertNull(languageOnly.title);
         assertNull(languageOnly.authors);
+        assertNull(languageOnly.isbn);
+    }
+
+    @Test public void isbnChecksumAndExplicitIdentifierOnly() throws Exception {
+        assertEquals("9780306406157", KnowledgeBookMetadata.normalizeDeclaredIsbn(
+                "978-0-306-40615-7", true));
+        assertEquals("0306406152", KnowledgeBookMetadata.normalizeDeclaredIsbn(
+                "isbn:0-306-40615-2", false));
+        assertEquals("080442957X", KnowledgeBookMetadata.normalizeDeclaredIsbn(
+                "0-8044-2957-X", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("9780306406157", false));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("9780306406158", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("978030640615X", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("0306406153", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("9770306406157", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("9780\u202e306406157", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("978O306406157", true));
+        assertNull(KnowledgeBookMetadata.normalizeDeclaredIsbn("urn:uuid:123456", true));
+    }
+
+    @Test public void epubIsbnSchemeIsOptionalAndConflictingClaimsRemainUnknown()
+            throws Exception {
+        final Map<String, String> parts = new LinkedHashMap<>();
+        parts.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/book.opf'/></rootfiles></container>");
+        parts.put("OPS/book.opf", "<package xmlns:dc='http://purl.org/dc/elements/1.1/' "
+                + "xmlns:opf='http://www.idpf.org/2007/opf'><metadata>"
+                + "<dc:identifier>9780306406157</dc:identifier>"
+                + "<dc:identifier opf:scheme='ISBN'>978-0-306-40615-7</dc:identifier>"
+                + "</metadata></package>");
+        final File one = zip("one-isbn.epub", parts);
+        assertEquals("9780306406157", KnowledgeBookMetadata.read(one, "epub").isbn);
+
+        parts.put("OPS/book.opf", "<package xmlns:dc='http://purl.org/dc/elements/1.1/'>"
+                + "<metadata><dc:identifier>urn:isbn:9780306406157</dc:identifier>"
+                + "<dc:identifier>urn:isbn:9783161484100</dc:identifier>"
+                + "</metadata></package>");
+        assertNull(KnowledgeBookMetadata.read(zip("conflict.epub", parts), "epub").isbn);
+        parts.put("OPS/book.opf", "<package xmlns:dc='http://purl.org/dc/elements/1.1/'>"
+                + "<metadata><dc:identifier>urn:isbn:9780306406158</dc:identifier>"
+                + "<dc:identifier>urn:uuid:unrelated</dc:identifier></metadata></package>");
+        assertNull(KnowledgeBookMetadata.read(zip("invalid.epub", parts), "epub").isbn);
     }
 
     @Test public void xhtmlAuthorListIsBoundedAndNeverReadsBodyMeta() throws Exception {

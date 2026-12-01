@@ -1038,6 +1038,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             appendBibliographicField(card, "Язык", metadata.language);
             appendBibliographicField(card, "Издатель", metadata.publisher);
             appendBibliographicField(card, "Дата", metadata.date);
+            appendBibliographicField(card, "ISBN (контрольная цифра проверена)", metadata.isbn);
             card.append("\n\nМетаданные могут быть ошибочными или подделанными. "
                     + "DPKS не проверяет их по внешнему каталогу и не принимает как "
                     + "подтверждённые факты. Оригинал остаётся локальным.");

@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -29,19 +30,22 @@ public final class KnowledgeBookMetadata {
         public final String language;
         public final String publisher;
         public final String date;
+        /** Checksum-valid identifier claimed by the file, never catalog-verified. */
+        public final String isbn;
 
         Fields(final String title, final String authors, final String language,
-               final String publisher, final String date) {
+               final String publisher, final String date, final String isbn) {
             this.title = title;
             this.authors = authors;
             this.language = language;
             this.publisher = publisher;
             this.date = date;
+            this.isbn = isbn;
         }
 
         public boolean hasFields() {
             return title != null || authors != null || language != null
-                    || publisher != null || date != null;
+                    || publisher != null || date != null || isbn != null;
         }
     }
 
@@ -96,7 +100,42 @@ public final class KnowledgeBookMetadata {
         return empty();
     }
 
-    private static Fields empty() { return new Fields(null, null, null, null, null); }
+    private static Fields empty() { return new Fields(null, null, null, null, null, null); }
+
+    /** Only explicit ISBN declarations. A valid checksum is not proof of an edition. */
+    static String normalizeDeclaredIsbn(final String raw, final boolean explicit) {
+        if (raw == null || raw.length() > MAX_VALUE_CHARS) return null;
+        String value = raw.trim();
+        final String lower = value.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("urn:isbn:")) value = value.substring(9);
+        else if (lower.startsWith("isbn:")) value = value.substring(5);
+        else if (lower.startsWith("isbn ")) value = value.substring(5);
+        else if (!explicit) return null;
+        final StringBuilder compact = new StringBuilder(13);
+        for (int i = 0; i < value.length(); i++) {
+            final char c = value.charAt(i);
+            if (c == '-' || c == ' ' || c == '\t') continue;
+            if (c >= '0' && c <= '9') compact.append(c);
+            else if ((c == 'X' || c == 'x') && i == value.length() - 1) compact.append('X');
+            else return null; // No Unicode lookalikes, control chars, or bidi marks.
+            if (compact.length() > 13) return null;
+        }
+        final String isbn = compact.toString();
+        int checksum = 0;
+        if (isbn.length() == 10) {
+            for (int i = 0; i < 9; i++) checksum += (10 - i) * (isbn.charAt(i) - '0');
+            checksum += isbn.charAt(9) == 'X' ? 10 : isbn.charAt(9) - '0';
+            return checksum % 11 == 0 ? isbn : null;
+        }
+        if (isbn.length() == 13 && isbn.indexOf('X') < 0
+                && (isbn.startsWith("978") || isbn.startsWith("979"))) {
+            for (int i = 0; i < 13; i++) {
+                checksum += (isbn.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+            }
+            return checksum % 10 == 0 ? isbn : null;
+        }
+        return null;
+    }
 
     /** Sanitize bounded, untrusted PDF properties exactly as XML bibliographic fields. */
     static String cleanEmbeddedField(final String value) throws IOException {
@@ -220,7 +259,7 @@ public final class KnowledgeBookMetadata {
             if (!seenBody) throw new IOException("XHTML body missing");
             final String authorText = authors.isEmpty() ? null
                     : String.join(", ", authors) + (moreAuthors ? ", …" : "");
-            return new Fields(title, authorText, language, null, null);
+            return new Fields(title, authorText, language, null, null, null);
         }
     }
 
@@ -236,6 +275,9 @@ public final class KnowledgeBookMetadata {
         String language;
         String publisher;
         String date;
+        String isbn;
+        boolean ambiguousIsbn;
+        boolean explicitIsbnScheme;
         String first;
         String middle;
         String last;
@@ -260,6 +302,9 @@ public final class KnowledgeBookMetadata {
             if (capturePath == null && fieldFor(full) != null) {
                 capturePath = full;
                 captured.setLength(0);
+                String scheme = attrs.getValue("http://www.idpf.org/2007/opf", "scheme");
+                if (scheme == null) scheme = attrs.getValue("opf:scheme");
+                explicitIsbnScheme = "isbn".equalsIgnoreCase(scheme);
             }
         }
 
@@ -284,6 +329,8 @@ public final class KnowledgeBookMetadata {
                         case "language": if (language == null) language = value; break;
                         case "publisher": if (publisher == null) publisher = value; break;
                         case "date": if (date == null) date = value; break;
+                        case "isbn": addIsbn(captured.toString(),
+                                "fb2".equals(type) || explicitIsbnScheme); break;
                         case "creator": addAuthor(value); break;
                         case "first": first = value; break;
                         case "middle": middle = value; break;
@@ -293,6 +340,7 @@ public final class KnowledgeBookMetadata {
                     }
                 }
                 capturePath = null;
+                explicitIsbnScheme = false;
                 captured.setLength(0);
             }
             if ("fb2".equals(type) && "FictionBook/description/title-info/author".equals(full)) {
@@ -313,6 +361,7 @@ public final class KnowledgeBookMetadata {
                     if (full.equals(stem + "lang")) return "language";
                     if (full.equals("FictionBook/description/publish-info/publisher")) return "publisher";
                     if (full.equals("FictionBook/description/publish-info/year")) return "date";
+                    if (full.equals("FictionBook/description/publish-info/isbn")) return "isbn";
                     if (full.equals(stem + "author/first-name")) return "first";
                     if (full.equals(stem + "author/middle-name")) return "middle";
                     if (full.equals(stem + "author/last-name")) return "last";
@@ -325,6 +374,7 @@ public final class KnowledgeBookMetadata {
                     if (full.equals(stem + "language")) return "language";
                     if (full.equals(stem + "publisher")) return "publisher";
                     if (full.equals(stem + "date")) return "date";
+                    if (full.equals(stem + "identifier")) return "isbn";
                     break;
                 case "docx":
                     stem = "coreProperties/";
@@ -344,10 +394,21 @@ public final class KnowledgeBookMetadata {
             else moreAuthors = true;
         }
 
+        private void addIsbn(final String source, final boolean explicit) {
+            final String candidate = normalizeDeclaredIsbn(source, explicit);
+            if (candidate == null || ambiguousIsbn) return;
+            if (isbn == null) isbn = candidate;
+            else if (!isbn.equals(candidate)) {
+                ambiguousIsbn = true;
+                isbn = null;
+            }
+        }
+
         private Fields result() {
             final String authors = authorNames.isEmpty() ? null
                     : String.join(", ", authorNames) + (moreAuthors ? ", …" : "");
-            return new Fields(title, authors, language, publisher, date);
+            return new Fields(title, authors, language, publisher, date,
+                    ambiguousIsbn ? null : isbn);
         }
 
         private static String joinNames(final String a, final String b, final String c) {

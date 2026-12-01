@@ -117,7 +117,7 @@ public final class KnowledgePdfText {
                             information == null ? null : information.getAuthor()),
                     KnowledgeBookMetadata.cleanEmbeddedField(document.getDocumentCatalog() == null
                             ? null : document.getDocumentCatalog().getLanguage()),
-                    null, date);
+                    null, date, null);
         } catch (OutOfMemoryError exhausted) {
             throw new IOException("PDF metadata exhausted device memory", exhausted);
         } catch (RuntimeException invalid) {
