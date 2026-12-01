@@ -48,7 +48,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        'testIndex.hasEmbeddings("multi.md",',
                        'testIndex.semanticSearch(model, exact, 8)',
                        'testIndex.syntheticSemanticSearchWithBudget(model, exact, 8, 1)',
-                       'exactBucketAtOneChunkBudget=true',
+                       'testIndex.syntheticSemanticSearchWithBudget(model, exact, 8, 2)',
+                       'oneCandidateBudgetBounded=true',
+                       'exactMatchAtTwoChunkBudget=true',
+                       'EMBED_MULTICHUNK_BUDGET_MISMATCH',
                        'hits.get(0).excerptStart != chunks.get(1).start',
                        'testIndex.matchesIndexedEvidenceSource(',
                        'incompleteExcluded=true', 'bestLaterChunkSelected=true',
@@ -191,6 +194,9 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        'syntheticScenarios=3', 'dedupLateBestRecovered=true',
                        'memoryDedupLateBestRecovered=true',
                        'overlapTimingTrials=21', 'overlapSampleP50us=',
+                       'overlapSampleBaselineTargetFirstTrials=',
+                       'policy != 0 && (!target.equals(timed.get(0).relativePath)',
+                       'EMBED_QUOTA_TIMING_RECOVERY_LOST',
                        'overlapSampleP95us=', 'overlapTempP50us=',
                        'overlapTempP95us=', 'overlapMemoryP50us=',
                        'overlapMemoryP95us=',
@@ -411,6 +417,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn('titlePriorityWithinAllPass=true', qa)
         self.assertIn('titleEvidenceTermMatches(title, titleTerms)', index)
         self.assertIn('limit * 2, limit,', index)
+        self.assertIn('"WHERE documents_fts.title MATCH ? "', index)
+        self.assertIn('titleTerms, result, seen, true', index)
         self.assertIn('Collections.sort(candidates,', index)
         self.assertIn('static int titleEvidenceTermMatches(', parser)
 

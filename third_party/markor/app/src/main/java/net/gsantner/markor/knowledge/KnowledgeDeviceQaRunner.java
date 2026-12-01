@@ -1917,16 +1917,18 @@ public final class KnowledgeDeviceQaRunner {
                     chunks, 1, new float[][]{exact}, digest);
             final List<KnowledgeLocalIndex.SemanticHit> hits =
                     testIndex.semanticSearch(model, exact, 8);
-            // At a one-chunk budget the unprioritized grouped SQL could read
-            // the earlier near-match and never inspect the exact second chunk.
+            // A one-chunk cap cannot in general guarantee that the best of
+            // two candidate chunks was inspected: both can share exact LSH
+            // signatures. Verify the cap without claiming nearest-neighbor
+            // completeness. A two-chunk cap must recover the better excerpt.
             final List<KnowledgeLocalIndex.SemanticHit> tinyBudget =
                     testIndex.syntheticSemanticSearchWithBudget(model, exact, 8, 1);
+            final List<KnowledgeLocalIndex.SemanticHit> twoChunkBudget =
+                    testIndex.syntheticSemanticSearchWithBudget(model, exact, 8, 2);
             if (!testIndex.hasEmbeddings("multi.md", modified, size, model)
                     || testIndex.embeddingNoteCount(model) != 1 || hits.size() != 1
                     || !"multi.md".equals(hits.get(0).relativePath)
                     || hits.get(0).score < 0.999
-                    || tinyBudget.size() != 1 || tinyBudget.get(0).score < 0.999
-                    || tinyBudget.get(0).excerptStart != chunks.get(1).start
                     || hits.get(0).excerptStart != chunks.get(1).start
                     || hits.get(0).excerptLength != chunks.get(1).text.length()
                     || !KnowledgeEmbeddingChunks.atOffset(body, hits.get(0).excerptStart,
@@ -1935,9 +1937,20 @@ public final class KnowledgeDeviceQaRunner {
                             "multi.md", modified, size, readFixtureBytes(note))) {
                 throw new SyntheticMismatch("verdict=EMBED_MULTICHUNK_BEST_SOURCE_LOST");
             }
+            if (tinyBudget.size() != 1
+                    || !"multi.md".equals(tinyBudget.get(0).relativePath)
+                    || tinyBudget.get(0).score < 0.89
+                    || (tinyBudget.get(0).excerptStart != chunks.get(0).start
+                            && tinyBudget.get(0).excerptStart != chunks.get(1).start)
+                    || twoChunkBudget.size() != 1
+                    || !"multi.md".equals(twoChunkBudget.get(0).relativePath)
+                    || twoChunkBudget.get(0).score < 0.999
+                    || twoChunkBudget.get(0).excerptStart != chunks.get(1).start) {
+                throw new SyntheticMismatch("verdict=EMBED_MULTICHUNK_BUDGET_MISMATCH");
+            }
             return "syntheticNotes=1, chunks=2, incompleteExcluded=true, "
                     + "bestLaterChunkSelected=true, perPathDeduplicated=true, "
-                    + "exactBucketAtOneChunkBudget=true, "
+                    + "oneCandidateBudgetBounded=true, exactMatchAtTwoChunkBudget=true, "
                     + "rawByteSealVerified=true, noModelCall=true, "
                     + "selectedVaultUntouched=true";
         } finally {
@@ -2176,6 +2189,7 @@ public final class KnowledgeDeviceQaRunner {
         // Small artificial-vector microtimings only, never a 20k-vault
         // latency claim. Warm each policy twice before 21 measured calls.
         final long[][] microseconds = new long[3][21];
+        int sampleBaselineTargetFirstTrials = 0;
         for (int policy = 0; policy < microseconds.length; policy++) {
             for (int attempt = -2; attempt < microseconds[policy].length; attempt++) {
                 if (isCancelled()) {
@@ -2191,16 +2205,31 @@ public final class KnowledgeDeviceQaRunner {
                                 : testIndex.syntheticSemanticSearchMemorySampleQuotaWithBudget(
                                         model, exact, 8, budget);
                 final long elapsed = SystemClock.elapsedRealtimeNanos() - started;
-                if (timed.isEmpty() || !target.equals(timed.get(0).relativePath)) {
-                    throw new SyntheticMismatch("verdict=EMBED_QUOTA_TIMING_RESULT_CHANGED");
+                if (timed.isEmpty()) {
+                    throw new SyntheticMismatch("verdict=EMBED_QUOTA_TIMING_EMPTY");
+                }
+                // SAMPLE_THEN_QUOTA deliberately revisits candidates and can
+                // miss the later best chunk. Timing that weaker control must
+                // not suddenly require a guarantee the untimed QA never did.
+                // The two deduplicated policies, however, must keep the late
+                // target and its exact original-source excerpt.
+                if (policy != 0 && (!target.equals(timed.get(0).relativePath)
+                        || timed.get(0).score < .998
+                        || timed.get(0).excerptStart != expectedOffset)) {
+                    throw new SyntheticMismatch("verdict=EMBED_QUOTA_TIMING_RECOVERY_LOST");
                 }
                 if (attempt >= 0) {
                     microseconds[policy][attempt] = Math.max(0, elapsed / 1_000L);
+                    if (policy == 0 && target.equals(timed.get(0).relativePath)) {
+                        sampleBaselineTargetFirstTrials++;
+                    }
                 }
             }
             Arrays.sort(microseconds[policy]);
         }
         return "overlapTimingNotes=8, overlapTimingTrials=21, "
+                + "overlapSampleBaselineTargetFirstTrials="
+                + sampleBaselineTargetFirstTrials + "/21, "
                 + "overlapSampleP50us=" + microseconds[0][10]
                 + ", overlapSampleP95us=" + microseconds[0][19]
                 + ", overlapTempP50us=" + microseconds[1][10]

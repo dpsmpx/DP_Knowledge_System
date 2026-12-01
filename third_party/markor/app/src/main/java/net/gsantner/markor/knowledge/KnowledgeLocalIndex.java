@@ -525,15 +525,26 @@ public final class KnowledgeLocalIndex {
             final String phrase = KnowledgeMarkdownMetadata.ftsEvidencePhraseQuery(question);
             if (!phrase.isEmpty()) {
                 appendEvidenceHits(db, phrase, generation, limit * 2, limit,
-                        titleTerms, result, seen);
+                        titleTerms, result, seen, false);
             }
             if (result.size() < limit) {
-                appendEvidenceHits(db, safe.replace(" OR ", " "), generation,
-                        limit * 2, limit, titleTerms, result, seen);
+                final String allTerms = safe.replace(" OR ", " ");
+                // Path-first windows can contain many body-only decoys and
+                // completely hide a late title with *all* query terms. The
+                // title-column FTS pass has its own bounded window; it is
+                // deliberately after the exact phrase pass, never above it.
+                if (titleTerms.size() >= 2) {
+                    appendEvidenceHits(db, allTerms, generation, limit * 2, limit,
+                            titleTerms, result, seen, true);
+                }
+                if (result.size() < limit) {
+                    appendEvidenceHits(db, allTerms, generation, limit * 2, limit,
+                            titleTerms, result, seen, false);
+                }
             }
             if (result.size() < limit && safe.contains(" OR ")) {
                 appendEvidenceHits(db, safe, generation, limit * 2, limit,
-                        titleTerms, result, seen);
+                        titleTerms, result, seen, false);
             }
         } finally {
             db.close();
@@ -554,11 +565,14 @@ public final class KnowledgeLocalIndex {
     private static void appendEvidenceHits(final SQLiteDatabase db, final String query,
                                            final String generation, final int scanLimit,
                                            final int outputLimit, final List<String> titleTerms,
-                                           final List<Hit> result, final Set<String> seen) {
+                                           final List<Hit> result, final Set<String> seen,
+                                           final boolean titleColumnOnly) {
         final List<EvidenceCandidate> candidates = new ArrayList<>();
         try (Cursor c = db.rawQuery("SELECT notes.path, notes.title, notes.modified, notes.size FROM documents_fts "
                         + "JOIN notes ON notes.id=documents_fts.docid "
-                        + "WHERE documents_fts MATCH ? AND notes.oversized=0 "
+                        + (titleColumnOnly ? "WHERE documents_fts.title MATCH ? "
+                                : "WHERE documents_fts MATCH ? ")
+                        + "AND notes.oversized=0 "
                         + "AND notes.generation=? "
                         + "ORDER BY notes.path COLLATE NOCASE, notes.path COLLATE BINARY LIMIT ?",
                 new String[]{query, generation, Integer.toString(scanLimit)})) {

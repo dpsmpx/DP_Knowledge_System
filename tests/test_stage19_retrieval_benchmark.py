@@ -287,6 +287,46 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
             self.assertEqual(['01.md', '02.md'], search_production_lexical_mirror(
                 connection, 'amber violet', 2))
 
+    def test_device_qa_late_english_and_russian_titles_survive_path_decoys(self):
+        # Exact artificial adversary from the Android LEX-PHRASE-19 failure:
+        # each title is beyond a six-result (12-candidate) body-only window.
+        with sqlite3.connect(':memory:') as connection:
+            connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
+                               ' generation TEXT, oversized INTEGER)')
+            connection.execute('CREATE VIRTUAL TABLE documents_fts'
+                               ' USING fts4(path,title,body,tokenize=unicode61)')
+            rows = []
+            for ident in range(30):
+                rows.extend([
+                    (f'a-{ident:02d}.md', 'Decoy',
+                     'Amber synthetic-distance violet.'),
+                    (f'r-{ident:02d}.md', 'Ложное совпадение',
+                     'Память synthetic-distance синтез.'),
+                ])
+            rows.extend([
+                ('z-refute.md', 'Evidence', 'Amber violet refutes an artificial claim.'),
+                ('z-support.md', 'Evidence', 'Amber violet supports an artificial claim.'),
+                ('z-r-refute.md', 'Доказательство',
+                 'Память синтез опровергает вымышленное утверждение.'),
+                ('z-r-support.md', 'Доказательство',
+                 'Память синтез поддерживает вымышленное утверждение.'),
+                ('z-title-en.md', 'Violet related to amber',
+                 'Amber synthetic-distance violet.'),
+                ('z-title-ru.md', 'Синтез и память',
+                 'Память synthetic-distance синтез.'),
+            ])
+            for ident, (path, title, body) in enumerate(rows, 1):
+                connection.execute('INSERT INTO notes VALUES (?,?,?,?,0)',
+                                   (ident, path, title, 'synthetic-stage19'))
+                connection.execute('INSERT INTO documents_fts(docid,path,title,body)'
+                                   ' VALUES (?,?,?,?)', (ident, path, title, body))
+            self.assertEqual(['z-refute.md', 'z-support.md', 'z-title-en.md'],
+                             search_production_lexical_mirror(
+                                 connection, 'Tell me about amber violet', 6)[:3])
+            self.assertEqual(['z-r-refute.md', 'z-r-support.md', 'z-title-ru.md'],
+                             search_production_lexical_mirror(
+                                 connection, 'Расскажи, что известно про память синтез?', 6)[:3])
+
 
 if __name__ == '__main__':
     unittest.main()

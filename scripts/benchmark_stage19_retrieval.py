@@ -150,13 +150,15 @@ def _fts4_paths(connection: sqlite3.Connection, query: str, limit: int) -> list[
 
 
 def _fts4_title_ranked_paths(
-    connection: sqlite3.Connection, query: str, limit: int, terms: list[str]
+    connection: sqlite3.Connection, query: str, limit: int, terms: list[str],
+    title_only: bool = False,
 ) -> list[str]:
     """Bounded metadata-only rerank, stable SQL path order for equal scores."""
-    rows = list(connection.execute("""
+    column = 'documents_fts.title' if title_only else 'documents_fts'
+    rows = list(connection.execute(f"""
         SELECT notes.path, notes.title FROM documents_fts
         JOIN notes ON notes.id=documents_fts.docid
-        WHERE documents_fts MATCH ? AND notes.oversized=0
+        WHERE {column} MATCH ? AND notes.oversized=0
         AND notes.generation=?
         ORDER BY notes.path COLLATE NOCASE, notes.path COLLATE BINARY LIMIT ?
         """, (query, GENERATION, limit)))
@@ -195,7 +197,7 @@ def search_two_pass_baseline(
 def search_production_lexical_mirror(
     connection: sqlite3.Connection, question: str, limit: int
 ) -> list[str]:
-    """Three bounded FTS4 passes with within-pass title rerank and dedup."""
+    """Phrase, bounded title-only, all-term and OR FTS4 passes with dedup."""
     safe = fts_evidence_query(question)
     if not safe:
         return []
@@ -203,6 +205,18 @@ def search_production_lexical_mirror(
     terms = fts_evidence_terms(question)
     first = _fts4_title_ranked_paths(connection, phrase, limit * 2, terms)[:limit] if phrase else []
     seen = set(first)
+    if len(first) < limit:
+        # Late titled sources are otherwise hidden behind path-first body
+        # decoys before the bounded in-memory title rerank can inspect them.
+        if len(terms) >= 2:
+            for path in _fts4_title_ranked_paths(
+                    connection, safe.replace(' OR ', ' '), limit * 2, terms,
+                    title_only=True):
+                if path not in seen:
+                    first.append(path)
+                    seen.add(path)
+                    if len(first) == limit:
+                        break
     if len(first) < limit:
         for path in _fts4_title_ranked_paths(
                 connection, safe.replace(' OR ', ' '), limit * 2, terms):

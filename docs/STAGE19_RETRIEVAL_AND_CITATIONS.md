@@ -685,6 +685,33 @@ even if every reference and quotation passes the checks below.
     exists yet**: the new fields are instrumentation for a later consented
     synthetic device QA run and must not be extrapolated to 20k-note latency.
 
+52. **PreRelease #37 physical synthetic QA found three new Stage 19 FAILs**
+    on Android 15 (01.12.2026), alongside 52 PASS, two pre-existing SQLite
+    read-only-check WARNs and six explicitly manual SKIPs. The `LEX-PHRASE-19`
+    fixture has 30 path-earlier decoys per language, so the former 12-row
+    body/all-term window never exposed the later two-term title to its Java
+    relevance sorter. A bounded **title-column FTS4 ALL-term** pass now runs
+    *after* exact phrase hits and *before* body ALL-term/OR fallback. Host
+    SQLite reproduces the original loss and verifies the English and Russian
+    opposing sources remain first, with the late title third. Every pass is
+    still bounded and honors scan-generation/oversize exclusion; the change
+    does not provide global ranking, morphology or a truth verdict.
+
+    `EMBED-CHUNKS-19` previously required a one-chunk candidate budget to
+    select the best of **two** chunks, even when both share an exact LSH
+    bucket. That guarantee is mathematically unsupported: an approximate
+    selector cannot rank a vector it was not allowed to inspect. QA now
+    asserts the one-row cap and source identity, and requires the precise
+    later best offset with a two-row budget and in normal production search.
+    The production 45k candidate policy is unchanged. For `EMBED-QUOTA-19`,
+    the deliberately weaker SAMPLE_THEN_QUOTA diagnostic is allowed to lose
+    the late best chunk during its 21-trial microtiming; the report records
+    its observed first-place count, while both deduplicated diagnostics
+    **must** continue to retain the late source and exact offset on every
+    trial. No experimental quota policy is enabled for user searches.
+    These are source/test corrections pending Android CI and a new physical
+    device run; no previously reported FAIL is silently marked resolved.
+
 ## Reproducible synthetic retrieval benchmark
 
 Run `python scripts/benchmark_stage19_retrieval.py --notes 20000 --repeats 5`.
