@@ -241,7 +241,7 @@ class Validator:
 
 
 def constraint_violations(c: Constraint, engine, focus: set | None = None) -> list[Diagnostic]:
-    from ..ir.terms import Literal
+    from ..ir.terms import ALWAYS, Literal
     lits = [b for b in c.body if isinstance(b, Literal)]
     cmps = [b for b in c.body if not isinstance(b, Literal)]
     out = []
@@ -252,8 +252,22 @@ def constraint_violations(c: Constraint, engine, focus: set | None = None) -> li
         prem = tuple(chosen[i] for i in range(len(chosen)))
         if prem in seen or (focus is not None and not set(prem) & focus):
             continue
-        seen.add(prem)
-        msg = c.message or c.ksf()
-        out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"constraint violated: {msg}", location=",".join(prem),
-                              details=(("constraint", c.id),)))
+        # A denial constraint is a conjunction: all of its premises must
+        # coexist in a common scope, just as in an annotated Datalog rule.
+        context = None
+        interval = ALWAYS
+        for aid in prem:
+            assertion = engine.items[aid]
+            if assertion.context is not None:
+                if context is not None and context != assertion.context:
+                    break
+                context = assertion.context
+            interval = interval.intersect(assertion.interval)
+            if interval is None:
+                break
+        else:
+            seen.add(prem)
+            msg = c.message or c.ksf()
+            out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"constraint violated: {msg}", location=",".join(prem),
+                                  details=(("constraint", c.id),)))
     return sorted(out, key=lambda d: (d.location or "", d.message))  # порядок не зависит от обхода множеств
