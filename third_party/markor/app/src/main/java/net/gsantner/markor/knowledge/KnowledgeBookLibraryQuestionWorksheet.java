@@ -106,6 +106,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         if (result.size() != chosenNames.size()) {
             throw new IOException("Selected book no longer has literal evidence");
         }
+        // A non-selected original may have changed while the chosen excerpts were re-read.
+        verifyAllScannedBooks(store, verified);
         return Collections.unmodifiableList(result);
     }
 
@@ -275,7 +277,17 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         if (result.getBytes(StandardCharsets.UTF_8).length > MAX_MARKDOWN_BYTES) {
             throw new IOException("Cross-book question worksheet exceeds note size limit");
         }
+        // Fail closed if *any* original changed after the initial collection scan,
+        // including books not cited in this worksheet. Source links recheck on opening.
+        verifyAllScannedBooks(store, verified);
         return result;
+    }
+
+    private static void verifyAllScannedBooks(final KnowledgeBookStore store,
+            final KnowledgeBookLibraryQuestionEvidence.Summary scanned) throws IOException {
+        for (final KnowledgeBookLibraryQuestionEvidence.BookCount source : scanned.bookCounts) {
+            store.verify(source.book);
+        }
     }
 
     private static KnowledgeBookQuestionEvidence.Summary rankedBook(

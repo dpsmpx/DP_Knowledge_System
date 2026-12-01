@@ -10,6 +10,17 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_cross_book_preview_and_export_reverify_unselected_sources_at_completion(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        junit = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge"
+                 / "KnowledgeBookLibraryQuestionWorksheetTest.java").read_text()
+        self.assertIn("for (final KnowledgeBookLibraryQuestionEvidence.BookCount source : scanned.bookCounts)",
+                      worksheet)
+        self.assertIn("store.verify(source.book);", worksheet)
+        self.assertEqual(2, worksheet.count("verifyAllScannedBooks(store, verified);"))
+        self.assertIn("lateMutationOfUnselectedBookRejectsBothPreviewAndExport", junit)
+        self.assertIn("++checksOfLastSelected == 3", junit)
+
     def test_follow_up_reading_link_is_bounded_and_not_a_promoted_quote(self):
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
         for invariant in ("private static final class FurtherReading",

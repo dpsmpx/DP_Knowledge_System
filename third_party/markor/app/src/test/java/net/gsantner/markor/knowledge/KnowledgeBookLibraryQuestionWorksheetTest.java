@@ -6,6 +6,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -99,6 +100,50 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         }
         reject(store, Arrays.asList(notChosen, b, c), "энергия",
                 Arrays.asList(b.file.getName(), c.file.getName()));
+    }
+
+    @Test public void lateMutationOfUnselectedBookRejectsBothPreviewAndExport()
+            throws Exception {
+        assertLateUnselectedMutationRejected(true);
+        assertLateUnselectedMutationRejected(false);
+    }
+
+    private void assertLateUnselectedMutationRejected(final boolean preview) throws Exception {
+        final File root = temp.newFolder(preview ? "late-preview" : "late-export");
+        final KnowledgeBookStore initial = new KnowledgeBookStore(root);
+        final KnowledgeBookStore.Book a = imported(initial, "A.md", "# A\nЭнергия первая.");
+        final KnowledgeBookStore.Book b = imported(initial, "B.md", "# B\nЭнергия вторая.");
+        final KnowledgeBookStore.Book c = imported(initial, "C.md", "# C\nЭнергия третья.");
+        final long initialLength = a.file.length();
+        final KnowledgeBookStore mutating = new KnowledgeBookStore(root) {
+            int checksOfLastSelected = 0;
+
+            @Override public void verify(final Book book) throws IOException {
+                super.verify(book);
+                // Initial full scan checked A, B and C. Change A only after the
+                // last selected book C was successfully re-ranked and rehashed.
+                if (book.file.getName().equals(c.file.getName())
+                        && ++checksOfLastSelected == 3) {
+                    try (FileOutputStream stream = new FileOutputStream(a.file, true)) {
+                        stream.write("late corruption".getBytes(StandardCharsets.UTF_8));
+                    }
+                }
+            }
+        };
+        final List<KnowledgeBookStore.Book> all = Arrays.asList(a, b, c);
+        final List<String> selected = Arrays.asList(b.file.getName(), c.file.getName());
+        try {
+            if (preview) {
+                KnowledgeBookLibraryQuestionWorksheet.alternatives(mutating, all,
+                        "энергия", selected);
+            } else {
+                KnowledgeBookLibraryQuestionWorksheet.markdown(mutating, all,
+                        "энергия", selected);
+            }
+            fail("Late corruption of an unselected source escaped the final audit");
+        } catch (IOException expected) { /* An incomplete view or export must not escape. */ }
+        assertTrue("Mutation must actually happen after initial scanning",
+                a.file.length() > initialLength);
     }
 
     @Test public void literalCoverageIsPerChosenTopExcerptNotPerBookOrWordStem()
