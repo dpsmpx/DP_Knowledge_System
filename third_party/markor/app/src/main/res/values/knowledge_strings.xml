@@ -343,6 +343,16 @@
     <string name="knowledge_bulk_queue_title">Candidates for human review (%1$d)</string>
     <string name="knowledge_bulk_queue_empty">No candidate interpretations indexed. Analyze the library first.</string>
     <string name="knowledge_bulk_queue_next">Next page</string>
+    <string name="knowledge_batch_roles_title">Choose each knowledge role</string>
+    <string name="knowledge_batch_choose_role">Select a role for every item</string>
+    <string name="knowledge_batch_confidence">Confidence</string>
+    <string name="knowledge_batch_confidence_unrated">Not rated</string>
+    <string name="knowledge_batch_confidence_low">Low</string>
+    <string name="knowledge_batch_confidence_medium">Medium</string>
+    <string name="knowledge_batch_confidence_high">High</string>
+    <string name="knowledge_batch_mixed_confirm">Confirm reviewed batch</string>
+    <string name="knowledge_batch_mixed_warning">Only entries marked as facts become authoritative knowledge. Claims and hypotheses are not established facts. Verify each source, interpretation, role and confidence. One journal event covers the whole batch; a changed source or journal cancels it.</string>
+    <string name="knowledge_batch_mixed_saved">Reviewed batch recorded in one journal event.</string>
     <string name="knowledge_batch_preview">Review one / batch</string>
     <string name="knowledge_batch_limit">Select one item for individual review, or 2–8 for a batch.</string>
     <string name="knowledge_batch_confirm">Confirm all selected claims</string>

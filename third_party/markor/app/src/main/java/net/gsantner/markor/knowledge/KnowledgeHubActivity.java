@@ -2960,7 +2960,18 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    /** The human selects every source/reading; the first bounded batch only accepts claims. */
+    private static final String[] BATCH_ROLES = {"", "claim", "fact", "hypothesis"};
+    private static final String[] BATCH_CONFIDENCE = {"unrated", "low", "medium", "high"};
+    private static final int[] BATCH_ROLE_LABELS = {
+            R.string.knowledge_batch_choose_role, R.string.knowledge_decisions_role_claim,
+            R.string.knowledge_decisions_role_fact, R.string.knowledge_decisions_role_hypothesis
+    };
+    private static final int[] BATCH_CONFIDENCE_LABELS = {
+            R.string.knowledge_batch_confidence_unrated, R.string.knowledge_batch_confidence_low,
+            R.string.knowledge_batch_confidence_medium, R.string.knowledge_batch_confidence_high
+    };
+
+    /** Single-entry review is unchanged; every batch item needs an explicit role. */
     private void previewClaimBatch(final JSONArray candidates, final boolean[] selected) {
         int count = 0;
         for (final boolean value : selected) if (value) count++;
@@ -2979,9 +2990,85 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             return;
         }
         final int scan = scanGeneration.get();
+        final LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        final ScrollView scroll = new ScrollView(this);
+        scroll.addView(rows);
+        final List<android.widget.Spinner> roles = new ArrayList<>();
+        final List<android.widget.Spinner> confidences = new ArrayList<>();
+        for (int i = 0; i < selected.length; i++) {
+            if (!selected[i]) continue;
+            final JSONObject item = candidates.optJSONObject(i);
+            if (item == null) return;
+            final TextView label = new TextView(this);
+            label.setText((roles.size() + 1) + ". " + item.optString("path")
+                    + " · " + item.optString("locator") + "\n" + item.optString("preview"));
+            rows.addView(label);
+            final android.widget.Spinner role = batchSpinner(BATCH_ROLE_LABELS);
+            rows.addView(role);
+            roles.add(role);
+            final TextView confidenceLabel = new TextView(this);
+            confidenceLabel.setText(R.string.knowledge_batch_confidence);
+            rows.addView(confidenceLabel);
+            final android.widget.Spinner confidence = batchSpinner(BATCH_CONFIDENCE_LABELS);
+            rows.addView(confidence);
+            confidences.add(confidence);
+        }
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_batch_roles_title)
+                .setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_batch_preview, null)
+                .create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(view -> {
+                    if (scanGeneration.get() != scan || isFinishing() || isDestroyed()) {
+                        dialog.dismiss();
+                        return;
+                    }
+                    final String[] chosenRoles = new String[roles.size()];
+                    final String[] chosenConfidence = new String[roles.size()];
+                    for (int i = 0; i < roles.size(); i++) {
+                        final int role = roles.get(i).getSelectedItemPosition();
+                        final int confidence = confidences.get(i).getSelectedItemPosition();
+                        if (role <= 0 || confidence < 0) {
+                            Toast.makeText(this, R.string.knowledge_batch_choose_role,
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        chosenRoles[i] = BATCH_ROLES[role];
+                        chosenConfidence[i] = BATCH_CONFIDENCE[confidence];
+                    }
+                    dialog.dismiss();
+                    previewReviewedBatch(candidates, selected, chosenRoles, chosenConfidence, scan);
+                }));
+        dialog.show();
+    }
+
+    private android.widget.Spinner batchSpinner(final int[] labels) {
+        final String[] names = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) names[i] = getString(labels[i]);
+        final android.widget.Spinner spinner = new android.widget.Spinner(this);
+        final ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, names);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        return spinner;
+    }
+
+    private String batchChoiceLabel(final String value, final String[] keys, final int[] labels) {
+        for (int i = 0; i < keys.length; i++) {
+            if (keys[i].equals(value)) return getString(labels[i]);
+        }
+        throw new IllegalArgumentException("Unexpected reviewed batch choice");
+    }
+
+    private void previewReviewedBatch(final JSONArray candidates, final boolean[] selected,
+                                      final String[] roles, final String[] confidences, final int scan) {
         status.setText(R.string.knowledge_inspecting);
         worker.submit(() -> {
             try {
+                if (scanGeneration.get() != scan || Thread.currentThread().isInterrupted()) return;
                 final JSONArray selections = new JSONArray();
                 for (int i = 0; i < selected.length; i++) {
                     if (!selected[i]) continue;
@@ -2994,15 +3081,32 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     source.put("markdown", markdown);
                     source.put("fragment_id", item.getString("fragment_id"));
                     source.put("reading_id", item.getString("reading_id"));
+                    source.put("role", roles[selections.length()]);
+                    source.put("confidence", confidences[selections.length()]);
                     selections.put(source);
                 }
                 final String snapshot = selections.toString();
-                final JSONObject preview = KnowledgePythonBridge.previewClaimBatch(
+                final JSONObject preview = KnowledgePythonBridge.previewReviewedBatch(
                         this, workspacePath(), snapshot);
+                final JSONArray verified = preview.getJSONArray("items");
+                if (!"dpksys.decision.v2".equals(preview.optString("protocol"))
+                        || !preview.optBoolean("read_only") || !preview.optBoolean("requires_human_confirmation")
+                        || verified.length() != selections.length()) {
+                    throw new IllegalStateException("Invalid reviewed batch preview");
+                }
+                for (int i = 0; i < verified.length(); i++) {
+                    final JSONObject row = verified.getJSONObject(i);
+                    final JSONObject requested = selections.getJSONObject(i);
+                    for (final String key : new String[]{"path", "fragment_id", "reading_id", "role", "confidence"}) {
+                        if (!requested.getString(key).equals(row.getString(key))) {
+                            throw new IllegalStateException("Reviewed batch preview differs from selection");
+                        }
+                    }
+                }
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) return;
                     final StringBuilder details = new StringBuilder();
-                    details.append(getString(R.string.knowledge_batch_warning)).append("\n\n");
+                    details.append(getString(R.string.knowledge_batch_mixed_warning)).append("\n\n");
                     final JSONArray items = preview.optJSONArray("items");
                     if (items == null || items.length() != selections.length()) {
                         status.setText(R.string.knowledge_decision_failed);
@@ -3022,15 +3126,20 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                     .append(getString(R.string.knowledge_batch_interpretation))
                                     .append("\n").append(item.optString("paraphrase"))
                                     .append("\n").append(item.optString("ksf"))
+                                    .append("\n").append(batchChoiceLabel(item.optString("role"),
+                                            BATCH_ROLES, BATCH_ROLE_LABELS))
+                                    .append("\n").append(getString(R.string.knowledge_batch_confidence))
+                                    .append(": ").append(batchChoiceLabel(item.optString("confidence"),
+                                            BATCH_CONFIDENCE, BATCH_CONFIDENCE_LABELS))
                                     .append("\n\n");
                         }
                     }
                     new AlertDialog.Builder(this)
-                            .setTitle(R.string.knowledge_batch_confirm)
+                            .setTitle(R.string.knowledge_batch_mixed_confirm)
                             .setMessage(details.toString())
                             .setNegativeButton(android.R.string.cancel, null)
-                            .setPositiveButton(R.string.knowledge_batch_confirm,
-                                    (d, which) -> commitClaimBatch(selections, preview, scan))
+                            .setPositiveButton(R.string.knowledge_batch_mixed_confirm,
+                                    (d, which) -> commitReviewedBatch(selections, preview, scan))
                             .show();
                 });
             } catch (Exception error) {
@@ -3051,11 +3160,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    private void commitClaimBatch(final JSONArray selections, final JSONObject preview,
-                                  final int scan) {
+    private void commitReviewedBatch(final JSONArray selections, final JSONObject preview,
+                                     final int scan) {
+        if (scanGeneration.get() != scan || isFinishing() || isDestroyed()) return;
         status.setText(R.string.knowledge_recording_decision);
         worker.submit(() -> {
             try {
+                if (scanGeneration.get() != scan || Thread.currentThread().isInterrupted()) return;
                 // Re-read every source immediately before committing; a change
                 // aborts the entire batch through the preview fingerprint.
                 final JSONArray current = new JSONArray();
@@ -3069,20 +3180,24 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     item.put("markdown", markdown);
                     item.put("fragment_id", selected.getString("fragment_id"));
                     item.put("reading_id", selected.getString("reading_id"));
+                    item.put("role", selected.getString("role"));
+                    item.put("confidence", selected.getString("confidence"));
                     current.put(item);
                 }
+                if (scanGeneration.get() != scan || Thread.currentThread().isInterrupted()) return;
                 final String head = preview.isNull("journal_head")
                         ? null : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.acceptClaimBatch(this,
-                        workspacePath(), current.toString(), preview.getString("batch_hash"), head);
-                if (!"batch_accept".equals(saved.optString("decision"))
+                final JSONObject saved = KnowledgePythonBridge.acceptReviewedBatch(this,
+                        workspacePath(), current.toString(), preview.getString("batch_hash"), head, true);
+                if (!"dpksys.decision.v2".equals(saved.optString("protocol"))
+                        || !"batch_accept".equals(saved.optString("decision"))
                         || saved.optInt("count") != selections.length()
                         || saved.getJSONArray("journal_ids").length() != 1) {
                     throw new IllegalStateException("No atomic batch commit");
                 }
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        Toast.makeText(this, R.string.knowledge_batch_saved, Toast.LENGTH_LONG).show();
+                        Toast.makeText(this, R.string.knowledge_batch_mixed_saved, Toast.LENGTH_LONG).show();
                         if (syncResult != null && snapshot != null) showIndexStatus(displayed.size());
                     }
                 });

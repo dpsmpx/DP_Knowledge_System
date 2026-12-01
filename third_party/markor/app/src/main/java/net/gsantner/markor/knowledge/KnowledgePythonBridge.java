@@ -18,6 +18,10 @@ import org.json.JSONObject;
  * Invoke from a worker thread. Only the caller owns the original Markdown.
  */
 public final class KnowledgePythonBridge {
+    // Journal mutations from different activities/workers must not replay
+    // the same head concurrently. This is an in-process transport guard.
+    private static final Object JOURNAL_WRITE_LOCK = new Object();
+
     private KnowledgePythonBridge() {
     }
 
@@ -435,14 +439,31 @@ public final class KnowledgePythonBridge {
                 Python.start(new AndroidPlatform(context.getApplicationContext()));
             }
         }
-        final String output = Python.getInstance().getModule("ksys_android_bridge")
-                .callAttr(method, arguments).toString();
+        final String output;
+        if (isJournalMutation(method)) {
+            synchronized (JOURNAL_WRITE_LOCK) {
+                output = Python.getInstance().getModule("ksys_android_bridge")
+                        .callAttr(method, arguments).toString();
+            }
+        } else {
+            output = Python.getInstance().getModule("ksys_android_bridge")
+                    .callAttr(method, arguments).toString();
+        }
         final JSONObject result = new JSONObject(output);
         final String protocol = result.optString("protocol");
         if (!isSupportedProtocol(protocol)) {
             throw new JSONException("Unexpected knowledge core protocol");
         }
         return result;
+    }
+
+    static boolean isJournalMutation(final String method) {
+        if (method == null) return false;
+        return (method.startsWith("record_") && !"record_evidence".equals(method))
+                || method.startsWith("accept_")
+                || "retract_decision".equals(method) || "revise_decision".equals(method)
+                || "split_decision".equals(method) || "merge_decisions".equals(method)
+                || "journal_restore_commit".equals(method);
     }
 
     /** Keep the Java transport allowlist in step with the Python bridge responses. */

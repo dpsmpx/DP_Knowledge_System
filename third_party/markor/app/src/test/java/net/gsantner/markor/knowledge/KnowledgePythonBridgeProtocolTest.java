@@ -17,6 +17,20 @@ public class KnowledgePythonBridgeProtocolTest {
     }
 
     @Test
+    public void serializesJournalWritersButNotReadOnlyOperations() {
+        for (final String method : new String[]{"record_decision", "record_manual_decision",
+                "record_entity_alias", "record_source_link", "record_version_review",
+                "accept_claim_batch", "accept_reviewed_batch", "retract_decision",
+                "revise_decision", "split_decision", "merge_decisions", "journal_restore_commit"}) {
+            assertTrue(method, KnowledgePythonBridge.isJournalMutation(method));
+        }
+        for (final String method : new String[]{"preview_reviewed_batch", "review_queue",
+                "editor_record_evidence", "decision_overview", "analyze_vault", "journal_restore_preview"}) {
+            assertFalse(method, KnowledgePythonBridge.isJournalMutation(method));
+        }
+    }
+
+    @Test
     public void keepsKnownProtocolsAndRejectsUnknownOnes() {
         for (final String protocol : new String[] {
                 "dpksys.inspect.v1", "dpksys.decision.v1", "dpksys.decision.v2", "dpksys.query.v1",

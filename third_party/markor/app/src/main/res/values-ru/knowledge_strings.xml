@@ -343,6 +343,16 @@
     <string name="knowledge_bulk_queue_title">Кандидаты для ручной проверки (%1$d)</string>
     <string name="knowledge_bulk_queue_empty">В индексе нет кандидатов. Сначала запустите анализ библиотеки.</string>
     <string name="knowledge_bulk_queue_next">Следующая страница</string>
+    <string name="knowledge_batch_roles_title">Выберите роль каждой записи</string>
+    <string name="knowledge_batch_choose_role">Выберите роль для каждого элемента</string>
+    <string name="knowledge_batch_confidence">Уверенность</string>
+    <string name="knowledge_batch_confidence_unrated">Не оценена</string>
+    <string name="knowledge_batch_confidence_low">Низкая</string>
+    <string name="knowledge_batch_confidence_medium">Средняя</string>
+    <string name="knowledge_batch_confidence_high">Высокая</string>
+    <string name="knowledge_batch_mixed_confirm">Подтвердить проверенный пакет</string>
+    <string name="knowledge_batch_mixed_warning">Только записи, отмеченные как факты, становятся авторитетным знанием. Утверждения и гипотезы не являются установленными фактами. Проверьте каждый источник, прочтение, роль и уверенность. Одно событие журнала охватывает весь пакет; изменение источника или журнала отменяет запись.</string>
+    <string name="knowledge_batch_mixed_saved">Проверенный пакет записан одним событием журнала.</string>
     <string name="knowledge_batch_preview">Проверить одну / пакет</string>
     <string name="knowledge_batch_limit">Выберите одну запись для отдельной проверки или 2–8 для пакета.</string>
     <string name="knowledge_batch_confirm">Подтвердить все выбранные утверждения</string>
