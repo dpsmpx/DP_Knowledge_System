@@ -79,6 +79,18 @@ class ApkPackagingGateTests(unittest.TestCase):
         self.assertLess(workflow.index("Verify compressed APK size"),
                         workflow.index("Upload verified debug QA candidate"))
 
+    def test_device_qa_apk_is_tied_to_exact_checkout_sha(self):
+        workflow = (ROOT / ".github/workflows/android-knowledge-ci.yml").read_text()
+        source_expr = "${{ github.event.pull_request.head.sha || github.sha }}"
+        self.assertIn(f"ref: {source_expr}", workflow)
+        self.assertIn(f"DPKS_SOURCE_SHA: {source_expr}", workflow)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$DPKS_SOURCE_SHA"', workflow)
+        self.assertIn('"$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"', workflow)
+        self.assertIn(f"name: dpks-integration-debug-{source_expr}", workflow)
+        self.assertNotIn('"$GITHUB_SHA" > "$output/SOURCE_COMMIT"', workflow)
+        self.assertLess(workflow.index("Confirm exact source commit for QA build"),
+                        workflow.index("Unit tests and unsigned debug build"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,7 +20,7 @@ class IntegrationDebugArtifactContract(unittest.TestCase):
         self.assertEqual(positions, sorted(positions))
         self.assertIn('test "${#apks[@]}" -eq 1', workflow)
         self.assertIn("sha256sum dpks-integration-debug.apk > SHA256SUMS", workflow)
-        self.assertIn('"$GITHUB_SHA" > "$output/SOURCE_COMMIT"', workflow)
+        self.assertIn('"$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"', workflow)
         self.assertIn("if-no-files-found: error", workflow)
         self.assertIn("retention-days: 7", workflow)
 
