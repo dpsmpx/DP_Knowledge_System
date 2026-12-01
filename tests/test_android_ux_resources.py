@@ -1595,6 +1595,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        "true, true, true", '"STRESS-20K"', "runEditorChecks();",
                        "checkSyntheticStage22Editor", "stage22EditorSelfTest(context,",
                        "getCacheDir().getCanonicalPath()", '"EDITOR-22-UI"',
+                       '"MODEL-STORE-M1"', "checkSyntheticModelShelf()",
+                       "new KnowledgeModelFiles(shelfDirectory)",
+                       "new ByteArrayInputStream(fakeWeights)",
+                       '"SHA_MISMATCH"', '"INVALID_MODEL_BYTES"',
+                       "shelf.delete(embedding)", "shelf.delete(reranker)",
+                       "removeSandbox(sandbox)",
                        '"MODEL-INSTALL"', '"ONNX-REAL"',
                        "selectedVaultUntouched=true"):
             self.assertIn(marker, runner)

@@ -159,6 +159,9 @@ public final class KnowledgeDeviceQaRunner {
                 step("EMBED-01", this::checkEmbeddingPrimitives);
                 step("EMBED-SOURCE-19", this::checkSyntheticEmbeddingSourceSeal);
                 step("EMBED-RESUME-M3", this::checkSyntheticEmbeddingResume);
+                if (unified) {
+                    step("MODEL-STORE-M1", this::checkSyntheticModelShelf);
+                }
                 step("CRYPTO-01", this::checkSyntheticCrypto);
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
                 step("MIGRATE-ZIP-01", this::checkSyntheticMigrationPackage);
@@ -196,8 +199,8 @@ public final class KnowledgeDeviceQaRunner {
                 if (unified) {
                     runEditorChecks();
                     report.add("SKIP", "MODEL-INSTALL", 0,
-                            "model download/import/activation require explicit consent and "
-                                    + "real weights; no network or installed model used by QA");
+                            "real model download/SAF import/activation require explicit consent "
+                                    + "and weights; MODEL-STORE-M1 used 64-byte cache-only fixtures");
                     report.add("SKIP", "ONNX-REAL", 0,
                             "native inference with a selected real model requires separate "
                                     + "permission and device observation");
@@ -639,6 +642,82 @@ public final class KnowledgeDeviceQaRunner {
                     + "staleOffsetRejected=true, resumed=2/2, "
                     + "sameSizeRevisionStartsAtZero=true, noModelCall=true, "
                     + "selectedVaultUntouched=true";
+        } finally {
+            removeSandbox(sandbox);
+        }
+    }
+
+    /** MODEL-M1 in the unified button: isolated 64-byte fixtures, never real weights or SAF. */
+    private String checkSyntheticModelShelf() throws Exception {
+        ensureRunning();
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Could not create synthetic model sandbox");
+        try {
+            final File shelfDirectory = new File(sandbox, "models");
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(shelfDirectory);
+            final byte[] fakeWeights = new byte[64];
+            fakeWeights[0] = 'G'; fakeWeights[1] = 'G';
+            fakeWeights[2] = 'U'; fakeWeights[3] = 'F';
+            fakeWeights[4] = 3; // GGUF v3 header only; deliberately NOT a runnable model.
+            for (int i = 8; i < fakeWeights.length; i++) fakeWeights[i] = (byte) i;
+            final byte[] fixtureDigest = MessageDigest.getInstance("SHA-256").digest(fakeWeights);
+            final StringBuilder expectedHash = new StringBuilder(64);
+            for (final byte b : fixtureDigest) {
+                expectedHash.append(Character.forDigit((b >>> 4) & 15, 16));
+                expectedHash.append(Character.forDigit(b & 15, 16));
+            }
+            final String sha = expectedHash.toString();
+            boolean badDigestRejected = false;
+            try {
+                shelf.importFile(new ByteArrayInputStream(fakeWeights), "qa-model.gguf",
+                        KnowledgeModelPolicy.Role.EMBEDDING,
+                        "0000000000000000000000000000000000000000000000000000000000000000",
+                        null);
+            } catch (IOException expected) {
+                badDigestRejected = "SHA_MISMATCH".equals(
+                        KnowledgeModelTransferDiagnostic.code(expected));
+            }
+            ensureRunning();
+            final byte[] wrongHeader = fakeWeights.clone();
+            wrongHeader[0] = 'X';
+            boolean badHeaderRejected = false;
+            try {
+                shelf.importFile(new ByteArrayInputStream(wrongHeader), "qa-invalid.gguf",
+                        KnowledgeModelPolicy.Role.EMBEDDING);
+            } catch (IOException expected) {
+                badHeaderRejected = "INVALID_MODEL_BYTES".equals(
+                        KnowledgeModelTransferDiagnostic.code(expected));
+            }
+            final File[] rejectedResidue = shelfDirectory.listFiles();
+            if (!badDigestRejected || !badHeaderRejected || rejectedResidue == null
+                    || rejectedResidue.length != 0 || !shelf.installed().isEmpty()) {
+                throw new SyntheticMismatch("verdict=MODEL_STORE_REJECT_INVALID_FAILED");
+            }
+            ensureRunning();
+            final long[] bytesCopied = {0};
+            final KnowledgeModelFiles.Entry embedding = shelf.importFile(
+                    new ByteArrayInputStream(fakeWeights), "qa-model.gguf",
+                    KnowledgeModelPolicy.Role.EMBEDDING, sha, count -> bytesCopied[0] = count);
+            if (embedding.bytes != fakeWeights.length || bytesCopied[0] != fakeWeights.length
+                    || !sha.equals(embedding.sha256) || shelf.installed().size() != 1) {
+                throw new SyntheticMismatch("verdict=MODEL_STORE_IMPORT_OR_SHA_FAILED");
+            }
+            ensureRunning();
+            final KnowledgeModelFiles.Entry reranker = shelf.importFile(
+                    new ByteArrayInputStream(fakeWeights), "qa-shared.gguf",
+                    KnowledgeModelPolicy.Role.RERANKING, sha, null);
+            final File sharedBlob = new File(shelfDirectory, sha + ".gguf");
+            if (shelf.installed().size() != 2 || !sharedBlob.isFile()
+                    || !shelf.delete(embedding) || shelf.installed().size() != 1
+                    || !sharedBlob.isFile() || !shelf.delete(reranker)
+                    || !shelf.installed().isEmpty() || sharedBlob.exists()) {
+                throw new SyntheticMismatch("verdict=MODEL_STORE_SHARED_DELETE_FAILED");
+            }
+            return "syntheticBytes=64, checksumMismatchRejected=true, "
+                    + "invalidHeaderRejected=true, verifiedImport=true, "
+                    + "sharedBlobPreservedUntilLastDelete=true, "
+                    + "selectedModelsUntouched=true, realInference=false, network=false";
         } finally {
             removeSandbox(sandbox);
         }
