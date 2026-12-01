@@ -103,6 +103,25 @@ class Validator:
         sch = self.schema
         all_items = list(items.items())
         check = [(aid, a) for aid, a in all_items if focus is None or aid in focus]
+        # Invalid shapes still receive their own diagnostics below, but
+        # must not supply evidence or participate in relational constraints.
+        def structurally_valid(a):
+            p, args = a.atom.predicate, a.atom.args
+            spec = sch.predicates.get(p, {})
+            if "arity" in spec and len(args) != spec["arity"]:
+                return False
+            if any(not TYPE_OK.get(t, TYPE_OK["any"])(arg)
+                   for t, arg in zip(spec.get("args", ()), args)):
+                return False
+            if p == "is_a":
+                return len(args) == 2 and all(arg.kind == SYM for arg in args)
+            if p == "value":
+                return len(args) == 3 and args[0].kind == SYM and args[1].kind == SYM
+            return True
+
+        positive = [(aid, a) for aid, a in all_items
+                    if not a.negated and structurally_valid(a)]
+        positive_check = [(aid, a) for aid, a in positive if focus is None or aid in focus]
         # Ephemeral indices over ALL items, not just focus: old facts must
         # still participate in candidate checks. Do not cache across calls.
         needs_types = any(spec.get("domain") or spec.get("range")
@@ -118,9 +137,7 @@ class Validator:
         types: dict[Const, list[Assertion]] = {}
         properties: dict[tuple[Const, str], list[Assertion]] = {}
         edges: dict[tuple, list] = {}
-        for aid, a in all_items:
-            if a.negated:
-                continue
+        for aid, a in positive:
             p, args = a.atom.predicate, a.atom.args
             if (needs_types or disjoint_classes) and _positive_membership(a):
                 if needs_types:
@@ -146,7 +163,7 @@ class Validator:
                         out.append(Diagnostic(ErrorKind.TYPE_ERROR,
                                               f"{p}: argument {i + 1} must be {t}, got {arg.kind} {arg.key()}",
                                               location=aid))
-                if not a.negated:
+                if not a.negated and structurally_valid(a):
                     for role, idx in (("domain", 0), ("range", 1)):
                         cls = spec.get(role)
                         if cls and idx < a.atom.arity and a.atom.args[idx].kind == SYM:
@@ -165,7 +182,7 @@ class Validator:
                                                       Severity.INFO, aid))
                     if spec.get("irreflexive") and a.atom.arity == 2 and a.atom.args[0] == a.atom.args[1]:
                         out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"{p} is irreflexive", location=aid))
-            if p == "value" and a.atom.arity == 3 and not a.negated:
+            if p == "value" and not a.negated and structurally_valid(a):
                 attr = a.atom.args[1].value
                 aspec = sch.attributes.get(attr)
                 if aspec:
@@ -184,9 +201,7 @@ class Validator:
                                               f"attribute {attr}={v.key()} not in {aspec['enum']}", location=aid))
         # кардинальность / асимметрия — попарно в группе (предикат, субъект)
         groups: dict = {}
-        for aid, a in all_items:
-            if a.negated:
-                continue
+        for aid, a in positive:
             p = a.atom.predicate
             if p == "value" and a.atom.arity == 3:
                 key = (p, a.atom.args[0], a.atom.args[1].value)
@@ -220,8 +235,8 @@ class Validator:
         # either endpoint, so canonicalize the pair instead of skipping IDs
         # on one side. Sort independently of input/insertion order.
         asymmetric_pairs: set[tuple[str, str, str]] = set()
-        for aid, a in check:
-            if a.atom.predicate in asymmetric and a.atom.arity == 2 and not a.negated:
+        for aid, a in positive_check:
+            if a.atom.predicate in asymmetric and a.atom.arity == 2:
                 reverse = edges.get((a.atom.predicate, (a.atom.args[1], a.atom.args[0])), ())
                 for other, b in reverse:
                     if _overlap(a, b):
@@ -234,7 +249,7 @@ class Validator:
         # only in a common scope. Index by entity/class and canonicalize
         # pairs so either focused endpoint yields the same diagnostic.
         disjoint_pairs: dict[tuple[str, str], tuple[str, str]] = {}
-        for aid, a in check:
+        for aid, a in positive_check:
             args = a.atom.args
             if not _positive_membership(a):
                 continue
@@ -250,7 +265,7 @@ class Validator:
                                   location=lo if lo == hi else f"{lo},{hi}"))
         # обязательные свойства (открытый мир → предупреждение)
         for cls, cspec in sorted(sch.classes.items()):
-            for aid, a in check:
+            for aid, a in positive_check:
                 if _positive_membership(a) and a.atom.args[1] == Const(SYM, cls):
                     ent = a.atom.args[0]
                     for req in cspec.get("required", []):
