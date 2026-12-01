@@ -1,6 +1,7 @@
 /* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
 package net.gsantner.markor.knowledge;
 
+import java.io.ByteArrayInputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,6 +28,8 @@ final class KnowledgeModelDownload {
     private static final int READ_TIMEOUT_MS = 25000;
     private static final Pattern CONTENT_RANGE =
             Pattern.compile("bytes ([0-9]+)-([0-9]+)/([0-9]+)");
+    private static final Pattern UNSATISFIABLE_RANGE =
+            Pattern.compile("bytes \\*/([0-9]+)");
 
     interface Progress { void onBytes(long copied, long announcedTotal); }
     interface ConnectionFactory { HttpURLConnection open(URL url) throws IOException; }
@@ -169,8 +172,9 @@ final class KnowledgeModelDownload {
                                                final AddressResolver resolver) throws IOException {
         final Source source = parseSource(rawUrl);
         final boolean trustedResume = expectedSha256 != null && !expectedSha256.isEmpty();
-        final long checkpoint = trustedResume
+        long checkpoint = trustedResume
                 ? files.resumeBytes(expectedSha256, source.filename) : 0;
+        boolean restartedAfterUnsatisfiable = false;
         URI current = source.uri;
         for (int redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
             if (Thread.currentThread().isInterrupted()) {
@@ -187,6 +191,39 @@ final class KnowledgeModelDownload {
                     connection.setRequestProperty("Range", "bytes=" + checkpoint + "-");
                 }
                 final int status = connection.getResponseCode();
+                if (status == 416 && checkpoint > 0 && !restartedAfterUnsatisfiable) {
+                    // A completed checkpoint can survive an interruption between
+                    // the final write and registration. Verify its trusted digest
+                    // locally before asking the server for any more bytes.
+                    final Matcher complete = UNSATISFIABLE_RANGE.matcher(
+                            String.valueOf(connection.getHeaderField("Content-Range")).trim());
+                    if (complete.matches()) {
+                        final long remoteLength;
+                        try {
+                            remoteLength = Long.parseLong(complete.group(1));
+                        } catch (NumberFormatException invalid) {
+                            throw new IOException("Invalid unsatisfiable model range", invalid);
+                        }
+                        if (remoteLength == checkpoint) {
+                            final KnowledgeModelFiles.Entry entry = files.importResumed(
+                                    new ByteArrayInputStream(new byte[0]), source.filename,
+                                    role, expectedSha256, checkpoint, null);
+                            if (progress != null) progress.onBytes(checkpoint, checkpoint);
+                            return entry;
+                        }
+                        if (remoteLength < checkpoint) {
+                            // Remote weights changed or the checkpoint is stale.
+                            // Discard only this digest-scoped partial; a clean
+                            // retry must still pass the complete SHA-256 check.
+                            files.discardResume(expectedSha256, source.filename);
+                            checkpoint = 0;
+                            restartedAfterUnsatisfiable = true;
+                            redirect--; // A restart is not an HTTP redirect.
+                            continue;
+                        }
+                    }
+                    // Unverifiable HTTP 416 must retain the trusted checkpoint.
+                }
                 if (status == HttpURLConnection.HTTP_MOVED_PERM
                         || status == HttpURLConnection.HTTP_MOVED_TEMP
                         || status == HttpURLConnection.HTTP_SEE_OTHER

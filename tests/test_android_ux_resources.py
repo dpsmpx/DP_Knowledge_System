@@ -627,6 +627,23 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                           "knowledge_models_resume_restart", "knowledge_models_resume_failed"):
                 self.assertIn(label, names)
 
+    def test_m1_unsatisfiable_http_range_is_bounded_and_digest_checked(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        download = (folder / "KnowledgeModelDownload.java").read_text()
+        jvm = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+               "KnowledgeModelDownloadTest.java").read_text()
+        for marker in ('UNSATISFIABLE_RANGE', 'status == 416 && checkpoint > 0',
+                       'files.importResumed(', 'files.discardResume(',
+                       'restartedAfterUnsatisfiable = true',
+                       'redirect--; // A restart is not an HTTP redirect.'):
+            self.assertIn(marker, download)
+        for regression in ('completeCheckpointIsVerifiedLocallyAfterHttp416',
+                           'staleCheckpointRestartsOnceAfterStrictHttp416',
+                           'invalidHttp416DoesNotDiscardCheckpointOrRetry',
+                           'invalidCompleteCheckpointCannotBeInstalledOnHttp416',
+                           'repeatedHttp416NeverLoopsForever'):
+            self.assertIn(regression, jvm)
+
     def test_m1_model_package_readiness_is_not_inferred_from_weight_file(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         contract = (folder / "KnowledgeModelPackageContract.java").read_text()

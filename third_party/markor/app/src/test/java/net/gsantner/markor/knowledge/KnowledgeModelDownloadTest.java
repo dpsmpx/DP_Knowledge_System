@@ -282,6 +282,161 @@ public class KnowledgeModelDownloadTest {
         } finally { cleanup(root); }
     }
 
+    @Test public void completeCheckpointIsVerifiedLocallyAfterHttp416() throws Exception {
+        final File root = Files.createTempDirectory("dpks-resume-416-complete").toFile();
+        try {
+            final byte[] bytes = gguf();
+            final String trusted = digest(bytes);
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root);
+            // The final bytes have reached the checkpoint, but EOF/commit failed.
+            try {
+                shelf.importResumed(new InputStream() {
+                    private final ByteArrayInputStream source = new ByteArrayInputStream(bytes);
+
+                    @Override public int read() throws IOException {
+                        final int value = source.read();
+                        if (value < 0) throw new IOException("Simulated EOF failure");
+                        return value;
+                    }
+
+                    @Override public int read(final byte[] target,
+                            final int offset, final int length) throws IOException {
+                        final int count = source.read(target, offset, length);
+                        if (count < 0) throw new IOException("Simulated EOF failure");
+                        return count;
+                    }
+                }, "q4.gguf", KnowledgeModelPolicy.Role.GENERATION, trusted, 0, null);
+                fail("Expected a checkpointed failure before registration");
+            } catch (IOException expected) { }
+            assertEquals(64, shelf.resumeBytes(trusted, "q4.gguf"));
+            final FakeConnection rangeEnd = new FakeConnection(416, null, null,
+                    -1, "bytes */64");
+            final long[] reported = {-1};
+            final KnowledgeModelFiles.Entry complete = KnowledgeModelDownload.download(
+                    FILE_URL, KnowledgeModelPolicy.Role.GENERATION, trusted, shelf,
+                    (copied, total) -> { assertEquals(64, total); reported[0] = copied; },
+                    url -> rangeEnd, PUBLIC_DNS);
+            assertEquals("bytes=64-", rangeEnd.getRequestProperty("Range"));
+            assertEquals(64, reported[0]);
+            assertEquals(trusted, complete.sha256);
+            assertEquals(1, shelf.installed().size());
+            assertEquals(0, shelf.resumeBytes(trusted, "q4.gguf"));
+        } finally { cleanup(root); }
+    }
+
+    @Test public void staleCheckpointRestartsOnceAfterStrictHttp416() throws Exception {
+        final File root = Files.createTempDirectory("dpks-resume-416-restart").toFile();
+        try {
+            final byte[] bytes = gguf();
+            final String trusted = digest(bytes);
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root);
+            assertFailsWithoutInstalling(shelf, new FakeConnection(200, null,
+                    Arrays.copyOf(bytes, 20), 64), trusted);
+            assertEquals(20, shelf.resumeBytes(trusted, "q4.gguf"));
+            final FakeConnection unsatisfiable = new FakeConnection(416, null,
+                    null, -1, "bytes */16");
+            final FakeConnection clean = new FakeConnection(200, null, bytes, 64);
+            final Queue<FakeConnection> responses = new ArrayDeque<>();
+            responses.add(unsatisfiable);
+            responses.add(clean);
+            final KnowledgeModelFiles.Entry entry = KnowledgeModelDownload.download(
+                    FILE_URL, KnowledgeModelPolicy.Role.GENERATION, trusted,
+                    shelf, null, url -> responses.remove(), PUBLIC_DNS);
+            assertEquals(trusted, entry.sha256);
+            assertEquals("bytes=20-", unsatisfiable.getRequestProperty("Range"));
+            assertNull("Restart must not request stale partial bytes",
+                    clean.getRequestProperty("Range"));
+            assertTrue(responses.isEmpty());
+            assertEquals(0, shelf.resumeBytes(trusted, "q4.gguf"));
+            assertEquals(1, shelf.installed().size());
+        } finally { cleanup(root); }
+    }
+
+    @Test public void invalidHttp416DoesNotDiscardCheckpointOrRetry() throws Exception {
+        final File root = Files.createTempDirectory("dpks-resume-416-reject").toFile();
+        try {
+            final byte[] bytes = gguf();
+            final String trusted = digest(bytes);
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root);
+            assertFailsWithoutInstalling(shelf, new FakeConnection(200, null,
+                    Arrays.copyOf(bytes, 20), 64), trusted);
+            for (final String range : Arrays.asList(null, "bytes */21",
+                    "bytes 0-19/20", "bytes */999999999999999999999")) {
+                final int[] opens = {0};
+                try {
+                    KnowledgeModelDownload.download(FILE_URL,
+                            KnowledgeModelPolicy.Role.GENERATION, trusted,
+                            shelf, null, url -> {
+                                opens[0]++;
+                                return new FakeConnection(416, null, null, -1, range);
+                            }, PUBLIC_DNS);
+                    fail("Accepted ambiguous unsatisfiable range");
+                } catch (IOException expected) { }
+                assertEquals("Invalid range must not trigger more requests", 1, opens[0]);
+                assertEquals(20, shelf.resumeBytes(trusted, "q4.gguf"));
+                assertTrue(shelf.installed().isEmpty());
+            }
+        } finally { cleanup(root); }
+    }
+
+    @Test public void invalidCompleteCheckpointCannotBeInstalledOnHttp416() throws Exception {
+        final File root = Files.createTempDirectory("dpks-resume-416-tamper").toFile();
+        try {
+            final byte[] bytes = gguf();
+            final String trusted = digest(bytes);
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root);
+            final byte[] tampered = bytes.clone();
+            tampered[30] = 4;
+            try {
+                shelf.importResumed(new InputStream() {
+                    private final ByteArrayInputStream source = new ByteArrayInputStream(tampered);
+
+                    @Override public int read() throws IOException {
+                        final int value = source.read();
+                        if (value < 0) throw new IOException("Simulated EOF failure");
+                        return value;
+                    }
+
+                    @Override public int read(final byte[] target,
+                            final int offset, final int length) throws IOException {
+                        final int count = source.read(target, offset, length);
+                        if (count < 0) throw new IOException("Simulated EOF failure");
+                        return count;
+                    }
+                }, "q4.gguf", KnowledgeModelPolicy.Role.GENERATION, trusted, 0, null);
+                fail("Expected checkpoint interruption");
+            } catch (IOException expected) { }
+            assertEquals(64, shelf.resumeBytes(trusted, "q4.gguf"));
+            assertFailsWithoutInstalling(shelf,
+                    new FakeConnection(416, null, null, -1, "bytes */64"), trusted);
+            assertEquals(0, shelf.resumeBytes(trusted, "q4.gguf"));
+        } finally { cleanup(root); }
+    }
+
+    @Test public void repeatedHttp416NeverLoopsForever() throws Exception {
+        final File root = Files.createTempDirectory("dpks-resume-416-bounded").toFile();
+        try {
+            final byte[] bytes = gguf();
+            final String trusted = digest(bytes);
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root);
+            assertFailsWithoutInstalling(shelf, new FakeConnection(200, null,
+                    Arrays.copyOf(bytes, 20), 64), trusted);
+            final int[] opened = {0};
+            try {
+                KnowledgeModelDownload.download(FILE_URL,
+                        KnowledgeModelPolicy.Role.GENERATION, trusted,
+                        shelf, null, url -> {
+                            opened[0]++;
+                            return new FakeConnection(416, null, null, -1, "bytes */16");
+                        }, PUBLIC_DNS);
+                fail("Accepted repeated unsatisfiable response");
+            } catch (IOException expected) { }
+            assertEquals(2, opened[0]);
+            assertEquals(0, shelf.resumeBytes(trusted, "q4.gguf"));
+            assertTrue(shelf.installed().isEmpty());
+        } finally { cleanup(root); }
+    }
+
     private static void assertFailsWithoutInstalling(final KnowledgeModelFiles shelf,
             final FakeConnection response, final String expectedSha) throws Exception {
         final int original = shelf.installed().size();
