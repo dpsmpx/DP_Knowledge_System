@@ -94,6 +94,22 @@ public final class KnowledgeBookBookmarks {
         return new Change(updated, removed);
     }
 
+    /** A search hit is only a hint: re-extracted source, position and fingerprint must agree. */
+    public static Change toggleVerified(final String bookFileName,
+                                        final KnowledgeBookText.Result reextracted,
+                                        final Set<String> saved,
+                                        final String expectedIndexedReference) throws IOException {
+        final KnowledgeBookNoteLink.Reference reference =
+                KnowledgeBookNoteLink.parse(expectedIndexedReference);
+        if (key(bookFileName) == null || reference == null || reference.passageIndex < 0
+                || !KnowledgeBookReadingPosition.matchesSource(
+                        bookFileName, reference.originalSha256)) {
+            throw new IOException("Invalid indexed search bookmark");
+        }
+        KnowledgeBookNoteLink.findVerifiedPassage(reextracted, reference);
+        return toggle(bookFileName, reextracted, saved, reference.passageIndex);
+    }
+
     /** Validate against the exact original and current extraction; never trust saved URIs. */
     public static Checked resolve(final String bookFileName, final KnowledgeBookText.Result text,
                                   final Set<String> saved) throws IOException {

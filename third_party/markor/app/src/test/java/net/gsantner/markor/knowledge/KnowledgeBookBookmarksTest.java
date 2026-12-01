@@ -104,6 +104,46 @@ public class KnowledgeBookBookmarksTest {
         assertEquals(1, KnowledgeBookBookmarks.resolve(SOURCE, book, changed.references).staleCount);
     }
 
+    @Test public void crossBookSearchBookmarkRequiresExactIndexedReextraction()
+            throws Exception {
+        final KnowledgeBookText.Passage repeated =
+                new KnowledgeBookText.Passage("Раздел", 1, "Одинаковая цитата");
+        final KnowledgeBookText.Passage other =
+                new KnowledgeBookText.Passage("Раздел", 2, "Другой фрагмент");
+        final KnowledgeBookText.Result verified = new KnowledgeBookText.Result(
+                Arrays.asList(repeated, other, repeated));
+        final String expected = KnowledgeBookBookmarks.reference(SOURCE, repeated, 2);
+        final KnowledgeBookBookmarks.Change added = KnowledgeBookBookmarks.toggleVerified(
+                SOURCE, verified, new HashSet<>(), expected);
+        assertFalse(added.removed);
+        assertEquals(new HashSet<>(Arrays.asList(expected)), added.references);
+        assertEquals(Arrays.asList(repeated), KnowledgeBookBookmarks.resolve(
+                SOURCE, verified, added.references).passages);
+        final KnowledgeBookBookmarks.Change removed = KnowledgeBookBookmarks.toggleVerified(
+                SOURCE, verified, added.references, expected);
+        assertTrue(removed.removed);
+        assertTrue(removed.references.isEmpty());
+
+        final String foreign = KnowledgeBookBookmarks.reference(
+                "0".repeat(64) + ".epub", repeated, 2);
+        final String legacy = KnowledgeBookBookmarks.reference(SOURCE, repeated);
+        final String wrongPosition = KnowledgeBookBookmarks.reference(SOURCE, repeated, 1);
+        for (final String suspect : Arrays.asList(foreign, legacy, wrongPosition, "bad")) {
+            try {
+                KnowledgeBookBookmarks.toggleVerified(SOURCE, verified,
+                        new HashSet<>(), suspect);
+                fail("Unverified search bookmark accepted: " + suspect);
+            } catch (IOException expectedFailure) { /* Refuse stale or unindexed hits. */ }
+        }
+        final KnowledgeBookText.Result changed = new KnowledgeBookText.Result(
+                Arrays.asList(repeated, other,
+                        new KnowledgeBookText.Passage("Раздел", 1, "Изменено")));
+        try {
+            KnowledgeBookBookmarks.toggleVerified(SOURCE, changed, new HashSet<>(), expected);
+            fail("A changed extracted passage was bookmarked");
+        } catch (IOException expectedFailure) { /* Refuse changed passages. */ }
+    }
+
     @Test public void rejectsUnboundedOrMalformedBookmarkData() throws Exception {
         assertNull(KnowledgeBookBookmarks.key("../book.epub"));
         assertNull(KnowledgeBookBookmarks.key("title.epub"));

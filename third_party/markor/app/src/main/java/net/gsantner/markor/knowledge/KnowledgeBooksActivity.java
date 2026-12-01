@@ -302,6 +302,16 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 openCollectionHit(collectionHits.get(position));
             }
         });
+        collectionList.setOnItemLongClickListener((parent, view, position, id) -> {
+            if (collectionQuestionMode && position < collectionQuestionHits.size()) {
+                final KnowledgeBookLibraryQuestionEvidence.Hit hit = collectionQuestionHits.get(position);
+                toggleCollectionBookmark(hit.book, hit.sha256, hit.passage, hit.passageIndex);
+            } else if (!collectionQuestionMode && position < collectionHits.size()) {
+                final KnowledgeBookLibrarySearch.Hit hit = collectionHits.get(position);
+                toggleCollectionBookmark(hit.book, hit.sha256, hit.passage, hit.passageIndex);
+            }
+            return true;
+        });
         collectionResults.addView(collectionList, new LinearLayout.LayoutParams(-1, 0, 1));
         collectionResults.setVisibility(View.GONE);
 
@@ -1288,6 +1298,32 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         });
     }
 
+    /** Manual bookmark from either cross-book result view; never trust a cached search hit. */
+    private void toggleCollectionBookmark(final KnowledgeBookStore.Book book,
+                                          final String originalSha256,
+                                          final KnowledgeBookText.Passage passage,
+                                          final int passageIndex) {
+        if (busy || isAppAccessLocked() || book == null
+                || collectionResults.getVisibility() != View.VISIBLE) return;
+        execute("Повторно проверяю книгу и место закладки…", () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
+                    book.file, book.extension);
+            final String expected = KnowledgeBookNoteLink.create(
+                    originalSha256, passage, passageIndex);
+            return KnowledgeBookBookmarks.toggleVerified(book.file.getName(), checked,
+                    savedBookmarks(book), expected);
+        }, changed -> {
+            if (isAppAccessLocked() || collectionResults.getVisibility() != View.VISIBLE) return;
+            final String key = KnowledgeBookBookmarks.key(book.file.getName());
+            if (key == null) return;
+            getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
+                    .edit().putStringSet(key, new HashSet<>(changed.references)).apply();
+            collectionStatus.setText((changed.removed ? "Закладка удалена" : "Закладка добавлена")
+                    + " · " + book.title + ". Откройте книгу и её «Закладки» для перехода.");
+        });
+    }
+
     private void showBookmarks() {
         if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
         final KnowledgeBookStore.Book book = selected;
@@ -1416,7 +1452,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                             + ", всего совпавших фрагментов: " + summary.totalMatchingPassages
                             + ". Показан только лучший фрагмент из каждой книги (не все). "
                             + "Рейтинг: число разных совпавших слов. Нет ИИ-ответа. "
-                            + "Нажмите источник для повторной проверки оригинала.");
+                            + "Нажмите источник для повторной проверки оригинала. "
+                            + "Удерживайте результат, чтобы добавить или удалить закладку.");
                     selected = null;
                     extracted = null;
                     reader.setVisibility(View.GONE);
@@ -1465,7 +1502,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                             : (long) pageIndex * COLLECTION_PAGE_SIZE + 1)
                             + "–" + Math.min(last, summary.totalMatchingPassages)
                             + "; остальные доступны постранично."
-                            + " Локальный буквальный поиск, не ответы ИИ.");
+                            + " Локальный буквальный поиск, не ответы ИИ. "
+                            + "Удерживайте результат, чтобы добавить или удалить закладку.");
                     selected = null;
                     extracted = null;
                     reader.setVisibility(View.GONE);

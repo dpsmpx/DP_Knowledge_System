@@ -722,6 +722,22 @@ class AndroidBookLibraryTests(unittest.TestCase):
                         '.edit().remove(bookmarksKey).apply()'):
             self.assertIn(snippet, books)
 
+    def test_collection_bookmarks_are_manual_indexed_and_freshly_verified(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        bookmarks = (JAVA / "KnowledgeBookBookmarks.java").read_text()
+        self.assertIn('collectionList.setOnItemLongClickListener(', books)
+        self.assertIn('toggleCollectionBookmark(hit.book, hit.sha256, hit.passage, hit.passageIndex)',
+                      books)
+        self.assertIn('KnowledgeBookReader.extract(\n                    book.file, book.extension)', books)
+        self.assertIn('KnowledgeBookBookmarks.toggleVerified(book.file.getName(), checked,', books)
+        self.assertIn('collectionResults.getVisibility() != View.VISIBLE', books)
+        self.assertIn('putStringSet(key, new HashSet<>(changed.references))', books)
+        self.assertIn('Удерживайте результат, чтобы добавить или удалить закладку.', books)
+        self.assertIn('KnowledgeBookNoteLink.parse(expectedIndexedReference)', bookmarks)
+        self.assertIn('reference.passageIndex < 0', bookmarks)
+        self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(reextracted, reference)', bookmarks)
+        self.assertIn('toggle(bookFileName, reextracted, saved, reference.passageIndex)', bookmarks)
+
     def test_book_v2_read_checkpoint_keeps_manual_consent_and_legacy_validation(self):
         books = (JAVA / "KnowledgeBooksActivity.java").read_text()
         checkpoint = (JAVA / "KnowledgeBookReadThrough.java").read_text()
