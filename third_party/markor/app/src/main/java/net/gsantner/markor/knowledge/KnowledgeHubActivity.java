@@ -196,13 +196,11 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private Button analysisButton;
     private Button auditButton;
     private Button embeddingButton;
-    private Button qaQuickButton;
-    private Button qaStressButton;
-    private Button qaEditorButton;
+    private Button qaRunButton;
     private TextView qaStatus;
     private ProgressBar qaProgress;
     private boolean qaActive;
-    private boolean qaCancellationRequested;
+    private volatile boolean qaCancellationRequested;
     private CheckBox automaticAnalysis;
     private CheckBox backgroundChecks;
     private CheckBox backgroundNotifications;
@@ -461,14 +459,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                         showIndexHealth();
                                     }
                                 }).show());
-        qaQuickButton = findViewById(R.id.knowledge_qa_quick);
-        qaStressButton = findViewById(R.id.knowledge_qa_stress);
-        qaEditorButton = findViewById(R.id.knowledge_qa_editor);
+        qaRunButton = findViewById(R.id.knowledge_qa_run_all);
         qaStatus = findViewById(R.id.knowledge_qa_status);
         qaProgress = findViewById(R.id.knowledge_qa_progress);
-        qaQuickButton.setOnClickListener(view -> runDeviceQa(false, false));
-        qaStressButton.setOnClickListener(view -> runDeviceQa(true, false));
-        qaEditorButton.setOnClickListener(view -> runDeviceQa(false, true));
+        qaRunButton.setOnClickListener(view -> runDeviceQa());
         findViewById(R.id.knowledge_process_jump_qa).setOnClickListener(view -> {
             final ScrollView processes = findViewById(R.id.knowledge_page_processes);
             final View qaCard = findViewById(R.id.knowledge_process_qa_card);
@@ -2249,16 +2243,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     /** The foreground UI remains responsive, and every run owns only private cache fixtures. */
-    private void runDeviceQa(final boolean stress, final boolean editorStage22) {
+    private void runDeviceQa() {
         if (qaActive) {
-            if (runningDeviceQa != null) {
-                runningDeviceQa.cancel(true);
-            }
             if (!qaCancellationRequested) {
                 qaCancellationRequested = true;
                 recordProcessEvent(KnowledgeProcessHistory.Operation.DEVICE_QA,
                         KnowledgeProcessHistory.Outcome.CANCELLED);
             }
+            // Use the cancellation token, not Future.cancel(): a queued Future
+            // can be cancelled before it starts and never restore the button.
+            qaRunButton.setEnabled(false);
             qaStatus.setText(R.string.knowledge_qa_cancelling);
             return;
         }
@@ -2268,22 +2262,32 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         recordProcessEvent(KnowledgeProcessHistory.Operation.DEVICE_QA,
                 KnowledgeProcessHistory.Outcome.STARTED);
         updateProcessBadge();
-        qaQuickButton.setText(R.string.knowledge_qa_cancel);
-        qaStressButton.setText(R.string.knowledge_qa_cancel);
-        qaEditorButton.setText(R.string.knowledge_qa_cancel);
+        qaRunButton.setText(R.string.knowledge_qa_cancel);
         qaProgress.setVisibility(View.VISIBLE);
         qaStatus.setText(getString(R.string.knowledge_qa_running_step, "starting"));
         runningDeviceQa = deviceQaWorker.submit(() -> {
-            final String report = new KnowledgeDeviceQaRunner(this, notebook, index, stress,
-                    editorStage22,
-                    (phase, completed, total) -> runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed() || generation != deviceQaGeneration.get()) {
-                            return;
-                        }
-                        qaStatus.setText(total > 0
-                                ? getString(R.string.knowledge_qa_running, phase, completed, total)
-                                : getString(R.string.knowledge_qa_running_step, phase));
-                    }), () -> Thread.currentThread().isInterrupted()).run();
+            final String report;
+            try {
+                report = KnowledgeDeviceQaRunner.unified(this, notebook, index,
+                        (phase, completed, total) -> runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()
+                                    || generation != deviceQaGeneration.get()) {
+                                return;
+                            }
+                            qaStatus.setText(total > 0
+                                    ? getString(R.string.knowledge_qa_running, phase, completed, total)
+                                    : getString(R.string.knowledge_qa_running_step, phase));
+                        }), () -> qaCancellationRequested
+                                || Thread.currentThread().isInterrupted()).run();
+            } catch (RuntimeException unexpected) {
+                // A setup failure before the runner can render its own report
+                // must still restore the button and produce a privacy-safe FAIL.
+                report = "SUMMARY: PASS=0 WARN=0 FAIL=1 SKIP=0 TOTAL=1\n\n"
+                        + "DPKS DEVICE QA v1\nMode: full synthetic suite\n"
+                        + "[FAIL] RUNNER-UNEXPECTED: exception="
+                        + unexpected.getClass().getSimpleName()
+                        + " (details withheld for privacy)\nNo full signoff.\n";
+            }
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || generation != deviceQaGeneration.get()) {
                     return;
@@ -2291,11 +2295,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 qaActive = false;
                 updateProcessBadge();
                 runningDeviceQa = null;
-                qaQuickButton.setText(R.string.knowledge_qa_quick);
-                qaStressButton.setText(R.string.knowledge_qa_stress);
-                qaEditorButton.setText(R.string.knowledge_qa_editor);
+                qaRunButton.setText(R.string.knowledge_qa_run_all);
+                qaRunButton.setEnabled(true);
                 qaProgress.setVisibility(View.GONE);
-                qaStatus.setText(R.string.knowledge_qa_ready);
                 if (!qaCancellationRequested) {
                     final KnowledgeProcessHistory.Outcome outcome = !report.contains(" FAIL=0 ")
                             ? KnowledgeProcessHistory.Outcome.FAILED
@@ -2304,7 +2306,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             : KnowledgeProcessHistory.Outcome.COMPLETED;
                     recordProcessEvent(KnowledgeProcessHistory.Operation.DEVICE_QA, outcome);
                 }
-                copyDeviceQaReport(report);
+                final boolean copied = copyDeviceQaReport(report);
+                qaStatus.setText(!copied ? R.string.knowledge_qa_clipboard_failed
+                        : qaCancellationRequested ? R.string.knowledge_qa_cancelled
+                        : R.string.knowledge_qa_ready);
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.knowledge_qa_report_title)
                         .setMessage(report)
@@ -2317,7 +2322,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     /** Copies the redacted report, never note names, file paths, excerpts or keys. */
-    private void copyDeviceQaReport(final String report) {
+    private boolean copyDeviceQaReport(final String report) {
         try {
             final ClipboardManager clipboard =
                     (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -2326,8 +2331,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             }
             clipboard.setPrimaryClip(ClipData.newPlainText("DPKS device QA", report));
             Toast.makeText(this, R.string.knowledge_qa_clipboard, Toast.LENGTH_SHORT).show();
+            return true;
         } catch (RuntimeException unavailable) {
             Toast.makeText(this, R.string.knowledge_qa_clipboard_failed, Toast.LENGTH_LONG).show();
+            return false;
         }
     }
 

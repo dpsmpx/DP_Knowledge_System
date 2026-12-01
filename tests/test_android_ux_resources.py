@@ -904,7 +904,7 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         for panel_id, child_ids in (
                 ("knowledge_page_library", ("knowledge_library_relations",)),
                 ("knowledge_page_processes", ("knowledge_process_jump_qa",
-                                               "knowledge_process_qa_card", "knowledge_qa_quick"))):
+                                               "knowledge_process_qa_card", "knowledge_qa_run_all"))):
             panel = next(e for e in layout.iter() if e.get(ANDROID + "id")
                          == "@+id/" + panel_id)
             for child_id in child_ids:
@@ -1512,7 +1512,7 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         required = (
             "knowledge_root", "knowledge_status", "knowledge_refresh", "knowledge_filter",
             "knowledge_list", "knowledge_progress", "knowledge_ask", "knowledge_llm_ask",
-            "knowledge_qa_quick", "knowledge_qa_stress", "knowledge_qa_editor",
+            "knowledge_qa_run_all",
             "knowledge_qa_progress",
             "knowledge_qa_status", "knowledge_embedding_build", "knowledge_semantic_search",
             "knowledge_full_audit", "knowledge_bulk_analyze", "knowledge_bulk_review",
@@ -1536,7 +1536,7 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             "knowledge_page_decisions": ("knowledge_decision_categories",
                                          "knowledge_decisions_list", "knowledge_decisions_filter",
                                          "knowledge_decisions_batch"),
-            "knowledge_page_processes": ("knowledge_qa_quick", "knowledge_qa_editor",
+            "knowledge_page_processes": ("knowledge_qa_run_all",
                                          "knowledge_bulk_analyze",
                                          "knowledge_embedding_build"),
             "knowledge_page_manage": ("knowledge_active_decisions", "knowledge_backup_import",
@@ -1565,22 +1565,38 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                          "knowledge_manage_backup_warning"):
                 self.assertIn(name, names)
 
-    def test_stage22_one_button_qa_is_synthetic_cancellable_and_honestly_scoped(self):
+    def test_one_button_qa_includes_all_synthetic_suites_and_copies_report(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
-        editor_qa = next(x for x in layout.iter()
-                         if x.get(ANDROID + "id") == "@+id/knowledge_qa_editor")
-        self.assertEqual("@string/knowledge_qa_editor", editor_qa.get(ANDROID + "text"))
+        qa_card = next(x for x in layout.iter()
+                       if x.get(ANDROID + "id") == "@+id/knowledge_process_qa_card")
+        qa_buttons = [x for x in qa_card.iter()
+                      if x.get(ANDROID + "id", "").startswith("@+id/knowledge_qa_")
+                      and x.tag.endswith("MaterialButton")]
+        self.assertEqual(1, len(qa_buttons))
+        self.assertEqual("@+id/knowledge_qa_run_all", qa_buttons[0].get(ANDROID + "id"))
+        self.assertEqual("@string/knowledge_qa_run_all", qa_buttons[0].get(ANDROID + "text"))
+        self.assertEqual("48dp", qa_buttons[0].get(ANDROID + "minHeight"))
         hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
         runner = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDeviceQaRunner.java").read_text()
         transport = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgePythonBridge.java").read_text()
         python = (ROOT / "python/ksys_android_bridge.py").read_text()
-        for marker in ("qaEditorButton.setOnClickListener", "runDeviceQa(false, true)",
-                       "runningDeviceQa.cancel(true)", "qaEditorButton.setText(",
-                       "copyDeviceQaReport(report)"):
+        for marker in ("qaRunButton.setOnClickListener", "runDeviceQa()",
+                       "KnowledgeDeviceQaRunner.unified(",
+                       "() -> qaCancellationRequested",
+                       "|| Thread.currentThread().isInterrupted()).run()",
+                       "qaRunButton.setEnabled(false)", "qaRunButton.setEnabled(true)",
+                       "qaRunButton.setText(", "copyDeviceQaReport(report)"):
             self.assertIn(marker, hub)
-        for marker in ("checkSyntheticStage22Editor", "stage22EditorSelfTest(context,",
+        self.assertNotIn("runningDeviceQa.cancel(true)", hub)
+        self.assertIn('"[FAIL] RUNNER-UNEXPECTED: exception="', hub)
+        self.assertIn("final boolean copied = copyDeviceQaReport(report)", hub)
+        self.assertIn("qaStatus.setText(!copied ?", hub)
+        for marker in ("public static KnowledgeDeviceQaRunner unified(",
+                       "true, true, true", '"STRESS-20K"', "runEditorChecks();",
+                       "checkSyntheticStage22Editor", "stage22EditorSelfTest(context,",
                        "getCacheDir().getCanonicalPath()", '"EDITOR-22-UI"',
-                       "selectedVaultUntouched=true", "editorStage22"):
+                       '"MODEL-INSTALL"', '"ONNX-REAL"',
+                       "selectedVaultUntouched=true"):
             self.assertIn(marker, runner)
         self.assertIn('"stage22_editor_selftest"', transport)
         # Preview #17: Python emitted this protocol correctly, but Java's
@@ -1594,7 +1610,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         for folder in ("values", "values-ru"):
             names = {e.get("name") for e in ET.parse(
                 ROOT / f"res/{folder}/knowledge_strings.xml").getroot()}
-            self.assertTrue({"knowledge_qa_editor", "knowledge_qa_editor_limits"} <= names)
+            self.assertTrue({"knowledge_qa_run_all", "knowledge_qa_auto_scope",
+                             "knowledge_qa_cancelled"} <= names)
+            self.assertFalse({"knowledge_qa_quick", "knowledge_qa_stress",
+                              "knowledge_qa_editor"} & names)
 
     def test_full_screen_decision_review_has_separate_source_and_knowledge_sections(self):
         root = ET.parse(ROOT / "res/layout/knowledge__decision_detail.xml").getroot()

@@ -85,6 +85,7 @@ public final class KnowledgeDeviceQaRunner {
     private final Cancellation cancellation;
     private final boolean stress;
     private final boolean editorStage22;
+    private final boolean unified;
     private final KnowledgeDeviceQaReport report;
 
     public KnowledgeDeviceQaRunner(final Context context, final File notebook,
@@ -97,6 +98,23 @@ public final class KnowledgeDeviceQaRunner {
                                    final KnowledgeLocalIndex actualIndex, final boolean stress,
                                    final boolean editorStage22,
                                    final Progress progress, final Cancellation cancellation) {
+        this(context, notebook, actualIndex, stress, editorStage22, false,
+                progress, cancellation);
+    }
+
+    /** One safe pass over every existing synthetic QA family, including 20k and Stage 22. */
+    public static KnowledgeDeviceQaRunner unified(final Context context, final File notebook,
+                                                   final KnowledgeLocalIndex actualIndex,
+                                                   final Progress progress,
+                                                   final Cancellation cancellation) {
+        return new KnowledgeDeviceQaRunner(context, notebook, actualIndex, true, true, true,
+                progress, cancellation);
+    }
+
+    private KnowledgeDeviceQaRunner(final Context context, final File notebook,
+                                    final KnowledgeLocalIndex actualIndex, final boolean stress,
+                                    final boolean editorStage22, final boolean unified,
+                                    final Progress progress, final Cancellation cancellation) {
         this.context = context.getApplicationContext();
         this.notebook = notebook;
         this.actualIndex = actualIndex;
@@ -104,7 +122,9 @@ public final class KnowledgeDeviceQaRunner {
         this.cancellation = cancellation;
         this.stress = stress;
         this.editorStage22 = editorStage22;
-        this.report = new KnowledgeDeviceQaReport(editorStage22 ? "Stage22 editor synthetic"
+        this.unified = unified;
+        this.report = new KnowledgeDeviceQaReport(unified ? "full synthetic suite (20k + editor)"
+                        : editorStage22 ? "Stage22 editor synthetic"
                         : stress ? "20k synthetic stress" : "quick",
                 context.getPackageName(), packageVersion(context),
                 Build.VERSION.SDK_INT,
@@ -129,13 +149,8 @@ public final class KnowledgeDeviceQaRunner {
                                 - Runtime.getRuntime().freeMemory()) / 1024 / 1024
                         + ", batteryPct=" + batteryPercent();
             });
-            if (editorStage22) {
-                step("UI-STATE-22", this::checkSyntheticWorkspaceNavigation);
-                step("UI-HISTORY-22", this::checkSyntheticProcessHistory);
-                step("EDITOR-22-SUITE", this::checkSyntheticStage22Editor);
-                report.add("SKIP", "EDITOR-22-UI", 0,
-                        "real touch, keyboard, rotation, TalkBack, font scale and task lifecycle "
-                                + "need observed device UI; synthetic bridge PASS is not UI signoff");
+            if (editorStage22 && !unified) {
+                runEditorChecks();
             } else {
                 step("SCAN-01", this::checkRealVaultReadOnly);
                 step("INDEX-01", this::checkRealIndexReadOnly);
@@ -178,9 +193,17 @@ public final class KnowledgeDeviceQaRunner {
                 report.add("SKIP", "DEBT-01", 0,
                         "full SAF migration requires observed device roundtrip; "
                                 + "automated daily backups, cloud sync and permissions remain separate work");
-                if (!stress) {
+                if (unified) {
+                    runEditorChecks();
+                    report.add("SKIP", "MODEL-INSTALL", 0,
+                            "model download/import/activation require explicit consent and "
+                                    + "real weights; no network or installed model used by QA");
+                    report.add("SKIP", "ONNX-REAL", 0,
+                            "native inference with a selected real model requires separate "
+                                    + "permission and device observation");
+                } else if (!stress) {
                     report.add("SKIP", "STRESS-20K", 0,
-                            "run the separate 20k synthetic button to measure large-vault indexing");
+                            "20k synthetic stress was omitted from this limited legacy QA mode");
                 }
             }
         } catch (InterruptedIOException cancelled) {
@@ -191,6 +214,15 @@ public final class KnowledgeDeviceQaRunner {
                     + safeErrorClass(failed));
         }
         return report.render(SystemClock.elapsedRealtime() - started);
+    }
+
+    private void runEditorChecks() throws InterruptedIOException {
+        step("UI-STATE-22", this::checkSyntheticWorkspaceNavigation);
+        step("UI-HISTORY-22", this::checkSyntheticProcessHistory);
+        step("EDITOR-22-SUITE", this::checkSyntheticStage22Editor);
+        report.add("SKIP", "EDITOR-22-UI", 0,
+                "real touch, keyboard, rotation, TalkBack, font scale and task lifecycle "
+                        + "need observed device UI; synthetic bridge PASS is not UI signoff");
     }
 
     /** Device-side pure transition checks; no touch automation or source/journal I/O. */
@@ -261,7 +293,7 @@ public final class KnowledgeDeviceQaRunner {
         ensureRunning();
     }
 
-    /** Dedicated button: the selected vault/index/journal are never supplied. */
+    /** Stage 22 synthetic bridge: the selected vault/index/journal are never supplied. */
     private String checkSyntheticStage22Editor() throws Exception {
         ensureRunning();
         final JSONObject result = KnowledgePythonBridge.stage22EditorSelfTest(context,
