@@ -183,13 +183,24 @@ class Validator:
             if functional:
                 groups.setdefault(key, []).append((aid, a))
         for key, members in sorted(groups.items(), key=lambda kv: str(kv[0])):
-            for i, (aid1, a1) in enumerate(members):
-                for aid2, a2 in members[i + 1:]:
-                    if a1.atom.args[-1] != a2.atom.args[-1] and _overlap(a1, a2) and \
-                            (focus is None or aid1 in focus or aid2 in focus):
-                        out.append(Diagnostic(ErrorKind.SCHEMA_ERROR,
-                                              f"{key[0]}{'/' + key[2] if key[2] else ''} is functional: "
-                                              f"{a1.key()} vs {a2.key()}", location=f"{aid1},{aid2}"))
+            members.sort(key=lambda member: member[0])
+            # Compare only pairs touching focus, if present. Canonicalize
+            # orientation so focused and complete checks agree independently
+            # of insertion order, including when only the larger ID is focused.
+            if focus is None:
+                pairs = ((left, right) for i, left in enumerate(members)
+                         for right in members[i + 1:])
+            else:
+                focused = [member for member in members if member[0] in focus]
+                pairs = ((left, right) if left[0] < right[0] else (right, left)
+                         for left in focused for right in members
+                         if left[0] != right[0]
+                         and (right[0] not in focus or left[0] < right[0]))
+            for (aid1, a1), (aid2, a2) in pairs:
+                if a1.atom.args[-1] != a2.atom.args[-1] and _overlap(a1, a2):
+                    out.append(Diagnostic(ErrorKind.SCHEMA_ERROR,
+                                          f"{key[0]}{'/' + key[2] if key[2] else ''} is functional: "
+                                          f"{a1.key()} vs {a2.key()}", location=f"{aid1},{aid2}"))
         # Every overlapping reverse pair is a violation, including a self
         # edge (asymmetry implies irreflexivity). A focused check may contain
         # either endpoint, so canonicalize the pair instead of skipping IDs
