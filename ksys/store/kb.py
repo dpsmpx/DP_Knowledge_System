@@ -402,12 +402,11 @@ class KnowledgeBase:
             # Do not keep both large temporary inference engines alive.
             del trial
 
-    def batch_accept_reviewed(self, items: list[dict], *, note: str | None = None) -> CommitResult:
-        """Atomic 2–8 human-reviewed statements with explicit individual roles.
+    def prepare_reviewed_batch(self, items: list[dict]) -> list[dict]:
+        """Read-only preflight shared by the review UI and actual commit.
 
-        This is a core API, not an automatic acceptance policy. Callers must
-        obtain explicit human approval and validate their live source/readings.
-        The existing claim-only Android path keeps its original journal format.
+        Callers must validate live sources/readings; a successful preflight
+        is not human approval and never appends a journal event.
         """
         if not isinstance(items, list) or not 2 <= len(items) <= 8:
             raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch requires 2..8 statements")
@@ -427,6 +426,11 @@ class KnowledgeBase:
         if self.conflicts_for(nodes):
             raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch conflicts with existing knowledge")
         self._check_reviewed_batch_inference(nodes)
+        return payload
+
+    def batch_accept_reviewed(self, items: list[dict], *, note: str | None = None) -> CommitResult:
+        """Atomic 2–8 statements, requiring explicit human approval by caller."""
+        payload = self.prepare_reviewed_batch(items)
         e, da, df = self._commit("batch_accept", {"version": 2, "items": payload}, note)
         return CommitResult([e], da, df, self._decision_impact(da))
 

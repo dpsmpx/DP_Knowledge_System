@@ -308,6 +308,21 @@ public final class KnowledgePythonBridge {
                 selectionJson, batchHash, journalHead);
     }
 
+    /** V2 preview with explicit role/confidence for each selected reading. */
+    public static JSONObject previewReviewedBatch(final Context context, final String workspace,
+                                                  final String selectionJson) throws JSONException {
+        return invoke(context, "preview_reviewed_batch", workspace, selectionJson);
+    }
+
+    /** Must be called only after the user confirms the displayed v2 preview. */
+    public static JSONObject acceptReviewedBatch(final Context context, final String workspace,
+                                                 final String selectionJson, final String batchHash,
+                                                 final String journalHead,
+                                                 final boolean confirmed) throws JSONException {
+        return invoke(context, "accept_reviewed_batch", workspace,
+                selectionJson, batchHash, journalHead, confirmed);
+    }
+
     public static JSONObject activeDecisions(final Context context, final String workspace,
                                              final int offset) throws JSONException {
         return invoke(context, "active_decisions", workspace, offset);
@@ -434,6 +449,7 @@ public final class KnowledgePythonBridge {
     static boolean isSupportedProtocol(final String protocol) {
         return "dpksys.inspect.v1".equals(protocol)
                 || "dpksys.decision.v1".equals(protocol)
+                || "dpksys.decision.v2".equals(protocol)
                 || "dpksys.query.v1".equals(protocol)
                 || "dpksys.backup.v1".equals(protocol)
                 || "dpksys.bulk.v1".equals(protocol)

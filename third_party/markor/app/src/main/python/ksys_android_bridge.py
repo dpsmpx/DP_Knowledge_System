@@ -2213,8 +2213,12 @@ def _record_decision(workspace_dir: str, relative_path: str, markdown: str,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str):
-    """Reparse each live note; only one selected, unambiguous claim per item."""
+def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str, *, reviewed: bool = False):
+    """Reparse each live note and bind exactly one selected reading per item.
+
+    Legacy v1 selections remain claim-only. V2 additionally requires an
+    explicit role and confidence for each statement.
+    """
     if not isinstance(selection_json, str) or len(selection_json) > 16_000_000:
         raise ValueError("Invalid bounded batch input")
     selections = json.loads(selection_json)
@@ -2225,8 +2229,16 @@ def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str):
     unique_sources = set()
     unique_nodes = set()
     for selected in selections:
-        if not isinstance(selected, dict) or set(selected) != {"path", "markdown", "fragment_id", "reading_id"}:
+        fields = {"path", "markdown", "fragment_id", "reading_id"}
+        if reviewed:
+            fields |= {"role", "confidence"}
+        if not isinstance(selected, dict) or set(selected) != fields:
             raise ValueError("Unexpected batch item fields")
+        role = selected["role"] if reviewed else "claim"
+        confidence = selected["confidence"] if reviewed else None
+        if reviewed and (role not in ("fact", "claim", "hypothesis")
+                         or confidence not in (None, "unrated", "low", "medium", "high")):
+            raise ValueError("Explicit valid batch role and confidence required")
         path, markdown = selected["path"], selected["markdown"]
         fragment = _fragment(path, markdown, selected["fragment_id"])
         origin = (path, fragment.id)
@@ -2243,7 +2255,9 @@ def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str):
         if option["conflicts"] or option["known"] or option["rejected_before"] or any(
                 str(d.get("severity", "")).lower() == "error" for d in option["diagnostics"]):
             raise ValueError("Batch contains conflicting, known or invalid candidate")
-        node = convert_role(option["nodes"][0], "claim")
+        node = convert_role(option["nodes"][0], role)
+        if reviewed and node.TYPE not in ("fact", "claim", "hypothesis"):
+            raise ValueError("Reviewed batch requires a statement")
         if node.id in unique_nodes or node.id in kb.state.records or node.id in kb.state.rejected:
             raise ValueError("Duplicate or previously resolved batch assertion")
         unique_nodes.add(node.id)
@@ -2263,6 +2277,18 @@ def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str):
                         "source_excerpt": fragment.text[:500],
                         "source_truncated": len(fragment.text) > 500,
                         "diagnostic_count": len(option["diagnostics"])})
+        if reviewed:
+            items[-1].update(role=role, confidence=confidence)
+            summary[-1].update(role=role, confidence=confidence)
+    if reviewed:
+        # Run exactly the same core checks as commit, without creating files.
+        try:
+            kb.prepare_reviewed_batch(items)
+        except KSError as exc:
+            raise ValueError(exc.message) from exc
+        token = hashlib.sha256(canonical_json({"version": 2, "head": kb.journal.head,
+                                              "items": summary}).encode("utf-8")).hexdigest()
+        return items, summary, token
     # Batch-wide consistency, in addition to individual checks above.
     if any(d.severity.value == "error" for d in kb.check_candidate_nodes([i["node"] for i in items])):
         raise ValueError("Combined batch fails semantic validation")
@@ -2309,6 +2335,39 @@ def accept_claim_batch(workspace_dir: str, selection_json: str, expected_batch_h
     return json.dumps({
         "protocol": "dpksys.decision.v1", "decision": "batch_accept",
         "role": "claim", "count": len(summary),
+        "journal_ids": [result.entries[0].id], "journal_head": kb.journal.head,
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def preview_reviewed_batch(workspace_dir: str, selection_json: str) -> str:
+    """V2 mixed-role preview; no source, workspace or journal writes."""
+    kb = _kb(workspace_dir)
+    _, summary, token = _prepare_claim_batch(kb, selection_json, reviewed=True)
+    return json.dumps({
+        "protocol": "dpksys.decision.v2", "decision": "batch_accept",
+        "items": summary, "batch_hash": token, "journal_head": kb.journal.head,
+        "read_only": True, "requires_human_confirmation": True,
+    }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def accept_reviewed_batch(workspace_dir: str, selection_json: str, expected_batch_hash: str,
+                          expected_head: str | None, confirmed: bool) -> str:
+    """Explicit v2 confirmation binds live source, roles, confidence and head."""
+    if confirmed is not True:
+        raise ValueError("Explicit human confirmation required")
+    kb = _kb(workspace_dir)
+    if kb.journal.head != expected_head:
+        raise ValueError("Journal changed after batch preview")
+    items, summary, token = _prepare_claim_batch(kb, selection_json, reviewed=True)
+    if token != expected_batch_hash:
+        raise ValueError("Reviewed batch changed after preview")
+    kb.ws.init()
+    result = kb.batch_accept_reviewed(items, note="Explicit mixed-role human-reviewed Android batch")
+    if len(result.entries) != 1 or kb.journal.verify():
+        raise ValueError("Atomic reviewed batch journal verification failed")
+    return json.dumps({
+        "protocol": "dpksys.decision.v2", "decision": "batch_accept",
+        "count": len(summary), "roles": [item["role"] for item in summary],
         "journal_ids": [result.entries[0].id], "journal_head": kb.journal.head,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 

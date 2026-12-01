@@ -19,7 +19,7 @@ public class KnowledgePythonBridgeProtocolTest {
     @Test
     public void keepsKnownProtocolsAndRejectsUnknownOnes() {
         for (final String protocol : new String[] {
-                "dpksys.inspect.v1", "dpksys.decision.v1", "dpksys.query.v1",
+                "dpksys.inspect.v1", "dpksys.decision.v1", "dpksys.decision.v2", "dpksys.query.v1",
                 "dpksys.backup.v1", "dpksys.bulk.v1", "dpksys.relations.v1",
                 "dpksys.audit.v1", "dpksys.entities.v1", "dpksys.source_lineage.v1",
                 "dpksys.source_assessment.v1", "dpksys.version_review.v1",

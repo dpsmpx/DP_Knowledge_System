@@ -15,7 +15,8 @@ from ksys_android_bridge import (active_decisions, inspect_note, preview_fragmen
                                  preview_retraction, preview_revision, preview_split,
                                  preview_merge, merge_decisions, record_decision,
                                  retract_decision, revise_decision, split_decision,
-                                 preview_claim_batch, accept_claim_batch)
+                                 preview_claim_batch, accept_claim_batch,
+                                 preview_reviewed_batch, accept_reviewed_batch)
 from ksys.core.clock import FixedClock
 from ksys.store.kb import KnowledgeBase
 from ksys.store.journal import Journal
@@ -49,6 +50,70 @@ class MobileDecisionTests(unittest.TestCase):
                                "fragment_id": fragment,
                                "reading_id": preview["preview"]["options"][0]["reading_id"]})
         return selections
+
+    def test_reviewed_batch_preview_and_commit_bind_roles_and_confidence(self):
+        selections = self._batch_selections()
+        selections[0].update(role="fact", confidence="high")
+        selections[1].update(role="hypothesis", confidence="low")
+        workspace = str(self.root / "workspace")
+        serialized = json.dumps(selections)
+        packet = json.loads(preview_reviewed_batch(workspace, serialized))
+        self.assertEqual("dpksys.decision.v2", packet["protocol"])
+        self.assertTrue(packet["read_only"])
+        self.assertTrue(packet["requires_human_confirmation"])
+        self.assertEqual(["fact", "hypothesis"], [i["role"] for i in packet["items"]])
+        self.assertEqual(["high", "low"], [i["confidence"] for i in packet["items"]])
+        self.assertFalse((self.root / "workspace").exists())
+        for field, value in (("role", "claim"), ("confidence", "medium"),
+                             ("markdown", selections[1]["markdown"] + "\nextra")):
+            changed = json.loads(serialized)
+            changed[1][field] = value
+            with self.assertRaises(ValueError):
+                accept_reviewed_batch(workspace, json.dumps(changed), packet["batch_hash"],
+                                      packet["journal_head"], True)
+        with self.assertRaises(ValueError):
+            accept_reviewed_batch(workspace, serialized, packet["batch_hash"],
+                                  packet["journal_head"], False)
+        with self.assertRaises(ValueError):
+            accept_reviewed_batch(workspace, serialized, packet["batch_hash"],
+                                  "stale-head", True)
+        self.assertFalse((self.root / "workspace").exists())
+        result = json.loads(accept_reviewed_batch(workspace, serialized, packet["batch_hash"],
+                                                   packet["journal_head"], True))
+        self.assertEqual(["fact", "hypothesis"], result["roles"])
+        kb = KnowledgeBase(Workspace(self.root / "workspace"), FixedClock(), use_cache=False)
+        self.assertEqual([], kb.journal.verify())
+        self.assertEqual(1, len(kb.journal.entries()))
+        self.assertEqual(2, kb.journal.entries()[0].data["version"])
+        records = {record.role: record for record in kb.state.records.values()}
+        self.assertEqual("HUMAN_ACCEPTED", records["fact"].status.value)
+        self.assertEqual("UNKNOWN", records["hypothesis"].status.value)
+        self.assertEqual("high", records["fact"].confidence.value)
+        self.assertEqual("low", records["hypothesis"].confidence.value)
+        for record in records.values():
+            self.assertEqual("vault_note", record.provenance[0]["source_type"])
+        with self.assertRaises(ValueError):
+            accept_reviewed_batch(workspace, serialized, packet["batch_hash"],
+                                  packet["journal_head"], True)
+        self.assertEqual(1, len(Journal(self.root / "workspace/data/formal/journal.jsonl",
+                                        FixedClock()).entries()))
+
+    def test_reviewed_batch_requires_explicit_roles_and_keeps_v1_separate(self):
+        selections = self._batch_selections()
+        workspace = str(self.root / "workspace")
+        with self.assertRaises(ValueError):
+            preview_reviewed_batch(workspace, json.dumps(selections))
+        for selection in selections:
+            selection.update(role="claim", confidence=None)
+        with self.assertRaises(ValueError):
+            preview_claim_batch(workspace, json.dumps(selections))
+        selections[1]["role"] = "rule"
+        with self.assertRaises(ValueError):
+            preview_reviewed_batch(workspace, json.dumps(selections))
+        selections[1].update(role="claim", confidence="invalid")
+        with self.assertRaises(ValueError):
+            preview_reviewed_batch(workspace, json.dumps(selections))
+        self.assertFalse((self.root / "workspace").exists())
 
     def test_batch_claim_preview_is_read_only_and_commit_is_single_journal_event(self):
         selections = self._batch_selections()
