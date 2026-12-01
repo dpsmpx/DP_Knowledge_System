@@ -1597,7 +1597,9 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        "getCacheDir().getCanonicalPath()", '"EDITOR-22-UI"',
                        '"MODEL-STORE-M1"', "checkSyntheticModelShelf()",
                        '"MODEL-RESUME-M1"', "checkSyntheticModelResume()",
+                       '"MODEL-STORAGE-M1"', "checkSyntheticModelStorageReserve()",
                        "new KnowledgeModelFiles(shelfDirectory)",
+                       "directory -> simulatedFree", "realSpaceUntouched=true",
                        "new ByteArrayInputStream(fakeWeights)",
                        "shelf.resumeBytes(sha, filename) != 20",
                        "shelf.importResumed(",
@@ -1653,6 +1655,26 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertTrue({"knowledge_models_transfer_failure_code",
                              "knowledge_models_transfer_report_copied",
                              "knowledge_models_transfer_report_title"} <= names)
+
+    def test_model_transfer_reserves_storage_before_http_or_disk_write(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        files = (folder / "KnowledgeModelFiles.java").read_text()
+        download = (folder / "KnowledgeModelDownload.java").read_text()
+        jvm_files = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+                     "KnowledgeModelFilesTest.java").read_text()
+        jvm_download = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+                        "KnowledgeModelDownloadTest.java").read_text()
+        for marker in ("synchronized void requireAdditionalCapacity(",
+                       "usable < MIN_FREE_BYTES || newBytes > usable - MIN_FREE_BYTES",
+                       "requireAdditionalCapacity(0)", "requireAdditionalCapacity(count)"):
+            self.assertIn(marker, files)
+        self.assertEqual(2, files.count("requireAdditionalCapacity(count);"))
+        self.assertIn("files.requireAdditionalCapacity(responseBytes)", download)
+        self.assertIn("unknownSizeImportChecksReserveBeforeEveryChunk", jvm_files)
+        self.assertIn("capacityGateRejectsAnnouncedOverflowWithoutWriting", jvm_files)
+        self.assertIn("oversizedDeclaredDownloadIsRefusedBeforeOpeningBody", jvm_download)
+        self.assertIn("lowSpaceResumedTransferKeepsTrustedCheckpointWithoutReadingBody",
+                      jvm_download)
 
     def test_full_screen_decision_review_has_separate_source_and_knowledge_sections(self):
         root = ET.parse(ROOT / "res/layout/knowledge__decision_detail.xml").getroot()

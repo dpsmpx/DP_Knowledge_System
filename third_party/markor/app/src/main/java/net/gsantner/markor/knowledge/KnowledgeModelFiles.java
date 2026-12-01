@@ -28,10 +28,12 @@ final class KnowledgeModelFiles {
     private static final long MIN_FREE_BYTES = 16L * 1024L * 1024L;
     private static final int BUFFER_BYTES = 64 * 1024;
     private final File directory;
+    private final SpaceCheck spaceCheck;
 
     enum Format { GGUF, ONNX_UNVERIFIED }
 
     interface Progress { void onBytes(long written); }
+    interface SpaceCheck { long usableBytes(File directory); }
 
     static final class Entry {
         final KnowledgeModelPolicy.Role role;
@@ -51,7 +53,13 @@ final class KnowledgeModelFiles {
     }
 
     KnowledgeModelFiles(final File privateDirectory) {
+        this(privateDirectory, File::getUsableSpace);
+    }
+
+    /** Injected capacity only in offline tests, never a UI or network override. */
+    KnowledgeModelFiles(final File privateDirectory, final SpaceCheck availableSpace) {
         directory = privateDirectory;
+        spaceCheck = availableSpace;
     }
 
     static String safeName(final String supplied) {
@@ -144,6 +152,16 @@ final class KnowledgeModelFiles {
         }
     }
 
+    /** Reserve free space BEFORE writing, even when the source has no declared length. */
+    synchronized void requireAdditionalCapacity(final long newBytes) throws IOException {
+        if (newBytes < 0) throw new IOException("Invalid announced model size");
+        prepareDirectory();
+        final long usable = spaceCheck.usableBytes(directory);
+        if (usable < MIN_FREE_BYTES || newBytes > usable - MIN_FREE_BYTES) {
+            throw new IOException("Insufficient space for safe model transfer");
+        }
+    }
+
     synchronized Entry importFile(final InputStream input, final String originalName,
                                   final KnowledgeModelPolicy.Role role) throws IOException {
         return importFile(input, originalName, role, "", null);
@@ -158,7 +176,7 @@ final class KnowledgeModelFiles {
             throw new IOException("Invalid expected SHA-256");
         }
         final Format format = requestedFormat(originalName);
-        prepareDirectory();
+        requireAdditionalCapacity(0);
         final File pending = File.createTempFile("model-", ".part", directory);
         File createdBlob = null;
         boolean recorded = false;
@@ -181,13 +199,11 @@ final class KnowledgeModelFiles {
                     if (count == 0) continue;
                     final int capture = (int) Math.min(count, Math.max(0L, 8L - written));
                     if (capture > 0) System.arraycopy(buffer, 0, beginning, (int) written, capture);
+                    requireAdditionalCapacity(count);
                     output.write(buffer, 0, count);
                     digest.update(buffer, 0, count);
                     written += count;
                     if (progress != null) progress.onBytes(written);
-                    if (directory.getUsableSpace() < MIN_FREE_BYTES) {
-                        throw new IOException("Insufficient space for safe import");
-                    }
                 }
                 output.getFD().sync();
             }
@@ -248,7 +264,7 @@ final class KnowledgeModelFiles {
         }
         final Format format = requestedFormat(originalName);
         final File pending = resumeFile(expectedSha256, format);
-        prepareDirectory();
+        requireAdditionalCapacity(0);
         if (resumeFrom == 0) {
             discardResume(expectedSha256, originalName);
         } else if (!pending.isFile() || pending.length() != resumeFrom) {
@@ -298,13 +314,11 @@ final class KnowledgeModelFiles {
                     if (capture > 0) {
                         System.arraycopy(buffer, 0, beginning, (int) written, capture);
                     }
+                    requireAdditionalCapacity(count);
                     output.write(buffer, 0, count);
                     digest.update(buffer, 0, count);
                     written += count;
                     if (progress != null) progress.onBytes(written);
-                    if (directory.getUsableSpace() < MIN_FREE_BYTES) {
-                        throw new IOException("Insufficient space for safe download");
-                    }
                 }
                 output.getFD().sync();
             }

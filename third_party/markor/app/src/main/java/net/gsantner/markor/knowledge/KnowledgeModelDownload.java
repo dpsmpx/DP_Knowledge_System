@@ -229,6 +229,9 @@ final class KnowledgeModelDownload {
                     total = responseBytes;
                 }
                 if (responseBytes == 0) throw new IOException("Empty model download");
+                // Refuse an announced oversized transfer before opening the
+                // response body. Unknown lengths are guarded per write.
+                if (responseBytes > 0) files.requireAdditionalCapacity(responseBytes);
                 try (InputStream remote = new LengthCheckedStream(
                         connection.getInputStream(), responseBytes)) {
                     final KnowledgeModelFiles.Progress imported = copied -> {

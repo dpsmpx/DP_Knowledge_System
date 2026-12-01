@@ -145,6 +145,69 @@ public class KnowledgeModelDownloadTest {
         } finally { cleanup(root); }
     }
 
+    @Test public void oversizedDeclaredDownloadIsRefusedBeforeOpeningBody() throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-announced-capacity").toFile();
+        try {
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root,
+                    folder -> 16L * 1024L * 1024L + 128);
+            final boolean[] bodyOpened = {false};
+            final FakeConnection oversized = new FakeConnection(200, null, gguf(),
+                    Long.MAX_VALUE) {
+                @Override public InputStream getInputStream() throws IOException {
+                    bodyOpened[0] = true;
+                    return super.getInputStream();
+                }
+            };
+            try {
+                KnowledgeModelDownload.download(FILE_URL,
+                        KnowledgeModelPolicy.Role.GENERATION, "", shelf, null,
+                        url -> oversized, PUBLIC_DNS);
+                fail("Unbounded Content-Length passed storage preflight");
+            } catch (IOException expected) {
+                assertEquals("Insufficient space for safe model transfer", expected.getMessage());
+            }
+            assertFalse("No response body may be read before preflight", bodyOpened[0]);
+            assertTrue(shelf.installed().isEmpty());
+        } finally { cleanup(root); }
+    }
+
+    @Test public void lowSpaceResumedTransferKeepsTrustedCheckpointWithoutReadingBody()
+            throws Exception {
+        final File root = Files.createTempDirectory("dpks-resume-storage-reserve").toFile();
+        try {
+            final long reserve = 16L * 1024L * 1024L;
+            final long[] usable = {reserve + 1024};
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(root,
+                    folder -> usable[0]);
+            final byte[] bytes = gguf();
+            final String trusted = digest(bytes);
+            assertFailsWithoutInstalling(shelf, new FakeConnection(200, null,
+                    Arrays.copyOf(bytes, 20), bytes.length), trusted);
+            assertEquals(20, shelf.resumeBytes(trusted, "q4.gguf"));
+
+            usable[0] = reserve + 8;
+            final boolean[] bodyOpened = {false};
+            final FakeConnection ranged = new FakeConnection(206, null,
+                    Arrays.copyOfRange(bytes, 20, bytes.length), 44, "bytes 20-63/64") {
+                @Override public InputStream getInputStream() throws IOException {
+                    bodyOpened[0] = true;
+                    return super.getInputStream();
+                }
+            };
+            try {
+                KnowledgeModelDownload.download(FILE_URL,
+                        KnowledgeModelPolicy.Role.GENERATION, trusted, shelf, null,
+                        url -> ranged, PUBLIC_DNS);
+                fail("Low-space resumed response bypassed preflight");
+            } catch (IOException expected) {
+                assertEquals("Insufficient space for safe model transfer", expected.getMessage());
+            }
+            assertFalse(bodyOpened[0]);
+            assertEquals(20, shelf.resumeBytes(trusted, "q4.gguf"));
+            assertTrue(shelf.installed().isEmpty());
+        } finally { cleanup(root); }
+    }
+
     @Test public void trustedDigestResumesOnlyAnExactRemainingHttpRange() throws Exception {
         final File root = Files.createTempDirectory("dpks-resume-valid").toFile();
         try {

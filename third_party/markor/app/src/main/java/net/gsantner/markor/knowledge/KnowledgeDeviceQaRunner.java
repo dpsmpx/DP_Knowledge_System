@@ -162,6 +162,7 @@ public final class KnowledgeDeviceQaRunner {
                 if (unified) {
                     step("MODEL-STORE-M1", this::checkSyntheticModelShelf);
                     step("MODEL-RESUME-M1", this::checkSyntheticModelResume);
+                    step("MODEL-STORAGE-M1", this::checkSyntheticModelStorageReserve);
                 }
                 step("CRYPTO-01", this::checkSyntheticCrypto);
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
@@ -812,6 +813,47 @@ public final class KnowledgeDeviceQaRunner {
         bytes[4] = 3; // GGUF v3 header only, deliberately not a runnable model.
         for (int i = 8; i < bytes.length; i++) bytes[i] = (byte) i;
         return bytes;
+    }
+
+    /** Simulated low-space volume, never consumes the phone's real free capacity. */
+    private String checkSyntheticModelStorageReserve() throws Exception {
+        ensureRunning();
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Could not create capacity sandbox");
+        try {
+            final long simulatedFree = 16L * 1024L * 1024L + 8;
+            final File shelfDirectory = new File(sandbox, "models");
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(shelfDirectory,
+                    directory -> simulatedFree);
+            boolean oversizedRejected = false;
+            try {
+                shelf.requireAdditionalCapacity(Long.MAX_VALUE);
+            } catch (IOException expected) {
+                oversizedRejected = "STORAGE_FULL".equals(
+                        KnowledgeModelTransferDiagnostic.code(expected));
+            }
+            ensureRunning();
+            boolean streamingRejected = false;
+            try {
+                shelf.importFile(new ByteArrayInputStream(syntheticModelBytes()),
+                        "qa-capacity.gguf", KnowledgeModelPolicy.Role.EMBEDDING);
+            } catch (IOException expected) {
+                streamingRejected = "STORAGE_FULL".equals(
+                        KnowledgeModelTransferDiagnostic.code(expected));
+            }
+            final File[] residual = shelfDirectory.listFiles();
+            if (!oversizedRejected || !streamingRejected || residual == null
+                    || residual.length != 0 || !shelf.installed().isEmpty()) {
+                throw new SyntheticMismatch("verdict=MODEL_STORAGE_RESERVE_BYPASSED");
+            }
+            return "syntheticBytes=64, simulatedFreeOverReserve=8, "
+                    + "announcedOverflowRejected=true, streamingWriteRejected=true, "
+                    + "unregistered=true, temporaryFilesCleaned=true, "
+                    + "realSpaceUntouched=true, network=false";
+        } finally {
+            removeSandbox(sandbox);
+        }
     }
 
     private static String syntheticModelSha(final byte[] bytes) throws Exception {

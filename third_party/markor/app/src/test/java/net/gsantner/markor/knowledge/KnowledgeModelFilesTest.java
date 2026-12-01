@@ -200,6 +200,48 @@ public class KnowledgeModelFilesTest {
         assertFalse(normalized.contains("\u202E"));
     }
 
+    @Test public void unknownSizeImportChecksReserveBeforeEveryChunk() throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-space-stream").toFile();
+        try {
+            final long reserve = 16L * 1024L * 1024L;
+            final int[] checks = {0};
+            final KnowledgeModelFiles store = new KnowledgeModelFiles(root,
+                    folder -> ++checks[0] <= 2 ? reserve + 40 : reserve + 8);
+            try {
+                store.importFile(new ByteArrayInputStream(gguf()) {
+                    @Override public synchronized int read(final byte[] target,
+                                                           final int offset, final int length) {
+                        return super.read(target, offset, Math.min(16, length));
+                    }
+                }, "unknown.gguf", KnowledgeModelPolicy.Role.GENERATION);
+                fail("Unknown-size stream bypassed reserve before second chunk");
+            } catch (IOException expected) {
+                assertEquals("Insufficient space for safe model transfer", expected.getMessage());
+            }
+            assertEquals(3, checks[0]);
+            assertTrue(store.installed().isEmpty());
+            assertEquals(0, root.listFiles().length);
+        } finally { cleanup(root); }
+    }
+
+    @Test public void capacityGateRejectsAnnouncedOverflowWithoutWriting() throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-space-preflight").toFile();
+        try {
+            final KnowledgeModelFiles store = new KnowledgeModelFiles(root,
+                    folder -> 16L * 1024L * 1024L + 128);
+            store.requireAdditionalCapacity(128);
+            for (final long impossible : new long[]{129, Long.MAX_VALUE}) {
+                try {
+                    store.requireAdditionalCapacity(impossible);
+                    fail("Allowed transfer larger than reserve-safe available space");
+                } catch (IOException expected) {
+                    assertEquals("Insufficient space for safe model transfer", expected.getMessage());
+                }
+            }
+            assertEquals(0, root.listFiles().length);
+        } finally { cleanup(root); }
+    }
+
     private static String repeat(final char ch, final int length) {
         final char[] chars = new char[length];
         Arrays.fill(chars, ch);
