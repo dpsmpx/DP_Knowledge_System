@@ -656,6 +656,21 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn('listingThroughAnotherShelfCannotDeleteActiveModelImport', jvm)
         self.assertIn('Cross-instance cleanup removed an active transfer', jvm)
 
+    def test_m1_resumable_checkpoint_is_exclusive_across_shelf_instances(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        shelf = (folder / "KnowledgeModelFiles.java").read_text()
+        diagnostic = (folder / "KnowledgeModelTransferDiagnostic.java").read_text()
+        jvm = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+               "KnowledgeModelFilesTest.java").read_text()
+        for marker in ('new RandomAccessFile(part, "rw")',
+                       'new RandomAccessFile(pending, "rw")',
+                       'ownership.getChannel().tryLock()',
+                       'ownership.setLength(0)',
+                       '"Model transfer already in progress"'):
+            self.assertIn(marker, shelf)
+        self.assertIn('return "TRANSFER_BUSY"', diagnostic)
+        self.assertIn('secondShelfCannotRestartOrDiscardActiveTrustedCheckpoint', jvm)
+
     def test_m1_model_package_readiness_is_not_inferred_from_weight_file(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         contract = (folder / "KnowledgeModelPackageContract.java").read_text()

@@ -133,8 +133,14 @@ final class KnowledgeModelFiles {
     synchronized void discardResume(final String expectedSha256, final String filename)
             throws IOException {
         final File part = resumeFile(expectedSha256, requestedFormat(filename));
-        if (part.exists() && (!part.isFile() || !part.delete())) {
-            throw new IOException("Could not discard model download checkpoint");
+        if (!part.exists()) return;
+        if (!part.isFile()) throw new IOException("Invalid model download checkpoint");
+        try (RandomAccessFile ownership = new RandomAccessFile(part, "rw");
+             FileLock active = ownership.getChannel().tryLock()) {
+            if (active == null) throw new IOException("Model transfer already in progress");
+            if (!part.delete()) throw new IOException("Could not discard model download checkpoint");
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("Model transfer already in progress", busy);
         }
     }
 
@@ -292,9 +298,10 @@ final class KnowledgeModelFiles {
         final Format format = requestedFormat(originalName);
         final File pending = resumeFile(expectedSha256, format);
         requireAdditionalCapacity(0);
-        if (resumeFrom == 0) {
-            discardResume(expectedSha256, originalName);
-        } else if (!pending.isFile() || pending.length() != resumeFrom) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedIOException("Model download cancelled");
+        }
+        if (resumeFrom > 0 && (!pending.isFile() || pending.length() != resumeFrom)) {
             throw new IOException("Model download checkpoint changed");
         }
         final MessageDigest digest;
@@ -309,14 +316,50 @@ final class KnowledgeModelFiles {
         File createdBlob = null;
         boolean recorded = false;
         boolean invalidContent = false;
-        try {
-            if (resumeFrom > 0) {
-                try (InputStream saved = new FileInputStream(pending)) {
+        try (RandomAccessFile ownership = new RandomAccessFile(pending, "rw");
+             FileLock active = ownership.getChannel().tryLock()) {
+            if (active == null) throw new IOException("Model transfer already in progress");
+            if (resumeFrom == 0) {
+                // Reset only while owning the checkpoint; deleting/recreating
+                // it would allow another instance to append concurrently.
+                ownership.setLength(0);
+            } else if (ownership.length() != resumeFrom) {
+                throw new IOException("Model download checkpoint changed");
+            }
+            try {
+                if (resumeFrom > 0) {
+                    try (InputStream saved = new FileInputStream(pending)) {
+                        int count;
+                        int zeroReads = 0;
+                        while ((count = saved.read(buffer)) != -1) {
+                            if (Thread.currentThread().isInterrupted()) {
+                                throw new InterruptedIOException("Model resume cancelled");
+                            }
+                            if (count == 0) {
+                                if (++zeroReads >= MAX_ZERO_READS) {
+                                    throw new IOException("Model stream stalled");
+                                }
+                                continue;
+                            }
+                            zeroReads = 0;
+                            final int capture = (int) Math.min(count, Math.max(0L, 8L - written));
+                            if (capture > 0) {
+                                System.arraycopy(buffer, 0, beginning, (int) written, capture);
+                            }
+                            digest.update(buffer, 0, count);
+                            written += count;
+                        }
+                    }
+                    if (written != resumeFrom) {
+                        throw new IOException("Model checkpoint changed while reading");
+                    }
+                }
+                try (FileOutputStream output = new FileOutputStream(pending, resumeFrom > 0)) {
                     int count;
                     int zeroReads = 0;
-                    while ((count = saved.read(buffer)) != -1) {
+                    while ((count = input.read(buffer)) != -1) {
                         if (Thread.currentThread().isInterrupted()) {
-                            throw new InterruptedIOException("Model resume cancelled");
+                            throw new InterruptedIOException("Model download cancelled");
                         }
                         if (count == 0) {
                             if (++zeroReads >= MAX_ZERO_READS) {
@@ -329,83 +372,65 @@ final class KnowledgeModelFiles {
                         if (capture > 0) {
                             System.arraycopy(buffer, 0, beginning, (int) written, capture);
                         }
+                        requireAdditionalCapacity(count);
+                        output.write(buffer, 0, count);
                         digest.update(buffer, 0, count);
                         written += count;
+                        if (progress != null) progress.onBytes(written);
+                    }
+                    output.getFD().sync();
+                }
+                invalidContent = true;
+                if (written < 16) throw new IOException("Model file is too small");
+                if (format == Format.GGUF) {
+                    final int version = (beginning[4] & 255) | ((beginning[5] & 255) << 8)
+                            | ((beginning[6] & 255) << 16) | ((beginning[7] & 255) << 24);
+                    if (beginning[0] != 'G' || beginning[1] != 'G'
+                            || beginning[2] != 'U' || beginning[3] != 'F'
+                            || (version != 2 && version != 3)) {
+                        throw new IOException("Invalid GGUF container header");
                     }
                 }
-                if (written != resumeFrom) {
-                    throw new IOException("Model checkpoint changed while reading");
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedIOException("Model download cancelled before installation");
                 }
-            }
-            try (FileOutputStream output = new FileOutputStream(pending, resumeFrom > 0)) {
-                int count;
-                int zeroReads = 0;
-                while ((count = input.read(buffer)) != -1) {
-                    if (Thread.currentThread().isInterrupted()) {
-                        throw new InterruptedIOException("Model download cancelled");
+                if (!expectedSha256.equals(hex(digest.digest()))) {
+                    throw new IOException("Resumed model SHA-256 does not match expected digest");
+                }
+                invalidContent = false;
+                final File target = modelFile(expectedSha256, format);
+                if (target.exists()) {
+                    if (!target.isFile() || target.length() != written) {
+                        throw new IOException("Conflicting existing model blob");
                     }
-                    if (count == 0) {
-                        if (++zeroReads >= MAX_ZERO_READS) {
-                            throw new IOException("Model stream stalled");
-                        }
-                        continue;
-                    }
-                    zeroReads = 0;
-                    final int capture = (int) Math.min(count, Math.max(0L, 8L - written));
-                    if (capture > 0) {
-                        System.arraycopy(buffer, 0, beginning, (int) written, capture);
-                    }
-                    requireAdditionalCapacity(count);
-                    output.write(buffer, 0, count);
-                    digest.update(buffer, 0, count);
-                    written += count;
-                    if (progress != null) progress.onBytes(written);
+                } else if (!pending.renameTo(target)) {
+                    throw new IOException("Could not commit resumed model");
+                } else {
+                    createdBlob = target;
                 }
-                output.getFD().sync();
-            }
-            invalidContent = true;
-            if (written < 16) throw new IOException("Model file is too small");
-            if (format == Format.GGUF) {
-                final int version = (beginning[4] & 255) | ((beginning[5] & 255) << 8)
-                        | ((beginning[6] & 255) << 16) | ((beginning[7] & 255) << 24);
-                if (beginning[0] != 'G' || beginning[1] != 'G'
-                        || beginning[2] != 'U' || beginning[3] != 'F'
-                        || (version != 2 && version != 3)) {
-                    throw new IOException("Invalid GGUF container header");
+                final Entry entry = new Entry(role, format, expectedSha256,
+                        safeName(originalName), written);
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedIOException("Model download cancelled before registration");
                 }
+                final File metadata = metadataFile(expectedSha256, role);
+                if (!metadata.exists()) writeMetadata(metadata, entry);
+                recorded = true;
+                return entry;
+            } finally {
+                // A zero-byte checkpoint cannot be resumed; free it on failures.
+                // Keep a nonempty trusted checkpoint when a transfer was interrupted.
+                if ((recorded || invalidContent || pending.length() == 0)
+                        && pending.exists()) pending.delete();
+                if (!recorded && createdBlob != null) createdBlob.delete();
             }
-            if (Thread.currentThread().isInterrupted()) {
-                throw new InterruptedIOException("Model download cancelled before installation");
-            }
-            if (!expectedSha256.equals(hex(digest.digest()))) {
-                throw new IOException("Resumed model SHA-256 does not match expected digest");
-            }
-            invalidContent = false;
-            final File target = modelFile(expectedSha256, format);
-            if (target.exists()) {
-                if (!target.isFile() || target.length() != written) {
-                    throw new IOException("Conflicting existing model blob");
-                }
-            } else if (!pending.renameTo(target)) {
-                throw new IOException("Could not commit resumed model");
-            } else {
-                createdBlob = target;
-            }
-            final Entry entry = new Entry(role, format, expectedSha256,
-                    safeName(originalName), written);
-            if (Thread.currentThread().isInterrupted()) {
-                throw new InterruptedIOException("Model download cancelled before registration");
-            }
-            final File metadata = metadataFile(expectedSha256, role);
-            if (!metadata.exists()) writeMetadata(metadata, entry);
-            recorded = true;
-            return entry;
-        } finally {
-            // A zero-byte checkpoint cannot be resumed; free it on failures.
-            // Keep a nonempty trusted checkpoint when a transfer was interrupted.
-            if ((recorded || invalidContent || pending.length() == 0)
-                    && pending.exists()) pending.delete();
-            if (!recorded && createdBlob != null) createdBlob.delete();
+        } catch (FileLockInterruptionException cancelled) {
+            final InterruptedIOException interrupted =
+                    new InterruptedIOException("Model download cancelled");
+            interrupted.initCause(cancelled);
+            throw interrupted;
+        } catch (OverlappingFileLockException busy) {
+            throw new IOException("Model transfer already in progress", busy);
         }
     }
 

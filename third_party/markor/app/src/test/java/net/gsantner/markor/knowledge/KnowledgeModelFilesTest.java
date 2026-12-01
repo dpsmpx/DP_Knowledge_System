@@ -126,6 +126,74 @@ public class KnowledgeModelFilesTest {
         }
     }
 
+    @Test public void secondShelfCannotRestartOrDiscardActiveTrustedCheckpoint()
+            throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-active-resume").toFile();
+        final byte[] bytes = gguf();
+        final String trusted = sha256(bytes);
+        final KnowledgeModelFiles writer = new KnowledgeModelFiles(root);
+        final KnowledgeModelFiles other = new KnowledgeModelFiles(root);
+        final CountDownLatch firstChunk = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final Thread download = new Thread(() -> {
+            try {
+                writer.importResumed(new ByteArrayInputStream(bytes), "q4.gguf",
+                        KnowledgeModelPolicy.Role.GENERATION, trusted, 0, written -> {
+                            firstChunk.countDown();
+                            try {
+                                if (!release.await(10, TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException("Timed out waiting for other shelf");
+                                }
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new IllegalStateException(interrupted);
+                            }
+                        });
+            } catch (Throwable problem) {
+                failure.set(problem);
+            }
+        }, "dpks-active-trusted-checkpoint-test");
+        download.start();
+        try {
+            try {
+                assertTrue("Trusted transfer did not reach a partial write",
+                        firstChunk.await(10, TimeUnit.SECONDS));
+                assertEquals(64, other.resumeBytes(trusted, "q4.gguf"));
+                try {
+                    other.discardResume(trusted, "q4.gguf");
+                    fail("A second shelf discarded an active checkpoint");
+                } catch (IOException expected) {
+                    assertEquals("TRANSFER_BUSY", KnowledgeModelTransferDiagnostic.code(expected));
+                }
+                try {
+                    other.importResumed(new ByteArrayInputStream(bytes), "q4.gguf",
+                            KnowledgeModelPolicy.Role.RERANKING, trusted, 0, null);
+                    fail("A second shelf restarted an active checkpoint");
+                } catch (IOException expected) {
+                    assertEquals("TRANSFER_BUSY", KnowledgeModelTransferDiagnostic.code(expected));
+                }
+                assertEquals(64, other.resumeBytes(trusted, "q4.gguf"));
+                assertTrue(other.installed().isEmpty());
+            } finally {
+                release.countDown();
+                download.join(10_000L);
+            }
+            assertFalse("Trusted transfer did not finish", download.isAlive());
+            if (failure.get() != null) {
+                throw new AssertionError("Trusted transfer was damaged", failure.get());
+            }
+            assertEquals(1, other.installed().size());
+            assertEquals(trusted, other.installed().get(0).sha256);
+            assertEquals(0, other.resumeBytes(trusted, "q4.gguf"));
+        } finally {
+            release.countDown();
+            if (download.isAlive()) download.interrupt();
+            download.join(2_000L);
+            if (!download.isAlive()) cleanup(root);
+        }
+    }
+
     @Test public void corruptAndUnknownFilesNeverAppearAsInstalled() throws Exception {
         final File root = Files.createTempDirectory("dpks-model-reject").toFile();
         try {
