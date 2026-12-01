@@ -85,6 +85,13 @@ android {
         buildConfig = true
     }
     packagingOptions {
+        // Keep all four supported ABIs and every native dependency in the
+        // universal APK, but ZIP-compress their .so entries. Android extracts
+        // them at install time. This is lossless and avoids shipping ~178 MB
+        // of uncompressed ONNX/Chaquopy libraries in the download.
+        jniLibs {
+            useLegacyPackaging true
+        }
         resources {
             excludes += ['META-INF/LICENSE-LGPL-2.1.txt', 'META-INF/LICENSE-LGPL-3.txt', 'META-INF/LICENSE-W3C-TEST']
         }

@@ -11,6 +11,7 @@ on:
       - 'ksys/**'
       - 'schemas/**'
       - 'scripts/ci_verify_apk_privacy.py'
+      - 'scripts/ci_verify_apk_packaging.py'
   workflow_dispatch:
 
 # Keep only the latest unmerged candidate running when the PR changes.
@@ -100,6 +101,8 @@ jobs:
           test "$package_name" = 'com.dpsmpx.dpks'
       - name: Reject user data, secret keys and downloaded models in debug APK
         run: python3 scripts/ci_verify_apk_privacy.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
+      - name: Verify compressed APK size and every supported native ABI
+        run: python3 scripts/ci_verify_apk_packaging.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
       - name: Verify embedded Python runtime payload
         run: |
           apk=$(find third_party/markor/app/build/outputs/apk/flavorDefault/debug -name '*.apk' -print -quit)
