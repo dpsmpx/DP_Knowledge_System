@@ -29,6 +29,14 @@ jobs:
       - name: Checkout integration snapshot
         uses: actions/checkout@v4
 
+      - name: Confirm exact source commit for signed QA candidate
+        env:
+          DPKS_SOURCE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DPKS_SOURCE_SHA"
+          echo "Signing exact source commit $DPKS_SOURCE_SHA"
+
       - name: Configure Java 21
         uses: actions/setup-java@v4
         with:
@@ -142,6 +150,10 @@ jobs:
       - name: Reject private data, keys and downloaded models in signed APK
         shell: bash
         run: python3.11 scripts/ci_verify_apk_privacy.py "$APK_PATH"
+
+      - name: Verify compressed signed APK size and every supported native ABI
+        shell: bash
+        run: python3.11 scripts/ci_verify_apk_packaging.py "$APK_PATH"
 
       - name: Verify AVD home, install and cold-launch the exact signed APK on Android 15
         shell: bash

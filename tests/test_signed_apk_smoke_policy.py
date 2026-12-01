@@ -15,15 +15,26 @@ class SignedApkSmokePolicyTests(unittest.TestCase):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         sign = workflow.index("- name: Align, sign and independently verify preview APK")
         privacy = workflow.index("- name: Reject private data, keys and downloaded models in signed APK")
+        packaging = workflow.index("- name: Verify compressed signed APK size and every supported native ABI")
         smoke = workflow.index("- name: Verify AVD home, install and cold-launch the exact signed APK")
         publish = workflow.index("- name: Publish signed DP Knowledge APK")
         self.assertLess(sign, privacy)
-        self.assertLess(privacy, smoke)
+        self.assertLess(privacy, packaging)
+        self.assertLess(packaging, smoke)
         self.assertLess(sign, smoke)
         self.assertLess(smoke, publish)
         self.assertIn('bash scripts/ci-android-signed-smoke.sh "$APK_PATH"', workflow)
         self.assertIn('python3.11 scripts/ci_verify_apk_privacy.py "$APK_PATH"', workflow)
+        self.assertIn('python3.11 scripts/ci_verify_apk_packaging.py "$APK_PATH"', workflow)
         self.assertIn('printf \'APK_PATH=%s\\n\' "$apk" >> "$GITHUB_ENV"', workflow)
+
+    def test_signed_build_matches_exact_ref_sha(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- name: Confirm exact source commit for signed QA candidate", workflow)
+        self.assertIn("DPKS_SOURCE_SHA: ${{ github.sha }}", workflow)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$DPKS_SOURCE_SHA"', workflow)
+        self.assertLess(workflow.index("Confirm exact source commit for signed QA candidate"),
+                        workflow.index("Build and test isolated Android preview package"))
 
     def test_integration_preview_requires_exact_branch_and_is_not_stable(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
