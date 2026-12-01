@@ -378,10 +378,8 @@ class KnowledgeBase:
             additions = [n for n in nodes if isinstance(n, eligible)]
             if not additions and not hypotheses:
                 continue
-            trial = copy.deepcopy(current) if additions else current
-            added = set()
-            for node in additions:
-                added.update(trial.add_base(node.assertion, node.id).added)
+            trial = current.fork() if additions else current
+            added = trial.add_bases((node.assertion, node.id) for node in additions).added if additions else set()
             for aid in sorted(added):
                 if complement_support(trial, trial.items[aid]):
                     raise KSError(ErrorKind.LOGIC_ERROR,
