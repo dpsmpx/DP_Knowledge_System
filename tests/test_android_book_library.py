@@ -18,8 +18,9 @@ class AndroidBookLibraryTests(unittest.TestCase):
                       worksheet)
         self.assertIn("store.verify(source.book);", worksheet)
         self.assertEqual(2, worksheet.count("verifyAllScannedBooks(store, verified);"))
-        self.assertIn("lateMutationOfUnselectedBookRejectsBothPreviewAndExport", junit)
-        self.assertIn("++checksOfLastSelected == 3", junit)
+        self.assertIn("lateMutationOfUnselectedBookRejectsFinalAudit", junit)
+        self.assertIn("verifyAllScannedBooks(store, scanned)", junit)
+        self.assertIn('stream.write("late corruption"', junit)
 
     def test_follow_up_reading_link_is_bounded_and_not_a_promoted_quote(self):
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()

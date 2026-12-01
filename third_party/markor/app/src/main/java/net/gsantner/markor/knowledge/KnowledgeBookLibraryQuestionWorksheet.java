@@ -283,7 +283,8 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         return result;
     }
 
-    private static void verifyAllScannedBooks(final KnowledgeBookStore store,
+    /** Package-local for deterministic source-mutation regression tests. */
+    static void verifyAllScannedBooks(final KnowledgeBookStore store,
             final KnowledgeBookLibraryQuestionEvidence.Summary scanned) throws IOException {
         for (final KnowledgeBookLibraryQuestionEvidence.BookCount source : scanned.bookCounts) {
             store.verify(source.book);
