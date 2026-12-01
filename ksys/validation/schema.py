@@ -79,14 +79,20 @@ def _overlap(a: Assertion, b: Assertion) -> bool:
     return ctx_ok and a.interval.intersect(b.interval) is not None
 
 
+def _positive_membership(a: Assertion) -> bool:
+    """Only a well-formed positive binary is_a can supply class evidence."""
+    args = a.atom.args
+    return (not a.negated and a.atom.predicate == "is_a" and len(args) == 2
+            and args[0].kind == SYM and args[1].kind == SYM)
+
+
 class Validator:
     def __init__(self, schema: Schema):
         self.schema = schema
 
     def types_of(self, entity: Const, items) -> set:
         return {a.atom.args[1].value for a in items
-                if a.atom.predicate == "is_a" and not a.negated and a.atom.args[0] == entity
-                and a.atom.args[1].kind == SYM}
+                if _positive_membership(a) and a.atom.args[0] == entity}
 
     def _disjoint(self, c1: str, c2: str) -> bool:
         return (c1, c2) in self.schema.disjoint or (c2, c1) in self.schema.disjoint
@@ -116,12 +122,11 @@ class Validator:
             if a.negated:
                 continue
             p, args = a.atom.predicate, a.atom.args
-            if needs_types and p == "is_a" and len(args) >= 2 and args[1].kind == SYM:
-                types.setdefault(args[0], []).append(a)
-            if (disjoint_classes and p == "is_a" and len(args) == 2
-                    and args[0].kind == SYM and args[1].kind == SYM
-                    and args[1].value in disjoint_classes):
-                memberships.setdefault((args[0], args[1].value), []).append((aid, a))
+            if (needs_types or disjoint_classes) and _positive_membership(a):
+                if needs_types:
+                    types.setdefault(args[0], []).append(a)
+                if args[1].value in disjoint_classes:
+                    memberships.setdefault((args[0], args[1].value), []).append((aid, a))
             if p in required:
                 properties.setdefault((args[0], p), []).append(a)
             if p == "value" and len(args) == 3 and args[1].value in required:
@@ -231,8 +236,7 @@ class Validator:
         disjoint_pairs: dict[tuple[str, str], tuple[str, str]] = {}
         for aid, a in check:
             args = a.atom.args
-            if (a.negated or a.atom.predicate != "is_a" or len(args) != 2
-                    or args[0].kind != SYM or args[1].kind != SYM):
+            if not _positive_membership(a):
                 continue
             cls = args[1].value
             for other_cls in disjoint_classes.get(cls, ()):
@@ -247,8 +251,7 @@ class Validator:
         # обязательные свойства (открытый мир → предупреждение)
         for cls, cspec in sorted(sch.classes.items()):
             for aid, a in check:
-                if (a.atom.predicate == "is_a" and not a.negated and a.atom.arity >= 2
-                        and a.atom.args[1] == Const(SYM, cls)):
+                if _positive_membership(a) and a.atom.args[1] == Const(SYM, cls):
                     ent = a.atom.args[0]
                     for req in cspec.get("required", []):
                         # A positive property in an unrelated context or time
