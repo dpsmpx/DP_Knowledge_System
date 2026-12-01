@@ -24,7 +24,7 @@
 |---|---|---|
 | Python-ядро | `python3 -m unittest discover -s tests -t .` | Все тесты, без исключений |
 | Android | Workflow `Android knowledge integration checks` для **точного SHA кандидата** | JUnit, `assembleFlavorAtestDebug`, Android package `com.dpsmpx.dpks`, Python runtime assets |
-| Изоляция M3 | Workflow `Android ONNX isolated-worker emulator QA` | Все предусмотренные API-уровни должны завершиться, отсутствие runner не считается `PASS` |
+| Изоляция M3 | **Ручной `workflow_dispatch`** `Android ONNX isolated-worker emulator QA` на финальном SHA-кандидате | Все API 27/28/35 должны завершиться `PASS`; прежний SHA, очередь или отсутствие runner не считаются приёмкой |
 | Приватность APK | `scripts/ci_verify_apk_privacy.py` на результирующем debug APK | Нет архивов личных заметок, ключей, скачанных весов, опасных ZIP-путей и повреждённых ZIP-записей |
 | Подпись будущего тестового APK | `apksigner`, SHA-256 и фактический `adb install`/launch **того же файла** | Успешная подпись и запуск; не запускать публикацию автоматически из PR |
 

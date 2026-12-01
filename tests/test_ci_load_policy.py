@@ -29,12 +29,15 @@ class CiLoadPolicyTests(unittest.TestCase):
         self.assertNotIn("  python-core:", workflow)
         self.assertIn("Reject user data, secret keys", workflow)
 
-    def test_onnx_matrix_keeps_all_api_levels_and_cancels_superseded_prs(self):
+    def test_onnx_matrix_is_manual_exact_ref_gate_without_pr_queue(self):
         workflow = (ROOT / "android-onnx-isolated-emulator.yml").read_text(encoding="utf-8")
         for expected in ("api: 35", "api: 28", "api: 27", "max-parallel: 1",
-                         "workflow_dispatch:", "cancel-in-progress:", "problem-matcher: true",
+                         "workflow_dispatch:", "cancel-in-progress: true", "problem-matcher: true",
                          "actions/checkout@v7", "actions/setup-python@v7"):
             self.assertIn(expected, workflow)
+        self.assertNotIn("  pull_request:", workflow)
+        self.assertNotIn("  push:", workflow)
+        self.assertIn("github.ref", workflow)
         self.assertIn("bash scripts/ci-onnx-emulator-gradle.sh", workflow)
 
 

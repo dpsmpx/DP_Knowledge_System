@@ -1,20 +1,16 @@
 name: Android ONNX isolated-worker emulator QA
 
 on:
+  # This costly three-API matrix is an explicit integration gate. GitHub evaluates
+  # pull_request path filters against the *entire* PR diff, so a stacked PR with
+  # ONNX code would rerun this even for unrelated book/documentation commits.
+  # Dispatch on the exact candidate ref after the cheaper checks succeed.
   workflow_dispatch:
-  pull_request:
-    paths:
-      - '.github/workflows/android-onnx-isolated-emulator.yml'
-      - 'third_party/markor/app/build.gradle'
-      - 'third_party/markor/app/src/androidTest/**'
-      - 'third_party/markor/app/src/flavorAtest/**'
-      - 'third_party/markor/app/src/main/java/net/gsantner/markor/ApplicationObject.java'
-      - 'third_party/markor/app/src/main/java/net/gsantner/markor/knowledge/KnowledgeOnnx*'
-      - 'third_party/markor/app/src/main/java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # If accidentally dispatched again for the same branch, keep the latest run.
+  cancel-in-progress: true
 
 permissions:
   contents: read

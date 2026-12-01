@@ -11,7 +11,8 @@ class IsolatedOnnxInstrumentationContract(unittest.TestCase):
     def test_ci_runs_only_dpks_synthetic_android_instrumentation(self):
         action = (ROOT / ".github/workflows/android-onnx-isolated-emulator.yml").read_text()
         self.assertIn("workflow_dispatch:", action)
-        self.assertIn("pull_request:", action)
+        self.assertNotIn("  pull_request:", action)
+        self.assertIn("cancel-in-progress: true", action)
         self.assertIn("reactivecircus/android-emulator-runner@v2", action)
         self.assertIn("api: 35", action)
         self.assertIn("api: 28", action)
