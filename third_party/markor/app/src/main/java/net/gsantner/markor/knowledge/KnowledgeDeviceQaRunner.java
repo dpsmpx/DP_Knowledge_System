@@ -414,6 +414,8 @@ public final class KnowledgeDeviceQaRunner {
         }
         return "quick_check=" + ("ok".equals(health.quickCheck) ? "ok" : "not-ok")
                 + ", sqliteVersion=" + safeVersion(health.sqliteVersion)
+                + ", quickCheckNotesReadOnly=" + scopedQuickStatus(health.notesQuickCheck)
+                + ", quickCheckFtsReadOnly=" + scopedQuickStatus(health.ftsQuickCheck)
                 + ", structuralHealthy=" + health.isStructurallyHealthy()
                 + ", healthy=" + health.isHealthy()
                 + ", sources=" + health.sources + ", fts=" + health.textRows
@@ -1151,7 +1153,15 @@ public final class KnowledgeDeviceQaRunner {
                     + ", structuralHealthy=" + readOnlyHealth.isStructurallyHealthy()
                     + ", sqliteVersion=" + safeVersion(readOnlyHealth.sqliteVersion)
                     + ", quickCheckReadOnly=" + quickStatus(readOnlyHealth.quickCheck)
+                    + ", quickCheckNotesReadOnly="
+                    + scopedQuickStatus(readOnlyHealth.notesQuickCheck)
+                    + ", quickCheckFtsReadOnly="
+                    + scopedQuickStatus(readOnlyHealth.ftsQuickCheck)
                     + ", quickCheckSyntheticReadWrite=" + quickStatus(comparisonHealth.quickCheck)
+                    + ", quickCheckNotesReadWrite="
+                    + scopedQuickStatus(comparisonHealth.notesQuickCheck)
+                    + ", quickCheckFtsReadWrite="
+                    + scopedQuickStatus(comparisonHealth.ftsQuickCheck)
                     + ", paging=true, verdict=" + verdict.code;
             if (!verdict.passed) {
                 throw new SyntheticMismatch(counts);
@@ -2761,6 +2771,11 @@ public final class KnowledgeDeviceQaRunner {
 
     private static String quickStatus(final String value) {
         return "ok".equals(value) ? "ok" : "not-ok";
+    }
+
+    private static String scopedQuickStatus(final String value) {
+        return "unavailable".equals(value) ? "unavailable"
+                : "unknown".equals(value) ? "unknown" : quickStatus(value);
     }
 
     /** SQLite version is not user data, but still bound its characters and length. */

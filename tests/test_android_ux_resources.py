@@ -15,6 +15,29 @@ ANDROID = "{http://schemas.android.com/apk/res/android}"
 
 
 class KnowledgeWorkspaceShellTests(unittest.TestCase):
+    def test_sqlite_warning_scopes_read_only_checks_without_repairing_vault(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        index = (folder / "KnowledgeLocalIndex.java").read_text()
+        qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
+        start = index.index('public static final class IndexHealth')
+        end = index.index('private final File databaseFile;', start)
+        diagnostic = index[start:end]
+        self.assertIn('PRAGMA quick_check(1)', diagnostic)
+        self.assertIn('PRAGMA quick_check(notes)', diagnostic)
+        self.assertIn('PRAGMA quick_check(documents_fts)', diagnostic)
+        self.assertIn('catch (SQLiteException unsupportedOrFailed)', diagnostic)
+        self.assertNotIn('db.execSQL(', diagnostic)
+        self.assertIn('"ok".equals(quickCheck) && isStructurallyHealthy()', diagnostic)
+        health_method = index[index.index('public synchronized IndexHealth healthReport()'):
+                              index.index('synchronized IndexHealth syntheticHealthOnReadWriteConnection()')]
+        self.assertIn('SQLiteDatabase.OPEN_READONLY', health_method)
+        self.assertNotIn('SQLiteDatabase.OPEN_READWRITE', health_method)
+        self.assertIn('quickCheckNotesReadOnly=', qa)
+        self.assertIn('quickCheckFtsReadOnly=', qa)
+        self.assertIn('quickCheckNotesReadWrite=', qa)
+        self.assertIn('quickCheckFtsReadWrite=', qa)
+        self.assertIn('real index remains read-only and unmodified', qa)
+
     def test_hybrid_android_sqlite_qa_joins_both_indexes_and_filters_changed_bytes(self):
         qa = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDeviceQaRunner.java").read_text()
         start = qa.index("private String checkSyntheticHybridIndex()")

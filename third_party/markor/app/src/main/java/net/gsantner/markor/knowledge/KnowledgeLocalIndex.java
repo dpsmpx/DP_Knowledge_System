@@ -8,6 +8,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteStatement;
 
 import java.io.ByteArrayOutputStream;
@@ -128,6 +129,8 @@ public final class KnowledgeLocalIndex {
     /** Read-only, count-only diagnostics; no source paths or private note text. */
     public static final class IndexHealth {
         public final String quickCheck;
+        public final String notesQuickCheck;
+        public final String ftsQuickCheck;
         public final String sqliteVersion;
         public final int sources;
         public final int textRows;
@@ -159,6 +162,12 @@ public final class KnowledgeLocalIndex {
                 }
             }
             quickCheck = check == null ? "unknown" : check;
+            // Table-scoped PRAGMAs are diagnostics only. A non-ok result on
+            // the complete database does not tell us whether ordinary B-tree
+            // pages or the FTS4 virtual table caused it. These hard-coded
+            // names never come from the user's vault; no data is modified.
+            notesQuickCheck = scopedQuickCheck(db, "PRAGMA quick_check(notes)");
+            ftsQuickCheck = scopedQuickCheck(db, "PRAGMA quick_check(documents_fts)");
             sources = count(db, "SELECT COUNT(*) FROM notes");
             final String lastGeneration = getMeta(db, "last_scan_generation");
             if (lastGeneration == null) {
@@ -196,6 +205,17 @@ public final class KnowledgeLocalIndex {
             lastScanCount = (int) parseLong(getMeta(db, "last_scan_count"));
             lastScanIncomplete = "1".equals(getMeta(db, "last_scan_incomplete"));
             unreadableDirectories = (int) parseLong(getMeta(db, "last_scan_unreadable"));
+        }
+
+        private static String scopedQuickCheck(final SQLiteDatabase db, final String query) {
+            try (Cursor cursor = db.rawQuery(query, null)) {
+                final String result = cursor.moveToFirst() ? cursor.getString(0) : null;
+                return result == null ? "unknown" : result;
+            } catch (SQLiteException unsupportedOrFailed) {
+                // Older/system SQLite may not support table-scoped quick_check.
+                // Never promote this optional probe to a healthy verdict.
+                return "unavailable";
+            }
         }
 
         public boolean isHealthy() {

@@ -712,6 +712,22 @@ even if every reference and quotation passes the checks below.
     These are source/test corrections pending Android CI and a new physical
     device run; no previously reported FAIL is silently marked resolved.
 
+53. **Physical recheck of all three synthetic Stage 19 regressions passed.**
+    On Redmi Note 13 / Android 15, owner-run PreRelease #38 full QA
+    (01.12.2026) reported `PASS=55 WARN=2 FAIL=0 SKIP=6 TOTAL=63`.
+    `LEX-PHRASE-19`, `EMBED-CHUNKS-19`, `EMBED-QUOTA-19` all switched from
+    #37 FAIL to #38 PASS. The experimental sample/quota baseline retrieved
+    the late best source on **0/21** timed trials; this is a measured
+    counterexample, not a sign that the two dedup alternatives failed.
+    The user observed **two simultaneously visible apps and several running
+    in the background**. Synthetic 20k indexing (7,432 ms), retrieval
+    p50/p95 (3,443/3,552 µs), and quota policy timings are therefore
+    **multitasked-device observations**, not an isolated performance SLA or
+    evidence of battery/thermal behavior. The two SQLite quick-check WARNs,
+    six manual SKIPs, real models, broad accessibility and safe user-data
+    acceptance remain OPEN. Neither the full product nor Stage 19's
+    broader semantic-grounding claims are accepted by these 63 counters.
+
 ## Reproducible synthetic retrieval benchmark
 
 Run `python scripts/benchmark_stage19_retrieval.py --notes 20000 --repeats 5`.
