@@ -146,6 +146,73 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(head, kb.journal.head)
         self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
 
+    def test_reviewed_batch_schema_rejects_functional_and_derived_values(self):
+        kb = self.kb
+        kb.add_schema({"attributes": {"test_score": {"datatype": "number", "min": 0,
+                                                       "max": 100, "functional": True}}})
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("value(X, test_score, 150) :- f1(X)", "value(a, test_score, 30)")])
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        head = kb.journal.head
+        for role, layer in (("fact", "auth"), ("claim", "full")):
+            for text in ("value(a, test_score, 40)", "f1(b)"):
+                items = [{"node": parse_one(src, ksf_symbol), "role": role,
+                          "provenance": {"source_type": "synthetic"}}
+                         for src in (text, "f5(a)")]
+                with self.subTest(role=role, text=text):
+                    with self.assertRaisesRegex(KSError, "schema violation in " + layer):
+                        kb.batch_accept_reviewed(items)
+                    self.assertEqual(head, kb.journal.head)
+                    self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+
+    def test_reviewed_batch_schema_checks_old_relation_against_new_type(self):
+        kb = self.kb
+        kb.add_schema({"predicates": {"p": {"arity": 2, "domain": "cat"}},
+                       "disjoint": [["cat", "dog"]]})
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("p(a,b)", "is_a(X,dog) :- f1(X)")])
+        head = kb.journal.head
+        items = [{"node": parse_one(text, ksf_symbol), "role": "fact",
+                  "provenance": {"source_type": "synthetic"}}
+                 for text in ("f1(a)", "f2(a)")]
+        with self.assertRaisesRegex(KSError, "domain must be"):
+            kb.batch_accept_reviewed(items)
+        self.assertEqual(head, kb.journal.head)
+        self.assertEqual([], kb.journal.verify())
+
+    def test_reviewed_batch_schema_and_journal_constraints(self):
+        kb = self.kb
+        kb.add_schema({"constraints": ['constraint "schema ban": :- f1(X), f2(X).']})
+        kb.accept_text('constraint "journal ban": :- f3(X), f4(X).')
+        head = kb.journal.head
+        for texts, reason in ((("f1(a)", "f2(a)"), "schema ban"),
+                              (("f3(a)", "f4(a)"), "journal ban")):
+            items = [{"node": parse_one(text, ksf_symbol), "role": "fact",
+                      "provenance": {"source_type": "synthetic"}} for text in texts]
+            with self.assertRaisesRegex(KSError, reason):
+                kb.batch_accept_reviewed(items)
+            self.assertEqual(head, kb.journal.head)
+
+    def test_reviewed_batch_schema_hypothesis_and_open_world(self):
+        kb = self.kb
+        kb.add_schema({"attributes": {"test_score": {"datatype": "number", "max": 100}},
+                       "classes": {"cat": {"required": ["test_score"]}}})
+        # A historical violation and an open-world warning are not new errors.
+        kb.accept([parse_one("value(b, test_score, 150)", ksf_symbol)])
+        def item(text, role):
+            return {"node": parse_one(text, ksf_symbol), "role": role,
+                    "provenance": {"source_type": "synthetic"}}
+        head = kb.journal.head
+        with self.assertRaisesRegex(KSError, "schema violation in auth/hypothesis"):
+            kb.batch_accept_reviewed([item("value(a, test_score, 150)", "hypothesis"),
+                                      item("f1(a)", "hypothesis")])
+        self.assertEqual(head, kb.journal.head)
+        result = kb.batch_accept_reviewed([item("is_a(a,cat)", "fact"),
+                                           item("f1(a)", "hypothesis")])
+        self.assertEqual(1, len(result.entries))
+        self.assertNotIn(parse_one("f1(a)", ksf_symbol).assertion.id, kb.full.items)
+        self.assertEqual(kb.auth.snapshot(), self.t.reopen().auth.snapshot())
+
     def test_reviewed_batch_inference_limit_failure_preserves_engines(self):
         kb = self.kb
         kb.auth.max_items = 1

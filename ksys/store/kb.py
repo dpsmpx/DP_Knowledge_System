@@ -333,6 +333,35 @@ class KnowledgeBase:
         e, da, df = self._commit("batch_accept", {"items": payload}, note)
         return CommitResult([e], da, df, self._decision_impact(da))
 
+    def _check_reviewed_batch_schema(self, before: Engine, after: Engine,
+                                     selected: set[str], layer: str) -> None:
+        """Reject new hard diagnostics, including ones on previously known items.
+
+        Full validation is needed: e.g. a newly inferred type can invalidate
+        the domain/range of an old relation. Compare against the old layer so
+        unrelated historical errors do not prevent new decisions.
+        """
+        def errors(engine):
+            # Stable input order keeps pair diagnostics comparable across trials.
+            items = dict(sorted(engine.items.items()))
+            diagnostics = self.validator.validate(items, engine)
+            for record in self.state.authoritative("constraint"):
+                diagnostics.extend(constraint_violations(record.node, engine))
+            return [d for d in diagnostics if d.severity == Severity.ERROR]
+
+        def key(d):
+            return (d.kind, d.location, d.message, d.details)
+
+        findings = errors(after)
+        if not findings:
+            return
+        old = {key(d) for d in errors(before)}
+        for diagnostic in findings:
+            affected = set((diagnostic.location or "").split(",")) & selected
+            if affected or key(diagnostic) not in old:
+                raise KSError(diagnostic.kind, f"reviewed batch schema violation in {layer}: "
+                              f"{diagnostic.message}", diagnostic.location)
+
     def _check_reviewed_batch_inference(self, nodes: list[Node]) -> None:
         """Dry-run only: reject new opposing conclusions before journal append.
 
@@ -347,9 +376,9 @@ class KnowledgeBase:
                 ("auth", self.auth, (Fact,)),
                 ("full", self.full, (Fact, Claim))):
             additions = [n for n in nodes if isinstance(n, eligible)]
-            if not additions:
+            if not additions and not hypotheses:
                 continue
-            trial = copy.deepcopy(current)
+            trial = copy.deepcopy(current) if additions else current
             added = set()
             for node in additions:
                 added.update(trial.add_base(node.assertion, node.id).added)
@@ -361,6 +390,17 @@ class KnowledgeBase:
                 if any(aid in added for aid in complement_support(trial, node.assertion)):
                     raise KSError(ErrorKind.LOGIC_ERROR,
                                   f"reviewed batch refutes a selected hypothesis in {layer}")
+            if additions:
+                selected = {node.assertion.id for node in additions}
+                self._check_reviewed_batch_schema(current, trial, selected, layer)
+            # Validate each hypothesis as a candidate, not as a premise.
+            # No rule firing and no joint hypothesis world are introduced.
+            for node in hypotheses:
+                assertion = node.assertion
+                overlay = Engine.from_items({**trial.items, assertion.id: assertion})
+                self._check_reviewed_batch_schema(trial, overlay, {assertion.id},
+                                                  layer + "/hypothesis")
+                del overlay
             # Do not keep both large temporary inference engines alive.
             del trial
 
