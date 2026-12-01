@@ -5,7 +5,9 @@ import org.junit.Test;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.io.FilterInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -132,6 +134,60 @@ public class KnowledgeModelFilesTest {
             assertEquals(0, store.resumeBytes(digest, "q4.gguf"));
             store.discardResume(digest, "q4.gguf");
             assertFalse(zero.exists());
+            assertTrue(store.installed().isEmpty());
+        } finally { cleanup(root); }
+    }
+
+    @Test public void interruptedTrustedTransferResumesAndWrongDigestRemovesCheckpoint()
+            throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-resume-qa").toFile();
+        try {
+            final byte[] bytes = gguf();
+            final String trusted = sha256(bytes);
+            final KnowledgeModelFiles store = new KnowledgeModelFiles(root);
+            try (InputStream broken = new FilterInputStream(
+                    new ByteArrayInputStream(Arrays.copyOf(bytes, 20))) {
+                @Override public int read(final byte[] target, final int offset, final int length)
+                        throws IOException {
+                    final int result = super.read(target, offset, length);
+                    if (result < 0) throw new IOException("Synthetic interrupted source");
+                    return result;
+                }
+            }) {
+                store.importResumed(broken, "qa.gguf", KnowledgeModelPolicy.Role.EMBEDDING,
+                        trusted, 0, null);
+                fail("Interrupted transfer was accepted");
+            } catch (IOException expected) { }
+            assertEquals(20, store.resumeBytes(trusted, "qa.gguf"));
+            assertTrue(store.installed().isEmpty());
+
+            try {
+                store.importResumed(new ByteArrayInputStream(bytes), "qa.gguf",
+                        KnowledgeModelPolicy.Role.EMBEDDING, trusted, 19, null);
+                fail("Wrong offset was accepted");
+            } catch (IOException expected) { }
+            assertEquals(20, store.resumeBytes(trusted, "qa.gguf"));
+
+            final long[] progress = {0};
+            final KnowledgeModelFiles.Entry result = store.importResumed(
+                    new ByteArrayInputStream(Arrays.copyOfRange(bytes, 20, bytes.length)),
+                    "qa.gguf", KnowledgeModelPolicy.Role.EMBEDDING, trusted, 20,
+                    copied -> progress[0] = copied);
+            assertEquals(64, result.bytes);
+            assertEquals(trusted, result.sha256);
+            assertEquals(64, progress[0]);
+            assertEquals(0, store.resumeBytes(trusted, "qa.gguf"));
+            assertEquals(1, store.installed().size());
+
+            final String invalid = repeat('0', 64);
+            try {
+                store.importResumed(new ByteArrayInputStream(bytes), "wrong.gguf",
+                        KnowledgeModelPolicy.Role.RERANKING, invalid, 0, null);
+                fail("Bad digest was accepted");
+            } catch (IOException expected) { }
+            assertEquals(0, store.resumeBytes(invalid, "wrong.gguf"));
+            assertEquals(1, store.installed().size());
+            assertTrue(store.delete(result));
             assertTrue(store.installed().isEmpty());
         } finally { cleanup(root); }
     }

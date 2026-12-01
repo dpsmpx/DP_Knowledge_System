@@ -1596,8 +1596,13 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        "checkSyntheticStage22Editor", "stage22EditorSelfTest(context,",
                        "getCacheDir().getCanonicalPath()", '"EDITOR-22-UI"',
                        '"MODEL-STORE-M1"', "checkSyntheticModelShelf()",
+                       '"MODEL-RESUME-M1"', "checkSyntheticModelResume()",
                        "new KnowledgeModelFiles(shelfDirectory)",
                        "new ByteArrayInputStream(fakeWeights)",
+                       "shelf.resumeBytes(sha, filename) != 20",
+                       "shelf.importResumed(",
+                       "Arrays.copyOfRange(fakeWeights, 20, 64)",
+                       "shelf.resumeBytes(wrongSha, \"qa-wrong.gguf\") != 0",
                        '"SHA_MISMATCH"', '"INVALID_MODEL_BYTES"',
                        "shelf.delete(embedding)", "shelf.delete(reranker)",
                        "removeSandbox(sandbox)",
@@ -1605,6 +1610,11 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        "selectedVaultUntouched=true"):
             self.assertIn(marker, runner)
         self.assertIn('"stage22_editor_selftest"', transport)
+        resume_jvm = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+                      "KnowledgeModelFilesTest.java").read_text()
+        self.assertIn("interruptedTrustedTransferResumesAndWrongDigestRemovesCheckpoint",
+                      resume_jvm)
+        self.assertIn("Arrays.copyOfRange(bytes, 20, bytes.length)", resume_jvm)
         # Preview #17: Python emitted this protocol correctly, but Java's
         # shared allowlist rejected it before ten per-check results appeared.
         self.assertIn('"dpksys.stage22_editor_selftest.v1".equals(protocol)', transport)

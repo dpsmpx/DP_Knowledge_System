@@ -161,6 +161,7 @@ public final class KnowledgeDeviceQaRunner {
                 step("EMBED-RESUME-M3", this::checkSyntheticEmbeddingResume);
                 if (unified) {
                     step("MODEL-STORE-M1", this::checkSyntheticModelShelf);
+                    step("MODEL-RESUME-M1", this::checkSyntheticModelResume);
                 }
                 step("CRYPTO-01", this::checkSyntheticCrypto);
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
@@ -656,18 +657,8 @@ public final class KnowledgeDeviceQaRunner {
         try {
             final File shelfDirectory = new File(sandbox, "models");
             final KnowledgeModelFiles shelf = new KnowledgeModelFiles(shelfDirectory);
-            final byte[] fakeWeights = new byte[64];
-            fakeWeights[0] = 'G'; fakeWeights[1] = 'G';
-            fakeWeights[2] = 'U'; fakeWeights[3] = 'F';
-            fakeWeights[4] = 3; // GGUF v3 header only; deliberately NOT a runnable model.
-            for (int i = 8; i < fakeWeights.length; i++) fakeWeights[i] = (byte) i;
-            final byte[] fixtureDigest = MessageDigest.getInstance("SHA-256").digest(fakeWeights);
-            final StringBuilder expectedHash = new StringBuilder(64);
-            for (final byte b : fixtureDigest) {
-                expectedHash.append(Character.forDigit((b >>> 4) & 15, 16));
-                expectedHash.append(Character.forDigit(b & 15, 16));
-            }
-            final String sha = expectedHash.toString();
+            final byte[] fakeWeights = syntheticModelBytes();
+            final String sha = syntheticModelSha(fakeWeights);
             boolean badDigestRejected = false;
             try {
                 shelf.importFile(new ByteArrayInputStream(fakeWeights), "qa-model.gguf",
@@ -721,6 +712,116 @@ public final class KnowledgeDeviceQaRunner {
         } finally {
             removeSandbox(sandbox);
         }
+    }
+
+    /** Offline checkpoint and SHA lifecycle only: no HTTP, actual weights or SAF. */
+    private String checkSyntheticModelResume() throws Exception {
+        ensureRunning();
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Could not create synthetic resume sandbox");
+        try {
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(new File(sandbox, "models"));
+            final byte[] fakeWeights = syntheticModelBytes();
+            final String sha = syntheticModelSha(fakeWeights);
+            final String filename = "qa-resume.gguf";
+            // Simulate an interrupted stream. A trusted checksum is supplied
+            // before any bytes enter the private checkpoint.
+            final InputStream broken = new InputStream() {
+                private int position;
+
+                @Override public int read() throws IOException {
+                    if (position == 20) throw new IOException("Synthetic connection interruption");
+                    return fakeWeights[position++] & 255;
+                }
+
+                @Override public int read(final byte[] target, final int offset, final int length)
+                        throws IOException {
+                    if (position == 20) throw new IOException("Synthetic connection interruption");
+                    if (length == 0) return 0;
+                    final int copy = Math.min(length, 20 - position);
+                    System.arraycopy(fakeWeights, position, target, offset, copy);
+                    position += copy;
+                    return copy;
+                }
+            };
+            boolean truncatedRejected = false;
+            try (InputStream source = broken) {
+                shelf.importResumed(source, filename, KnowledgeModelPolicy.Role.EMBEDDING,
+                        sha, 0, null);
+            } catch (IOException expected) {
+                truncatedRejected = true;
+            }
+            ensureRunning();
+            if (!truncatedRejected || shelf.resumeBytes(sha, filename) != 20
+                    || !shelf.installed().isEmpty()) {
+                throw new SyntheticMismatch("verdict=MODEL_RESUME_CHECKPOINT_MISSING");
+            }
+            // A wrong resume offset must not append or register anything.
+            boolean offsetRejected = false;
+            try {
+                shelf.importResumed(new ByteArrayInputStream(fakeWeights), filename,
+                        KnowledgeModelPolicy.Role.EMBEDDING, sha, 19, null);
+            } catch (IOException expected) {
+                offsetRejected = true;
+            }
+            if (!offsetRejected || shelf.resumeBytes(sha, filename) != 20
+                    || !shelf.installed().isEmpty()) {
+                throw new SyntheticMismatch("verdict=MODEL_RESUME_OFFSET_ACCEPTED");
+            }
+            ensureRunning();
+            final long[] bytesCopied = {0};
+            final KnowledgeModelFiles.Entry resumed = shelf.importResumed(
+                    new ByteArrayInputStream(Arrays.copyOfRange(fakeWeights, 20, 64)),
+                    filename, KnowledgeModelPolicy.Role.EMBEDDING, sha, 20,
+                    count -> bytesCopied[0] = count);
+            if (resumed.bytes != 64 || !sha.equals(resumed.sha256)
+                    || bytesCopied[0] != 64 || shelf.resumeBytes(sha, filename) != 0
+                    || shelf.installed().size() != 1) {
+                throw new SyntheticMismatch("verdict=MODEL_RESUME_HASH_OR_REGISTRATION_FAILED");
+            }
+            // A complete transfer with an incorrect expected digest cannot
+            // register a second model or retain the untrusted checkpoint.
+            final String wrongSha = "0000000000000000000000000000000000000000000000000000000000000000";
+            boolean wrongShaRejected = false;
+            try {
+                shelf.importResumed(new ByteArrayInputStream(fakeWeights), "qa-wrong.gguf",
+                        KnowledgeModelPolicy.Role.RERANKING, wrongSha, 0, null);
+            } catch (IOException expected) {
+                wrongShaRejected = "SHA_MISMATCH".equals(
+                        KnowledgeModelTransferDiagnostic.code(expected));
+            }
+            ensureRunning();
+            if (!wrongShaRejected || shelf.resumeBytes(wrongSha, "qa-wrong.gguf") != 0
+                    || shelf.installed().size() != 1 || !shelf.delete(resumed)
+                    || !shelf.installed().isEmpty()) {
+                throw new SyntheticMismatch("verdict=MODEL_RESUME_BAD_HASH_RETAINED");
+            }
+            return "syntheticBytes=64, interruptedAt=20, privateCheckpoint=true, "
+                    + "wrongOffsetRejected=true, rehashedAllBytes=true, "
+                    + "invalidDigestDiscarded=true, modelShelfEmpty=true, "
+                    + "selectedModelsUntouched=true, network=false";
+        } finally {
+            removeSandbox(sandbox);
+        }
+    }
+
+    private static byte[] syntheticModelBytes() {
+        final byte[] bytes = new byte[64];
+        bytes[0] = 'G'; bytes[1] = 'G'; bytes[2] = 'U'; bytes[3] = 'F';
+        bytes[4] = 3; // GGUF v3 header only, deliberately not a runnable model.
+        for (int i = 8; i < bytes.length; i++) bytes[i] = (byte) i;
+        return bytes;
+    }
+
+    private static String syntheticModelSha(final byte[] bytes) throws Exception {
+        final byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+        final StringBuilder result = new StringBuilder(64);
+        for (final byte b : digest) {
+            result.append(Character.forDigit((b >>> 4) & 15, 16));
+            result.append(Character.forDigit(b & 15, 16));
+        }
+        return result.toString();
     }
 
     private String checkSyntheticCrypto() throws GeneralSecurityException {
