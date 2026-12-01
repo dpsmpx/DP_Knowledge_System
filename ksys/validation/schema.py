@@ -104,6 +104,11 @@ class Validator:
         required = {req for spec in sch.classes.values()
                     for req in spec.get("required", [])}
         asymmetric = {p for p, spec in sch.predicates.items() if spec.get("asymmetric")}
+        disjoint_classes: dict[str, set[str]] = {}
+        for left, right in sch.disjoint:
+            disjoint_classes.setdefault(left, set()).add(right)
+            disjoint_classes.setdefault(right, set()).add(left)
+        memberships: dict[tuple[Const, str], list[tuple[str, Assertion]]] = {}
         types: dict[Const, list[Assertion]] = {}
         properties: dict[tuple[Const, str], list[Assertion]] = {}
         edges: dict[tuple, list] = {}
@@ -113,6 +118,10 @@ class Validator:
             p, args = a.atom.predicate, a.atom.args
             if needs_types and p == "is_a" and len(args) >= 2 and args[1].kind == SYM:
                 types.setdefault(args[0], []).append(a)
+            if (disjoint_classes and p == "is_a" and len(args) == 2
+                    and args[0].kind == SYM and args[1].kind == SYM
+                    and args[1].value in disjoint_classes):
+                memberships.setdefault((args[0], args[1].value), []).append((aid, a))
             if p in required:
                 properties.setdefault((args[0], p), []).append(a)
             if p == "value" and len(args) == 3 and args[1].value in required:
@@ -215,6 +224,25 @@ class Validator:
                         asymmetric_pairs.add((a.atom.predicate, lo, hi))
         for predicate, lo, hi in sorted(asymmetric_pairs):
             out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"{predicate} is asymmetric",
+                                  location=lo if lo == hi else f"{lo},{hi}"))
+        # Direct memberships in explicitly disjoint classes are inconsistent
+        # only in a common scope. Index by entity/class and canonicalize
+        # pairs so either focused endpoint yields the same diagnostic.
+        disjoint_pairs: dict[tuple[str, str], tuple[str, str]] = {}
+        for aid, a in check:
+            args = a.atom.args
+            if (a.negated or a.atom.predicate != "is_a" or len(args) != 2
+                    or args[0].kind != SYM or args[1].kind != SYM):
+                continue
+            cls = args[1].value
+            for other_cls in disjoint_classes.get(cls, ()):
+                for other, b in memberships.get((args[0], other_cls), ()):
+                    if _overlap(a, b):
+                        lo, hi = sorted((aid, other))
+                        disjoint_pairs[(lo, hi)] = tuple(sorted((cls, other_cls)))
+        for (lo, hi), (left, right) in sorted(disjoint_pairs.items()):
+            out.append(Diagnostic(ErrorKind.SCHEMA_ERROR,
+                                  f"disjoint classes: {left} and {right}",
                                   location=lo if lo == hi else f"{lo},{hi}"))
         # обязательные свойства (открытый мир → предупреждение)
         for cls, cspec in sorted(sch.classes.items()):
