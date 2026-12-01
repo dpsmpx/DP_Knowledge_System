@@ -79,9 +79,18 @@ public final class KnowledgeBookNoteLink {
     public static KnowledgeBookText.Passage findVerifiedPassage(
             final KnowledgeBookText.Result extracted, final Reference reference) throws IOException {
         if (extracted == null || reference == null) throw new IOException("No book evidence");
+        KnowledgeBookText.Passage unique = null;
         for (final KnowledgeBookText.Passage passage : extracted.passages) {
-            if (reference.citationSha256.equals(fingerprint(passage))) return passage;
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Book lookup cancelled");
+            if (!reference.citationSha256.equals(fingerprint(passage))) continue;
+            // Repeated headings can restart passage numbers; an opaque link
+            // then identifies several positions despite matching the same text.
+            if (unique != null) {
+                throw new IOException("Ambiguous citation: multiple passages share the link");
+            }
+            unique = passage;
         }
+        if (unique != null) return unique;
         throw new IOException("Citation not found in the verified original");
     }
 

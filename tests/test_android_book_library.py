@@ -10,6 +10,19 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_book_source_link_rejects_repeated_locations_before_review_or_open(self):
+        links = (JAVA / "KnowledgeBookNoteLink.java").read_text()
+        cases = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge")
+        for invariant in ("KnowledgeBookText.Passage unique = null",
+                          "if (unique != null)",
+                          'throw new IOException("Ambiguous citation: multiple passages share the link")',
+                          "if (unique != null) return unique"):
+            self.assertIn(invariant, links)
+        self.assertIn("identicalPassagesWithRestartedSectionNumbersAreAmbiguous",
+                      (cases / "KnowledgeBookNoteLinkTest.java").read_text())
+        self.assertIn("repeatedHeadingAndParagraphCannotBeUsedAsUniqueBookEvidence",
+                      (cases / "KnowledgeBookReviewGuardTest.java").read_text())
+
     def test_question_worksheets_are_non_authoritative_at_book_review_boundary(self):
         guard = (JAVA / "KnowledgeBookReviewGuard.java").read_text()
         junit = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge"

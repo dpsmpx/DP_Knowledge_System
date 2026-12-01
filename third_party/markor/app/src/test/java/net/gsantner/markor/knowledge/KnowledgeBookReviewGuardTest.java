@@ -80,6 +80,23 @@ public class KnowledgeBookReviewGuardTest {
         reject(store, "book-review-example.md", markdown);
     }
 
+    @Test public void repeatedHeadingAndParagraphCannotBeUsedAsUniqueBookEvidence()
+            throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book book = store.importBook(new ByteArrayInputStream(
+                ("# Повтор\nТезис неизменен.\n# Повтор\nТезис неизменен.")
+                        .getBytes(StandardCharsets.UTF_8)), "Повторения.md");
+        final KnowledgeBookText.Result extracted =
+                KnowledgeBookReader.extract(book.file, book.extension);
+        assertEquals(2, extracted.passages.size());
+        assertEquals(extracted.passages.get(0).section, extracted.passages.get(1).section);
+        assertEquals(extracted.passages.get(0).number, extracted.passages.get(1).number);
+        final String markdown = KnowledgeBookDecisionDraft.markdown(book.title,
+                book.file.getName().substring(0, 64), extracted.passages.get(0),
+                "Гипотеза пользователя", "Сверить оригинал");
+        reject(store, "book-review-repeat.md", markdown);
+    }
+
     @Test public void unrelatedNotesAndOrdinaryBookLinksAreNotReclassified() throws Exception {
         final KnowledgeBookStore store = store();
         final KnowledgeBookStore.Book book = importBook(store);

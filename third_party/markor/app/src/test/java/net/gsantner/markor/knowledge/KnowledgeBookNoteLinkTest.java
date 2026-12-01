@@ -102,6 +102,30 @@ public class KnowledgeBookNoteLinkTest {
         } catch (IOException expected) { /* Fail closed. */ }
     }
 
+    @Test public void identicalPassagesWithRestartedSectionNumbersAreAmbiguous()
+            throws Exception {
+        final KnowledgeBookText.Passage first = new KnowledgeBookText.Passage(
+                "Повторный раздел", 1, "Одинаковый тезис");
+        final KnowledgeBookText.Passage second = new KnowledgeBookText.Passage(
+                "Повторный раздел", 1, "Одинаковый тезис");
+        final KnowledgeBookText.Passage neighbor = new KnowledgeBookText.Passage(
+                "Повторный раздел", 2, "Одинаковый тезис");
+        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(
+                KnowledgeBookNoteLink.create(ORIGINAL_SHA, first));
+        assertNotNull(reference);
+        // Same literal text with a different paragraph number is still distinct.
+        assertSame(first, KnowledgeBookNoteLink.findVerifiedPassage(
+                new KnowledgeBookText.Result(Arrays.asList(first, neighbor)), reference));
+        try {
+            KnowledgeBookNoteLink.findVerifiedPassage(
+                    new KnowledgeBookText.Result(Arrays.asList(first, neighbor, second)),
+                    reference);
+            fail("A collision in exact source locations silently opened the first passage");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("Ambiguous citation"));
+        }
+    }
+
     @Test public void malformedUriNeverTriggersBookLookup() throws Exception {
         final String valid = KnowledgeBookNoteLink.create(ORIGINAL_SHA,
                 new KnowledgeBookText.Passage("Раздел", 1, "Текст"));
