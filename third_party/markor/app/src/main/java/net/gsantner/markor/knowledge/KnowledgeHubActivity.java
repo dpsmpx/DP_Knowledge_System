@@ -2266,9 +2266,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         qaProgress.setVisibility(View.VISIBLE);
         qaStatus.setText(getString(R.string.knowledge_qa_running_step, "starting"));
         runningDeviceQa = deviceQaWorker.submit(() -> {
-            final String report;
+            String generatedReport;
             try {
-                report = KnowledgeDeviceQaRunner.unified(this, notebook, index,
+                generatedReport = KnowledgeDeviceQaRunner.unified(this, notebook, index,
                         (phase, completed, total) -> runOnUiThread(() -> {
                             if (isFinishing() || isDestroyed()
                                     || generation != deviceQaGeneration.get()) {
@@ -2282,12 +2282,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             } catch (RuntimeException unexpected) {
                 // A setup failure before the runner can render its own report
                 // must still restore the button and produce a privacy-safe FAIL.
-                report = "SUMMARY: PASS=0 WARN=0 FAIL=1 SKIP=0 TOTAL=1\n\n"
+                generatedReport = "SUMMARY: PASS=0 WARN=0 FAIL=1 SKIP=0 TOTAL=1\n\n"
                         + "DPKS DEVICE QA v1\nMode: full synthetic suite\n"
                         + "[FAIL] RUNNER-UNEXPECTED: exception="
                         + unexpected.getClass().getSimpleName()
                         + " (details withheld for privacy)\nNo full signoff.\n";
             }
+            final String report = generatedReport;
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || generation != deviceQaGeneration.get()) {
                     return;
