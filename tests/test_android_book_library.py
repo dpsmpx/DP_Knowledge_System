@@ -737,6 +737,9 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('reference.passageIndex < 0', bookmarks)
         self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(reextracted, reference)', bookmarks)
         self.assertIn('toggle(bookFileName, reextracted, saved, reference.passageIndex)', bookmarks)
+        self.assertIn('public final List<Integer> passageIndices;', bookmarks)
+        self.assertIn('checked.passageIndices.get(index)', books)
+        self.assertIn('· позиция ', books)
 
     def test_book_v2_read_checkpoint_keeps_manual_consent_and_legacy_validation(self):
         books = (JAVA / "KnowledgeBooksActivity.java").read_text()

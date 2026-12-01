@@ -17,12 +17,16 @@ public final class KnowledgeBookBookmarks {
 
     public static final class Checked {
         public final List<KnowledgeBookText.Passage> passages;
+        /** Exact zero-based positions in the current extraction, parallel to passages. */
+        public final List<Integer> passageIndices;
         public final Set<String> validReferences;
         public final int staleCount;
 
         private Checked(final List<KnowledgeBookText.Passage> passages,
+                        final List<Integer> passageIndices,
                         final Set<String> validReferences, final int staleCount) {
             this.passages = Collections.unmodifiableList(new ArrayList<>(passages));
+            this.passageIndices = Collections.unmodifiableList(new ArrayList<>(passageIndices));
             this.validReferences = Collections.unmodifiableSet(new HashSet<>(validReferences));
             this.staleCount = staleCount;
         }
@@ -115,7 +119,8 @@ public final class KnowledgeBookBookmarks {
                                   final Set<String> saved) throws IOException {
         if (key(bookFileName) == null || text == null) throw new IOException("Invalid book");
         if (saved == null || saved.isEmpty()) {
-            return new Checked(Collections.emptyList(), Collections.emptySet(), 0);
+            return new Checked(Collections.emptyList(), Collections.emptyList(),
+                    Collections.emptySet(), 0);
         }
         if (saved.size() > MAX_BOOKMARKS) throw new IOException("Too many book bookmarks");
         final Set<String> legacy = new HashSet<>();
@@ -171,9 +176,13 @@ public final class KnowledgeBookBookmarks {
             }
         }
         final List<KnowledgeBookText.Passage> passages = new ArrayList<>();
+        final List<Integer> indices = new ArrayList<>();
         for (int index = 0; index < text.passages.size(); index++) {
-            if (located.contains(index)) passages.add(text.passages.get(index));
+            if (located.contains(index)) {
+                passages.add(text.passages.get(index));
+                indices.add(index);
+            }
         }
-        return new Checked(passages, valid, stale);
+        return new Checked(passages, indices, valid, stale);
     }
 }

@@ -56,6 +56,7 @@ public class KnowledgeBookBookmarksTest {
                 SOURCE, book, new HashSet<>(Arrays.asList(legacy, indexedFirst,
                         indexedSecond, uniqueLegacy)));
         assertEquals(Arrays.asList(first, second, other), resolved.passages);
+        assertEquals(Arrays.asList(0, 1, 2), resolved.passageIndices);
         assertEquals(1, resolved.staleCount);
         assertEquals(new HashSet<>(Arrays.asList(indexedFirst, indexedSecond, uniqueLegacy)),
                 resolved.validReferences);
@@ -119,6 +120,8 @@ public class KnowledgeBookBookmarksTest {
         assertEquals(new HashSet<>(Arrays.asList(expected)), added.references);
         assertEquals(Arrays.asList(repeated), KnowledgeBookBookmarks.resolve(
                 SOURCE, verified, added.references).passages);
+        assertEquals(Arrays.asList(2), KnowledgeBookBookmarks.resolve(
+                SOURCE, verified, added.references).passageIndices);
         final KnowledgeBookBookmarks.Change removed = KnowledgeBookBookmarks.toggleVerified(
                 SOURCE, verified, added.references, expected);
         assertTrue(removed.removed);

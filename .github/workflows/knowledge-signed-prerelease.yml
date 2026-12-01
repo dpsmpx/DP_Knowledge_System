@@ -8,6 +8,7 @@ on:
       - feature/knowledge-android
       - feature/stage18-context-temporal-relations
       - feature/github-release-updates
+      - integration/stack-candidate-20261129
     paths:
       - .github/workflows/knowledge-signed-prerelease.yml
   workflow_dispatch:
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   sign-and-publish:
-    if: github.ref == 'refs/heads/feature/knowledge-android' || github.ref == 'refs/heads/feature/stage18-context-temporal-relations' || github.ref == 'refs/heads/feature/github-release-updates'
+    if: github.ref == 'refs/heads/feature/knowledge-android' || github.ref == 'refs/heads/feature/stage18-context-temporal-relations' || github.ref == 'refs/heads/feature/github-release-updates' || github.ref == 'refs/heads/integration/stack-candidate-20261129'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -137,6 +138,10 @@ jobs:
           (cd "$GITHUB_WORKSPACE" && sha256sum -c "$(basename "$apk").sha256")
           printf 'APK_PATH=%s\n' "$apk" >> "$GITHUB_ENV"
           echo 'Verified signed Android preview. No signing passwords were logged.'
+
+      - name: Reject private data, keys and downloaded models in signed APK
+        shell: bash
+        run: python3.11 scripts/ci_verify_apk_privacy.py "$APK_PATH"
 
       - name: Verify AVD home, install and cold-launch the exact signed APK on Android 15
         shell: bash
@@ -268,6 +273,24 @@ jobs:
           fi
           if [[ "$GITHUB_REF" == 'refs/heads/feature/github-release-updates' ]]; then
             notes="${notes}"$'\n\n'"Проверка обновлений GitHub Releases в настройках DPKS: только ручное скачивание подписанного APK после сверки versionCode, SHA-256, имени пакета и сертификата подписи. Системный установщик всегда требует подтверждение. Включены SAF-миграция и предпросмотр конфликтов (PR #295), но реальные аппаратные сценарии миграции остаются QA OPEN. Предварительный релиз для тестирования, не стабильный выпуск."
+          fi
+          if [[ "$GITHUB_REF" == 'refs/heads/integration/stack-candidate-20261129' ]]; then
+            tag="knowledge-integration-${GITHUB_RUN_NUMBER}-${short_sha}"
+            release_title="DPKS — интеграционный Android QA PreRelease #${GITHUB_RUN_NUMBER}"
+            notes="$(printf '%s\n' \
+              'DP Knowledge System — подписанная предварительная сборка для ручной проверки интеграционного кандидата PR #299. Не стабильный релиз и не разрешение на слияние в main.' \
+              '' \
+              '- Пакет: com.dpsmpx.dpks; предыдущие пользовательские данные не переносятся между разными именами пакета.' \
+              '- Интеграция Android UI, локальных знаний, журнала решений, M3, ручного SAF, EPUB/FB2/PDF/DOCX/TXT/Markdown/XHTML и проверяемых книжных ссылок.' \
+              '- Новый сценарий B-003: ручные закладки долгим нажатием из межкнижного поиска и подбора по вопросу; источник, точная позиция и цитата сверяются заново.' \
+              '- DPLearn остаётся отдельным приложением; только ручной SAF JSON одного выбранного источника. Автоматический Stage 21 backup по решению владельца отложен.' \
+              '- Python и Android JVM проверки; APK подписан и проверен apksigner, SHA-256, приватным ZIP-аудитом и холодным запуском на Android 15 эмуляторе до публикации.' \
+              '- Для тестирования используйте только специально созданные синтетические материалы, избегайте реальных хранилищ без отдельной резервной копии.' \
+              '- Краткая инструкция: docs/INTEGRATION_PRERELEASE_QA.md; расширенная матрица: docs/INTEGRATION_ACCEPTANCE.md.' \
+              '- Реальный UI/SAF, сертификат установленной старой версии, миграция, M3 на устройстве и доступность ещё не приняты. Предварительный выпуск не обновляет данные автоматически.' \
+              '- Исходники книг/заметок, приватные данные и скачиваемые веса моделей в APK не включены.' \
+              '' \
+              "Исходный коммит: ${GITHUB_SHA}.")"
           fi
           gh release create "$tag" "$APK_PATH" "$APK_PATH.sha256" "$GITHUB_WORKSPACE/dpks-update.json" \
             --repo "$GITHUB_REPOSITORY" \

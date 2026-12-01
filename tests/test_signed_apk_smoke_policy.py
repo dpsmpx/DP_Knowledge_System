@@ -14,12 +14,26 @@ class SignedApkSmokePolicyTests(unittest.TestCase):
     def test_same_signed_artifact_installed_before_publish(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")
         sign = workflow.index("- name: Align, sign and independently verify preview APK")
+        privacy = workflow.index("- name: Reject private data, keys and downloaded models in signed APK")
         smoke = workflow.index("- name: Verify AVD home, install and cold-launch the exact signed APK")
         publish = workflow.index("- name: Publish signed DP Knowledge APK")
+        self.assertLess(sign, privacy)
+        self.assertLess(privacy, smoke)
         self.assertLess(sign, smoke)
         self.assertLess(smoke, publish)
         self.assertIn('bash scripts/ci-android-signed-smoke.sh "$APK_PATH"', workflow)
+        self.assertIn('python3.11 scripts/ci_verify_apk_privacy.py "$APK_PATH"', workflow)
         self.assertIn('printf \'APK_PATH=%s\\n\' "$apk" >> "$GITHUB_ENV"', workflow)
+
+    def test_integration_preview_requires_exact_branch_and_is_not_stable(self):
+        workflow = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("- integration/stack-candidate-20261129", workflow)
+        self.assertIn("github.ref == 'refs/heads/integration/stack-candidate-20261129'", workflow)
+        self.assertIn("tag=\"knowledge-integration-${GITHUB_RUN_NUMBER}-${short_sha}\"", workflow)
+        self.assertIn("--target \"$GITHUB_SHA\"", workflow)
+        self.assertIn("--prerelease", workflow)
+        self.assertIn("docs/INTEGRATION_PRERELEASE_QA.md", workflow)
+        self.assertNotIn("refs/heads/main' ||", workflow)
 
     def test_emulator_smoke_is_fail_closed_and_does_not_use_debug_apk(self):
         script = SCRIPT.read_text(encoding="utf-8")

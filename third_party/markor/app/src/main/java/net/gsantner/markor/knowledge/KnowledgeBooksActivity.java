@@ -1336,13 +1336,15 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             final String[] labels = new String[passages.size()];
             for (int i = 0; i < passages.size(); i++) {
                 final KnowledgeBookText.Passage passage = passages.get(i);
-                labels[i] = passage.section + " · " + passage.unit + " " + passage.number;
+                labels[i] = passage.section + " · " + passage.unit + " " + passage.number
+                        + " · позиция " + (checked.passageIndices.get(i) + 1);
             }
             final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
                     .setTitle("Закладки · " + passages.size())
                     .setNegativeButton(android.R.string.cancel, null);
             if (labels.length > 0) dialog.setItems(labels,
-                    (ignored, index) -> showPassage(book, passages.get(index)));
+                    (ignored, index) -> showPassage(book, passages.get(index),
+                            checked.passageIndices.get(index)));
             else dialog.setMessage("Закладок с проверяемыми фрагментами пока нет. "
                     + "Удерживайте нужный фрагмент в списке результатов книги.");
             if (checked.staleCount > 0) {
