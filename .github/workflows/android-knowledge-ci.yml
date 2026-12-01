@@ -67,9 +67,23 @@ jobs:
           # Keep job logs compact enough for offline/mobile troubleshooting.
           # Preserve the full Gradle log only on the ephemeral CI runner.
           log="$RUNNER_TEMP/dpks-gradle-ci.log"
-          if ! ./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
-            :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
-            --no-daemon --no-parallel --max-workers=2 --stacktrace > "$log" 2>&1; then
+          run_gradle() {
+            ./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
+              :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
+              --no-daemon --no-parallel --max-workers=2 --stacktrace > "$log" 2>&1
+          }
+          result=0
+          run_gradle || result=$?
+          # One bounded retry only for a repository HTTP 429. Never retry
+          # compiler or test failures, and never turn a failed retry green.
+          if [ "$result" -ne 0 ] && grep -q 'Received status code 429 from server' "$log" \
+              && ! grep -qE '^> Task .*FAILED|Compilation failed|[[:space:]]error:' "$log"; then
+            echo '::warning::Dependency repository rate limit (HTTP 429); retrying once after 30 seconds'
+            sleep 30
+            result=0
+            run_gradle || result=$?
+          fi
+          if [ "$result" -ne 0 ]; then
             echo '::group::Compiler errors and failing Gradle tasks'
             grep -nE 'error:|Compilation failed|FAILURE:|What went wrong|Execution failed|^> Task .*FAILED' \
               "$log" | tail -n 90 || true

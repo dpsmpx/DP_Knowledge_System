@@ -20,10 +20,21 @@ buildscript {
     }
 
     repositories {
-        mavenCentral()
+        // AGP is published in Google Maven, not Maven Central. Resolve its
+        // group directly instead of letting an unrelated Central 429 abort
+        // configuration before Gradle reaches Google.
+        google {
+            content {
+                includeGroup('com.android.tools.build')
+            }
+        }
+        mavenCentral {
+            content {
+                excludeGroup('com.android.tools.build')
+            }
+        }
         maven { url 'https://maven.google.com' }
         maven { url "https://jitpack.io" }
-        google()
     }
 
     dependencies {

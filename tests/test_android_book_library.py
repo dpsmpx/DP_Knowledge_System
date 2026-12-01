@@ -636,13 +636,20 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn("void verifyBookSourceInNotebook(final File expectedNotebook,", hub)
         self.assertIn("notebook.getCanonicalFile().equals(expectedNotebook.getCanonicalFile())", hub)
         self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, relativePath, readSelectedNote(relativePath))", hub)
-        for boundary, end in (("previewClaimBatch", "KnowledgePythonBridge.previewClaimBatch"),
-                              ("commitClaimBatch", "KnowledgePythonBridge.acceptClaimBatch")):
+        for boundary, end in (("previewReviewedBatch", "KnowledgePythonBridge.previewReviewedBatch"),
+                              ("commitReviewedBatch", "KnowledgePythonBridge.acceptReviewedBatch")):
             start = hub.index("private void " + boundary + "(")
             location = hub.index(end, start)
             excerpt = hub[start:location]
             self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, path, markdown)", excerpt)
             self.assertIn("readSelectedNote(path)", excerpt)
+            self.assertLess(excerpt.index("readSelectedNote(path)"),
+                            excerpt.index("KnowledgeBookReviewGuard.verifyForReview(this, path, markdown)"))
+            self.assertIn("scanGeneration.get() != scan", excerpt)
+        self.assertIn("commitReviewedBatch(selections, preview, scan)", hub)
+        self.assertIn('item.put("role", selected.getString("role"))', hub)
+        self.assertIn('item.put("confidence", selected.getString("confidence"))', hub)
+        self.assertNotIn("KnowledgePythonBridge.acceptClaimBatch(", hub)
         for content, expected_count, first_bridge, confirm_bridge in (
                 (assessment, 2, "KnowledgePythonBridge.previewSourceAssessment",
                  "KnowledgePythonBridge.confirmSourceAssessment"),
