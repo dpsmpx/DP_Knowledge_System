@@ -1114,6 +1114,7 @@ public final class KnowledgeDeviceQaRunner {
             // PSS covers this entire app process; it is not the index's peak RAM.
             final long pssBeforeKiB = stress ? sampledProcessPssKiB() : -1L;
             final String thermalBefore = stress ? sampledThermalStatus() : "unavailable";
+            final String powerSaveBefore = stress ? sampledPowerSaveMode() : "unavailable";
             final long cpuBeforeMillis = stress ? Process.getElapsedCpuTime() : -1L;
             final long indexStart = SystemClock.elapsedRealtime();
             final KnowledgeLocalIndex.SyncResult first = testIndex.synchronize(vault, scan,
@@ -1122,6 +1123,7 @@ public final class KnowledgeDeviceQaRunner {
             final long cpuAfterMillis = stress ? Process.getElapsedCpuTime() : -1L;
             final long pssAfterKiB = stress ? sampledProcessPssKiB() : -1L;
             final String thermalAfter = stress ? sampledThermalStatus() : "unavailable";
+            final String powerSaveAfter = stress ? sampledPowerSaveMode() : "unavailable";
             ensureRunning();
             final String retrievalMetrics = stress
                     ? benchmarkSynthetic20kRetrieval(testIndex) : "";
@@ -1144,6 +1146,7 @@ public final class KnowledgeDeviceQaRunner {
                     throw new SyntheticMismatch("verdict=NONDETERMINISTIC_FTS_PAGING");
                 }
             }
+            final String pagingMetrics = stress ? benchmarkSynthetic20kPaging(testIndex) : "";
             final KnowledgeLocalIndex.IndexHealth readOnlyHealth = testIndex.healthReport();
             // This second connection is ONLY for a brand-new disposable QA DB.
             // The actual user index is never opened read/write by diagnostics.
@@ -1203,12 +1206,15 @@ public final class KnowledgeDeviceQaRunner {
                             + ", processPssAfterKiB=" + safeMetric(pssAfterKiB)
                             + ", thermalBefore=" + thermalBefore
                             + ", thermalAfter=" + thermalAfter
+                            + ", powerSaveBefore=" + powerSaveBefore
+                            + ", powerSaveAfter=" + powerSaveAfter
                             + ", processPssIsSampleNotPeak=true"
                     : "";
             return counts
                     + ", indexingMillis=" + indexMillis
                     + resourceMetrics
                     + retrievalMetrics
+                    + pagingMetrics
                     + (stress ? ", 20k target exercised" : ", incremental reuse verified")
                     + "; synthetic source hash unchanged; all fixtures confined to app cache";
         } finally {
@@ -1248,6 +1254,58 @@ public final class KnowledgeDeviceQaRunner {
                 + ", retrievalTrials=21, retrievalP50us=" + microseconds[10]
                 + ", retrievalP95us=" + microseconds[19]
                 + ", fixture=adversarial-two-token-only, noSemanticTruthClaim=true";
+    }
+
+    /** Two warmups and 21 measured first/last page pairs for the full 20k
+     * synthetic catalogue. Counts, offsets and boundary paths are checked on
+     * every call, so a fast but incorrect result cannot pass this benchmark.
+     */
+    private String benchmarkSynthetic20kPaging(final KnowledgeLocalIndex testIndex)
+            throws IOException {
+        final int pageSize = 60;
+        final int lastOffset = ((STRESS_NOTES - 1) / pageSize) * pageSize;
+        final long[][] microseconds = new long[2][21];
+        for (int attempt = -2; attempt < microseconds[0].length; attempt++) {
+            ensureRunning();
+            final long firstStart = SystemClock.elapsedRealtimeNanos();
+            final KnowledgeLocalIndex.SearchPage first = testIndex.searchPage("", 0, pageSize);
+            final long firstElapsed = SystemClock.elapsedRealtimeNanos() - firstStart;
+            if (first.total != STRESS_NOTES || first.offset != 0
+                    || first.nextOffset != pageSize || first.hits.size() != pageSize
+                    || !synthetic20kPath(0).equals(first.hits.get(0).relativePath)
+                    || !synthetic20kPath(pageSize - 1).equals(
+                            first.hits.get(pageSize - 1).relativePath)) {
+                throw new SyntheticMismatch("verdict=STRESS_PAGING_FIRST_MISMATCH");
+            }
+            ensureRunning();
+            final long lastStart = SystemClock.elapsedRealtimeNanos();
+            final KnowledgeLocalIndex.SearchPage last = testIndex.searchPage(
+                    "", STRESS_NOTES + pageSize, pageSize);
+            final long lastElapsed = SystemClock.elapsedRealtimeNanos() - lastStart;
+            if (last.total != STRESS_NOTES || last.offset != lastOffset
+                    || last.nextOffset != -1 || last.hits.size() != STRESS_NOTES - lastOffset
+                    || !synthetic20kPath(lastOffset).equals(last.hits.get(0).relativePath)
+                    || !synthetic20kPath(STRESS_NOTES - 1).equals(
+                            last.hits.get(last.hits.size() - 1).relativePath)) {
+                throw new SyntheticMismatch("verdict=STRESS_PAGING_LAST_MISMATCH");
+            }
+            if (attempt >= 0) {
+                microseconds[0][attempt] = Math.max(0, firstElapsed / 1_000L);
+                microseconds[1][attempt] = Math.max(0, lastElapsed / 1_000L);
+            }
+        }
+        Arrays.sort(microseconds[0]);
+        Arrays.sort(microseconds[1]);
+        return ", pagingTrials=21, pagingPageSize=60"
+                + ", pagingFirstP50us=" + microseconds[0][10]
+                + ", pagingFirstP95us=" + microseconds[0][19]
+                + ", pagingLastP50us=" + microseconds[1][10]
+                + ", pagingLastP95us=" + microseconds[1][19]
+                + ", pagingBoundaryPathsVerified=true";
+    }
+
+    private static String synthetic20kPath(final int index) {
+        return String.format(Locale.ROOT, "group-%03d/qa-%05d.md", index / 200, index);
     }
 
     /** Synthetic rename, complete/partial scan and cancellation regression. */
@@ -2835,6 +2893,17 @@ public final class KnowledgeDeviceQaRunner {
                 case PowerManager.THERMAL_STATUS_SHUTDOWN: return "shutdown";
                 default: return "unavailable";
             }
+        } catch (RuntimeException | LinkageError unavailable) {
+            return "unavailable";
+        }
+    }
+
+    /** Power saving mode is environment context, not a battery measurement. */
+    private String sampledPowerSaveMode() {
+        try {
+            final PowerManager manager = (PowerManager)
+                    context.getSystemService(Context.POWER_SERVICE);
+            return manager == null ? "unavailable" : manager.isPowerSaveMode() ? "on" : "off";
         } catch (RuntimeException | LinkageError unavailable) {
             return "unavailable";
         }

@@ -353,6 +353,31 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        "retrievalP50us=", "retrievalP95us=", "retrievalTrials=21"):
             self.assertIn(marker, qa)
 
+    def test_stress_20k_paging_benchmark_checks_both_boundaries_every_trial(self):
+        qa = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDeviceQaRunner.java").read_text()
+        self.assertIn('stress ? benchmarkSynthetic20kPaging(testIndex) : ""', qa)
+        self.assertIn('+ pagingMetrics', qa)
+        start = qa.index('private String benchmarkSynthetic20kPaging(')
+        end = qa.index('private static String synthetic20kPath(', start)
+        fixture = qa[start:end]
+        for marker in ('final int pageSize = 60;', 'new long[2][21]',
+                       'attempt = -2', 'ensureRunning();',
+                       'testIndex.searchPage("", 0, pageSize)',
+                       'testIndex.searchPage(', 'STRESS_NOTES + pageSize, pageSize',
+                       'first.total != STRESS_NOTES', 'first.nextOffset != pageSize',
+                       'last.total != STRESS_NOTES', 'last.offset != lastOffset',
+                       'last.nextOffset != -1', 'synthetic20kPath(lastOffset)',
+                       'synthetic20kPath(STRESS_NOTES - 1)',
+                       'STRESS_PAGING_FIRST_MISMATCH', 'STRESS_PAGING_LAST_MISMATCH',
+                       'Arrays.sort(microseconds[0])', 'Arrays.sort(microseconds[1])',
+                       'pagingTrials=21', 'pagingPageSize=60',
+                       'pagingFirstP50us=', 'pagingFirstP95us=',
+                       'pagingLastP50us=', 'pagingLastP95us=',
+                       'pagingBoundaryPathsVerified=true'):
+            self.assertIn(marker, fixture)
+        # Source paths are checked in memory but never added to the report.
+        self.assertNotIn('relativePath +', fixture)
+
     def test_stress_20k_samples_only_redacted_whole_process_resource_metrics(self):
         qa = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDeviceQaRunner.java").read_text()
         start = qa.index("final long pssBeforeKiB = stress ?")
@@ -371,8 +396,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        'Build.VERSION.SDK_INT < Build.VERSION_CODES.Q',
                        'processCpuMillis=', 'processPssBeforeKiB=',
                        'processPssAfterKiB=', 'thermalBefore=',
-                       'thermalAfter=', 'processPssIsSampleNotPeak=true',
-                       '"unavailable"', 'sampledThermalStatus()'):
+                       'thermalAfter=', 'powerSaveBefore=', 'powerSaveAfter=',
+                       'processPssIsSampleNotPeak=true',
+                       '"unavailable"', 'sampledThermalStatus()',
+                       'sampledPowerSaveMode()', 'manager.isPowerSaveMode()'):
             self.assertIn(marker, qa)
         self.assertNotIn('ActivityManager.getRunningAppProcesses()', qa)
         self.assertNotIn('getRunningTasks(', qa)
