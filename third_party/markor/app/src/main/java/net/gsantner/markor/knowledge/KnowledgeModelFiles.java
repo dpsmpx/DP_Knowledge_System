@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.RandomAccessFile;
 import java.nio.channels.FileLock;
+import java.nio.channels.FileLockInterruptionException;
 import java.nio.channels.OverlappingFileLockException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -180,6 +181,12 @@ final class KnowledgeModelFiles {
                 && !validHash(expectedSha256))) {
             throw new IOException("Invalid expected SHA-256");
         }
+        // FileChannel.lock() translates an already interrupted thread into
+        // FileLockInterruptionException. Preserve the public cancellation
+        // contract and avoid creating a disposable file in that case.
+        if (Thread.currentThread().isInterrupted()) {
+            throw new InterruptedIOException("Model import cancelled");
+        }
         final Format format = requestedFormat(originalName);
         requireAdditionalCapacity(0);
         final File pending = File.createTempFile("model-", ".part", directory);
@@ -257,6 +264,11 @@ final class KnowledgeModelFiles {
             if (!metadata.exists()) writeMetadata(metadata, entry);
             recorded = true;
             return entry;
+        } catch (FileLockInterruptionException cancelled) {
+            final InterruptedIOException interrupted =
+                    new InterruptedIOException("Model import cancelled");
+            interrupted.initCause(cancelled);
+            throw interrupted;
         } finally {
             // An interrupted/invalid import has no visible metadata entry.
             if (pending.exists()) pending.delete();
