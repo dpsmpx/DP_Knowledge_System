@@ -13,6 +13,9 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.Assert.*;
 
@@ -41,6 +44,10 @@ public class KnowledgeModelFilesTest {
             assertEquals(1, store.installed().size());
             final File orphan = new File(root, "model-previous-crash.part");
             assertTrue(orphan.createNewFile());
+            assertTrue("New part files must survive a concurrent list", orphan.exists());
+            assertEquals(1, store.installed().size());
+            assertTrue("Fresh temp file needs a lock-acquisition grace period", orphan.exists());
+            assertTrue(orphan.setLastModified(System.currentTimeMillis() - 120_000L));
             assertEquals(1, store.installed().size());
             assertFalse(orphan.exists());
 
@@ -55,6 +62,68 @@ public class KnowledgeModelFilesTest {
             assertTrue(store.delete(same));
             assertEquals(0, store.installed().size());
         } finally { cleanup(root); }
+    }
+
+    @Test public void listingThroughAnotherShelfCannotDeleteActiveModelImport()
+            throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-active-import").toFile();
+        final CountDownLatch firstChunk = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final AtomicReference<Throwable> failure = new AtomicReference<>();
+        final KnowledgeModelFiles writer = new KnowledgeModelFiles(root);
+        final KnowledgeModelFiles observer = new KnowledgeModelFiles(root);
+        final Thread importThread = new Thread(() -> {
+            try {
+                writer.importFile(new ByteArrayInputStream(gguf()), "live.gguf",
+                        KnowledgeModelPolicy.Role.GENERATION, "", written -> {
+                            firstChunk.countDown();
+                            try {
+                                if (!release.await(10, TimeUnit.SECONDS)) {
+                                    throw new IllegalStateException("Timed out waiting for list");
+                                }
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new IllegalStateException(interrupted);
+                            }
+                        });
+            } catch (Throwable problem) {
+                failure.set(problem);
+            }
+        }, "dpks-active-model-import-test");
+        importThread.start();
+        try {
+            try {
+                assertTrue("Import did not reach a partial write",
+                        firstChunk.await(10, TimeUnit.SECONDS));
+                final File[] partials = root.listFiles((dir, name) ->
+                        name.startsWith("model-") && name.endsWith(".part"));
+                assertNotNull(partials);
+                assertEquals(1, partials.length);
+                assertTrue(partials[0].length() > 0);
+                // Age the file while its real writer still holds the OS lock.
+                assertTrue(partials[0].setLastModified(System.currentTimeMillis() - 120_000L));
+                assertTrue(observer.installed().isEmpty());
+                assertTrue("Cross-instance cleanup removed an active transfer", partials[0].exists());
+            } finally {
+                release.countDown();
+                importThread.join(10_000L);
+            }
+            assertFalse("Model import worker never finished", importThread.isAlive());
+            if (failure.get() != null) {
+                throw new AssertionError("Import failed during concurrent list", failure.get());
+            }
+            assertEquals(1, observer.installed().size());
+            assertEquals(64, observer.installed().get(0).bytes);
+            final File[] leftovers = root.listFiles((dir, name) ->
+                    name.startsWith("model-") && name.endsWith(".part"));
+            assertNotNull(leftovers);
+            assertEquals(0, leftovers.length);
+        } finally {
+            release.countDown();
+            if (importThread.isAlive()) importThread.interrupt();
+            importThread.join(2_000L);
+            if (!importThread.isAlive()) cleanup(root);
+        }
     }
 
     @Test public void corruptAndUnknownFilesNeverAppearAsInstalled() throws Exception {

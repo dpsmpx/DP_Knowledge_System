@@ -9,6 +9,9 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -26,6 +29,7 @@ import java.util.Locale;
 final class KnowledgeModelFiles {
     private static final int MAGIC = 0x44504d31; // DPM1
     private static final long MIN_FREE_BYTES = 16L * 1024L * 1024L;
+    private static final long TEMP_FILE_GRACE_MS = 60_000L;
     private static final int BUFFER_BYTES = 64 * 1024;
     static final int MAX_ZERO_READS = 32;
     private final File directory;
@@ -181,7 +185,10 @@ final class KnowledgeModelFiles {
         final File pending = File.createTempFile("model-", ".part", directory);
         File createdBlob = null;
         boolean recorded = false;
-        try {
+        // A second shelf instance can list models while this import is active.
+        // Hold an OS file lock through final registration, not just the write.
+        try (RandomAccessFile ownership = new RandomAccessFile(pending, "rw");
+             FileLock active = ownership.getChannel().lock()) {
             final MessageDigest digest;
             try {
                 digest = MessageDigest.getInstance("SHA-256");
@@ -392,7 +399,8 @@ final class KnowledgeModelFiles {
 
     private void writeMetadata(final File destination, final Entry entry) throws IOException {
         final File temporary = File.createTempFile("entry-", ".part", directory);
-        try {
+        try (RandomAccessFile ownership = new RandomAccessFile(temporary, "rw");
+             FileLock active = ownership.getChannel().lock()) {
             try (FileOutputStream stream = new FileOutputStream(temporary);
                  DataOutputStream output = new DataOutputStream(stream)) {
                 output.writeInt(MAGIC);
@@ -419,9 +427,9 @@ final class KnowledgeModelFiles {
             final String name = file.getName();
             if ((name.startsWith("model-") || name.startsWith("entry-"))
                     && name.endsWith(".part") && file.isFile()) {
-                // Only our disposable transfer/metadata files. A process kill
-                // bypasses finally; never leave their space allocated forever.
-                file.delete();
+                // A process kill leaves an unlocked orphan. Another shelf
+                // instance must never delete a live import while listing.
+                discardAbandonedTemporary(file);
                 continue;
             }
             if (!name.matches("[0-9a-f]{64}-(EMBEDDING|GENERATION|RERANKING|PERSONALIZATION)\\.meta")
@@ -446,6 +454,19 @@ final class KnowledgeModelFiles {
         result.sort(Comparator.comparing((Entry item) -> item.role.name())
                 .thenComparing(item -> item.name).thenComparing(item -> item.sha256));
         return Collections.unmodifiableList(result);
+    }
+
+    private static void discardAbandonedTemporary(final File file) {
+        // Protect the narrow interval between createTempFile and lock().
+        // The grace period also avoids deleting new files on a coarse clock.
+        final long age = System.currentTimeMillis() - file.lastModified();
+        if (age < TEMP_FILE_GRACE_MS) return;
+        try (RandomAccessFile ownership = new RandomAccessFile(file, "rw");
+             FileLock unused = ownership.getChannel().tryLock()) {
+            if (unused != null) file.delete();
+        } catch (IOException | OverlappingFileLockException busy) {
+            // Active on this/another shelf, or unavailable: leave it intact.
+        }
     }
 
     synchronized boolean delete(final Entry entry) throws IOException {

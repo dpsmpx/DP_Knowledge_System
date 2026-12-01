@@ -644,6 +644,18 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                            'repeatedHttp416NeverLoopsForever'):
             self.assertIn(regression, jvm)
 
+    def test_m1_active_import_is_not_pruned_by_another_shelf_instance(self):
+        model = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeModelFiles.java").read_text()
+        jvm = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+               "KnowledgeModelFilesTest.java").read_text()
+        for marker in ('TEMP_FILE_GRACE_MS', 'new RandomAccessFile(pending, "rw")',
+                       'new RandomAccessFile(temporary, "rw")',
+                       'ownership.getChannel().lock()', 'discardAbandonedTemporary(file)',
+                       'ownership.getChannel().tryLock()', 'OverlappingFileLockException'):
+            self.assertIn(marker, model)
+        self.assertIn('listingThroughAnotherShelfCannotDeleteActiveModelImport', jvm)
+        self.assertIn('Cross-instance cleanup removed an active transfer', jvm)
+
     def test_m1_model_package_readiness_is_not_inferred_from_weight_file(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         contract = (folder / "KnowledgeModelPackageContract.java").read_text()
