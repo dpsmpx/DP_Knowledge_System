@@ -158,6 +158,8 @@ jobs:
       - name: Verify AVD home, install and cold-launch the exact signed APK on Android 15
         shell: bash
         timeout-minutes: 20
+        # The smoke script has bounded EXIT cleanup: an unresponsive QEMU
+        # process must never turn an already observed install PASS into timeout.
         run: bash scripts/ci-android-signed-smoke.sh "$APK_PATH"
 
       - name: Generate portable update manifest for the exact signed APK

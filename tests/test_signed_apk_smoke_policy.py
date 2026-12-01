@@ -64,6 +64,34 @@ class SignedApkSmokePolicyTests(unittest.TestCase):
             self.assertNotEqual(0, missing.returncode)
             self.assertIn("Signed APK missing or empty", missing.stdout)
 
+    def test_completed_signed_smoke_cleanup_cannot_wait_forever_on_qemu(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+        cleanup = script.split("cleanup() {", 1)[1].split("\ntrap cleanup EXIT", 1)[0]
+        self.assertIn("timeout --kill-after=2s 5s adb emu kill", cleanup)
+        self.assertIn('kill -KILL "$emulator_pid"', cleanup)
+        self.assertNotIn('wait "$emulator_pid"', cleanup)
+
+        # Simulate a QEMU process that ignores SIGTERM, as seen after the
+        # signed #36 install/cold-start PASS. Cleanup must finish promptly.
+        harness = """set -euo pipefail
+timeout() { return 0; }
+cleanup() {""" + cleanup + """
+smoke_passed=true
+emulator_log=/dev/null
+bash -c 'trap "" TERM; while :; do sleep 1; done' &
+emulator_pid=$!
+sleep 0.15
+cleanup
+echo CLEANUP_DONE
+"""
+        try:
+            run = subprocess.run(["bash", "-c", harness], capture_output=True,
+                                 text=True, timeout=5)
+        except subprocess.TimeoutExpired as stuck:
+            self.fail(f"Signed emulator cleanup blocked past its budget: {stuck}")
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertIn("CLEANUP_DONE", run.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

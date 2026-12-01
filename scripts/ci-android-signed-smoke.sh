@@ -50,9 +50,14 @@ cleanup() {
     tail -n 60 "$emulator_log"
     echo '::endgroup::'
   fi
-  timeout 15 adb emu kill > /dev/null 2>&1 || true
+  timeout --kill-after=2s 5s adb emu kill > /dev/null 2>&1 || true
   kill "$emulator_pid" 2> /dev/null || true
-  wait "$emulator_pid" 2> /dev/null || true
+  # A QEMU process may refuse to exit after a successful cold-launch PASS.
+  # Never block the EXIT trap on `wait`: the entire signed release gate used
+  # to time out here even after the install/launch check had passed.
+  if kill -0 "$emulator_pid" 2>/dev/null; then
+    kill -KILL "$emulator_pid" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 
