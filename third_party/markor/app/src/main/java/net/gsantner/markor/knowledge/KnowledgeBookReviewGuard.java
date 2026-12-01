@@ -19,6 +19,9 @@ public final class KnowledgeBookReviewGuard {
     private static final String OUTLINE_HEADER = "# Черновик структурного конспекта книги\n\n";
     private static final String COMPARISON_HEADER = "# Черновик сравнения книг\n\n";
     private static final String STUDY_CARD_HEADER = "# Учебная карточка по книге\n\n";
+    private static final String QUESTION_HEADER = "# Рабочий лист: вопрос по книге\n\n";
+    private static final String LIBRARY_QUESTION_HEADER =
+            "# Рабочий лист: вопрос по нескольким книгам\n\n";
 
     private KnowledgeBookReviewGuard() { }
 
@@ -27,12 +30,15 @@ public final class KnowledgeBookReviewGuard {
         if (markdown != null && (markdown.startsWith(QUOTE_HEADER)
                 || markdown.startsWith(OUTLINE_HEADER)
                 || markdown.startsWith(COMPARISON_HEADER)
-                || markdown.startsWith(STUDY_CARD_HEADER))) return true;
+                || markdown.startsWith(STUDY_CARD_HEADER)
+                || markdown.startsWith(QUESTION_HEADER)
+                || markdown.startsWith(LIBRARY_QUESTION_HEADER))) return true;
         if (path == null) return false;
         final String filename = new File(path).getName();
         return filename.startsWith("book-quote-") || filename.startsWith("book-review-")
                 || filename.startsWith("book-note-") || filename.startsWith("book-outline-")
-                || filename.startsWith("book-compare-") || filename.startsWith("book-card-");
+                || filename.startsWith("book-compare-") || filename.startsWith("book-card-")
+                || filename.startsWith("book-question-");
     }
 
     /** Called on the background worker; PDF support must be initialized in this Activity too. */

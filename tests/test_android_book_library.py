@@ -10,6 +10,31 @@ RES = ROOT / "third_party/markor/app/src/main/res"
 
 
 class AndroidBookLibraryTests(unittest.TestCase):
+    def test_question_worksheets_are_non_authoritative_at_book_review_boundary(self):
+        guard = (JAVA / "KnowledgeBookReviewGuard.java").read_text()
+        junit = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge"
+                 / "KnowledgeBookReviewGuardTest.java").read_text()
+        for invariant in ('"# Рабочий лист: вопрос по книге\\n\\n"',
+                          '"# Рабочий лист: вопрос по нескольким книгам\\n\\n"',
+                          'filename.startsWith("book-question-")',
+                          'KnowledgeBookNoteLink.findGeneratedCitation(markdown)',
+                          'markdown.startsWith(literalQuote)'):
+            self.assertIn(invariant, guard)
+        self.assertIn("questionWorksheetsCannotBypassBookEvidenceReview", junit)
+        self.assertIn('reject(store, "renamed-multiple.md", library)', junit)
+        self.assertIn('reject(store, "renamed-single.md", single)', junit)
+
+    def test_cross_book_identical_excerpts_are_flagged_without_semantic_claims(self):
+        worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
+        junit = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge"
+                 / "KnowledgeBookLibraryQuestionWorksheetTest.java").read_text()
+        for invariant in ("appendExactExcerptDuplicates(note, selected)",
+                          "selected.get(i).passage.text.equals(selected.get(j).passage.text)",
+                          "Дословные повторы выбранных выдержек",
+                          "разные тексты также не доказывают независимость"):
+            self.assertIn(invariant, worksheet)
+        self.assertIn("identicalChosenExcerptsWarnWithoutClaimingIndependentEvidence", junit)
+
     def test_cross_book_preview_and_export_reverify_unselected_sources_at_completion(self):
         worksheet = (JAVA / "KnowledgeBookLibraryQuestionWorksheet.java").read_text()
         junit = (ROOT / "third_party/markor/app/src/test/java/net/gsantner/markor/knowledge"

@@ -342,6 +342,28 @@ public class KnowledgeBookLibraryQuestionWorksheetTest {
         assertFalse(changed.contains("**Ответ ИИ:**"));
     }
 
+    @Test public void identicalChosenExcerptsWarnWithoutClaimingIndependentEvidence()
+            throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("repeat-excerpt"));
+        final KnowledgeBookStore.Book a = imported(store, "A.md", "# A\nЭнергия внутри.");
+        final KnowledgeBookStore.Book b = imported(store, "B.md",
+                "# B\nЭнергия другая.\nЭнергия внутри.");
+        final List<KnowledgeBookStore.Book> books = Arrays.asList(a, b);
+        final String defaultSheet = KnowledgeBookLibraryQuestionWorksheet.markdown(store,
+                books, "энергия", Arrays.asList(a.file.getName(), b.file.getName()));
+        assertTrue(defaultSheet.contains("## Дословные повторы выбранных выдержек"));
+        assertTrue(defaultSheet.contains("**Посимвольных повторов:** нет."));
+
+        final String repeatedSheet = KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(
+                store, books, "энергия", Arrays.asList(
+                        new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(a.file.getName(), 0),
+                        new KnowledgeBookLibraryQuestionWorksheet.PassageChoice(b.file.getName(), 1)));
+        assertTrue(repeatedSheet.contains("Источники 1 и 2: полностью одинаковая выбранная выдержка"));
+        assertTrue(repeatedSheet.contains("разные тексты также не доказывают независимость"));
+        assertFalse(repeatedSheet.contains("**Посимвольных повторов:** нет."));
+        assertTrue(repeatedSheet.contains("**Представлено в листе:** по одному вручную выбранному"));
+    }
+
     @Test public void nextReadingOffersOneVerifiedLinkWithoutPromotingAnotherCitation()
             throws Exception {
         final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("next-reading"));

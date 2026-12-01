@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import static org.junit.Assert.*;
 
@@ -115,6 +116,31 @@ public class KnowledgeBookReviewGuardTest {
         reject(store, KnowledgeBookStudyCard.suggestedName(
                 book.file.getName().substring(0, 64), passage(book)), card);
         reject(store, "renamed-card.md", card);
+    }
+
+    @Test public void questionWorksheetsCannotBypassBookEvidenceReview() throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book a = importBook(store);
+        final String hash = a.file.getName().substring(0, 64);
+        final String single = KnowledgeBookQuestionWorksheet.markdown(a.title, hash,
+                KnowledgeBookReader.extract(a.file, a.extension), "абзац", 0);
+        reject(store, KnowledgeBookQuestionWorksheet.suggestedName(hash, "абзац", 0), single);
+        reject(store, "renamed-single.md", single);
+
+        final KnowledgeBookStore.Book b = store.importBook(new ByteArrayInputStream(
+                "Другой абзац из второй книги.".getBytes(StandardCharsets.UTF_8)), "Вторая.md");
+        final String library = KnowledgeBookLibraryQuestionWorksheet.markdown(store,
+                Arrays.asList(a, b), "абзац", Arrays.asList(a.file.getName(), b.file.getName()));
+        reject(store, KnowledgeBookLibraryQuestionWorksheet.suggestedName("абзац",
+                Arrays.asList(a.file.getName(), b.file.getName())), library);
+        reject(store, "renamed-multiple.md", library);
+
+        // Even editing away the generated title cannot make the reserved filename
+        // silently become an ordinary note in the manual decision workflow.
+        reject(store, "book-question-manual.md", "Свободный ответ без цитаты");
+        reject(store, "book-question-library-test.md", "Свободный ответ без цитаты");
+        assertFalse(KnowledgeBookReviewGuard.isBookGenerated("independent.md",
+                "Мои собственные вопросы к книге без шаблона и ссылок."));
     }
 
     @Test public void quotedBookUriCannotShadowCanonicalCitationLink() throws Exception {

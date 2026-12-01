@@ -225,6 +225,7 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
         appendLiteralCoverage(note, selected, terms);
         appendExtractedBookCoverage(note, selected, extractedBookWords,
                 suggestedReading, terms);
+        appendExactExcerptDuplicates(note, selected);
 
         for (int i = 0; i < selected.size(); i++) {
             final KnowledgeBookLibraryQuestionEvidence.Hit hit = selected.get(i);
@@ -302,6 +303,28 @@ public final class KnowledgeBookLibraryQuestionWorksheet {
                 KnowledgeBookQuestionEvidence.find(extracted, question);
         store.verify(book); // Reject a source replaced while extracting/ranking the passages.
         return local;
+    }
+
+    /** Same literal excerpt in two files is not two proven independent sources. */
+    private static void appendExactExcerptDuplicates(final StringBuilder note,
+            final List<KnowledgeBookLibraryQuestionEvidence.Hit> selected) {
+        note.append("## Дословные повторы выбранных выдержек\n\n")
+                .append("Сравнивается только **весь извлечённый текст** каждой вручную ")
+                .append("выбранной выдержки, посимвольно, без нормализации или ИИ. ")
+                .append("Одинаковые тексты не доказывают независимость изданий, авторов ")
+                .append("или свидетельств; разные тексты также не доказывают независимость.\n\n");
+        int repeats = 0;
+        for (int i = 0; i < selected.size(); i++) {
+            for (int j = i + 1; j < selected.size(); j++) {
+                if (!selected.get(i).passage.text.equals(selected.get(j).passage.text)) continue;
+                repeats++;
+                note.append("- Источники ").append(i + 1).append(" и ").append(j + 1)
+                        .append(": полностью одинаковая выбранная выдержка. ")
+                        .append("Проверить происхождение и контекст вручную.\n");
+            }
+        }
+        if (repeats == 0) note.append("**Посимвольных повторов:** нет.\n");
+        note.append('\n');
     }
 
     /** This reports only one verified excerpt per selected book, never claims book-wide absence. */
