@@ -97,6 +97,35 @@ public class KnowledgeBookReviewGuardTest {
         reject(store, "book-review-repeat.md", markdown);
     }
 
+    @Test public void indexedCanonicalQuotesPermitVerifiedRepeatsAndLegacyNotesRemainReadable()
+            throws Exception {
+        final KnowledgeBookStore store = store();
+        final KnowledgeBookStore.Book repeated = store.importBook(new ByteArrayInputStream(
+                ("# Повтор\nТезис.\n# Повтор\nТезис.\n# Иной\nСовсем другой текст.")
+                        .getBytes(StandardCharsets.UTF_8)), "Книга.md");
+        final String sha = repeated.file.getName().substring(0, 64);
+        final KnowledgeBookText.Result text = KnowledgeBookReader.extract(
+                repeated.file, repeated.extension);
+        assertEquals(3, text.passages.size());
+        for (int index = 0; index < 2; index++) {
+            final String markdown = KnowledgeBookDecisionDraft.markdown(repeated.title, sha,
+                    text.passages.get(index), index, "Моя гипотеза", "Проверить автора");
+            assertTrue(markdown.contains("&p=" + index + ")"));
+            assertTrue(KnowledgeBookReviewGuard.verify(store,
+                    "book-review-duplicate-i" + index + ".md", markdown));
+            reject(store, "book-review-duplicate.md", markdown.replace(
+                    "&p=" + index + ")", "&p=2)"));
+            reject(store, "book-review-duplicate.md", markdown.replace(
+                    "Тезис.", "Подложный текст."));
+        }
+        final KnowledgeBookStore.Book unique = importBook(store);
+        assertTrue(KnowledgeBookReviewGuard.verify(store, "book-review-old.md", draft(unique)));
+        assertTrue(KnowledgeBookReviewGuard.verify(store, "book-review-new.md",
+                KnowledgeBookDecisionDraft.markdown(unique.title,
+                        unique.file.getName().substring(0, 64), passage(unique), 0,
+                        "Моя гипотеза", "Проверить автора")));
+    }
+
     @Test public void unrelatedNotesAndOrdinaryBookLinksAreNotReclassified() throws Exception {
         final KnowledgeBookStore store = store();
         final KnowledgeBookStore.Book book = importBook(store);
@@ -133,6 +162,11 @@ public class KnowledgeBookReviewGuardTest {
         reject(store, KnowledgeBookStudyCard.suggestedName(
                 book.file.getName().substring(0, 64), passage(book)), card);
         reject(store, "renamed-card.md", card);
+        final String indexedCard = KnowledgeBookStudyCard.markdown(book.title,
+                book.file.getName().substring(0, 64), passage(book), 0,
+                "Каков смысл абзаца?", "Мой неподтверждённый ответ");
+        reject(store, "book-card-indexed-i0.md", indexedCard);
+        reject(store, "renamed-indexed-card.md", indexedCard);
     }
 
     @Test public void questionWorksheetsCannotBypassBookEvidenceReview() throws Exception {

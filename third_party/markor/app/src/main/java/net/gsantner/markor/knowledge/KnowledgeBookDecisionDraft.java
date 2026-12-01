@@ -15,9 +15,16 @@ public final class KnowledgeBookDecisionDraft {
     public static String markdown(final String bookTitle, final String originalSha256,
                                   final KnowledgeBookText.Passage passage,
                                   final String claim, final String checks) throws IOException {
+        return markdown(bookTitle, originalSha256, passage, -1, claim, checks);
+    }
+
+    public static String markdown(final String bookTitle, final String originalSha256,
+                                  final KnowledgeBookText.Passage passage, final int passageIndex,
+                                  final String claim, final String checks) throws IOException {
         final String userClaim = validatedClaim(claim);
         final String userChecks = validatedChecks(checks);
-        final String quote = KnowledgeBookCitation.markdown(bookTitle, originalSha256, passage);
+        final String quote = KnowledgeBookCitation.markdown(
+                bookTitle, originalSha256, passage, passageIndex);
         final StringBuilder result = new StringBuilder(quote.length()
                 + userClaim.length() * 2 + userChecks.length() * 2 + 350);
         result.append(quote)
@@ -43,6 +50,13 @@ public final class KnowledgeBookDecisionDraft {
     public static String suggestedName(final String originalSha256,
                                        final KnowledgeBookText.Passage passage) throws IOException {
         return KnowledgeBookCitation.suggestedName(originalSha256, passage)
+                .replaceFirst("^book-quote-", "book-review-");
+    }
+
+    public static String suggestedName(final String originalSha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       final int passageIndex) throws IOException {
+        return KnowledgeBookCitation.suggestedName(originalSha256, passage, passageIndex)
                 .replaceFirst("^book-quote-", "book-review-");
     }
 

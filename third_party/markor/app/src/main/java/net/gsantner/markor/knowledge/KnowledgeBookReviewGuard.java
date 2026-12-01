@@ -68,7 +68,7 @@ public final class KnowledgeBookReviewGuard {
                 final KnowledgeBookText.Passage passage = KnowledgeBookNoteLink.findVerifiedPassage(
                         KnowledgeBookReader.extract(book.file, book.extension), reference);
                 final String literalQuote = KnowledgeBookCitation.markdown(book.title,
-                        reference.originalSha256, passage);
+                        reference.originalSha256, passage, reference.passageIndex);
                 if (!markdown.startsWith(literalQuote)) {
                     throw new SourceVerificationException("Quoted text or its locator changed");
                 }

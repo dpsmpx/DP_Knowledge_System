@@ -513,8 +513,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
         for invariant in ("chooseNoteType(book, part)", "promptAnnotation(book, passage)",
                           "KnowledgeBookAnnotation.validatedText(value)",
-                          "KnowledgeBookAnnotation.markdown(title, sha256, passage, annotation)",
-                          "KnowledgeBookAnnotation.suggestedName(sha256, passage)",
+                          "KnowledgeBookAnnotation.markdown(title, sha256, passage, index, annotation)",
+                          "KnowledgeBookAnnotation.suggestedName(sha256, passage, index)",
                           "KnowledgeNotesMode.isPrivate(this)",
                           "KnowledgeBookQuoteTransfer.stage(",
                           "Intent.ACTION_CREATE_DOCUMENT", "store.verify(book)",
@@ -563,8 +563,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "promptDecisionDraft(book, passage)",
                           "KnowledgeBookDecisionDraft.validatedClaim(userClaim)",
                           "KnowledgeBookDecisionDraft.validatedChecks(userChecks)",
-                          "KnowledgeBookDecisionDraft.markdown(title, sha256, passage, userClaim, checks)",
-                          "KnowledgeBookDecisionDraft.suggestedName(sha256, passage)",
+                          "KnowledgeBookDecisionDraft.markdown(title, sha256, passage,",
+                          "KnowledgeBookDecisionDraft.suggestedName(sha256, passage, index)",
                           "sendCitationToPrivate(book, passage,", "Intent.ACTION_CREATE_DOCUMENT",
                           "clearAnnotationDraft();", "@Override protected void onStop()"):
             self.assertIn(invariant, books)
@@ -596,6 +596,19 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertNotIn("KnowledgeBookNoteLink.findFirst(markdown)", guard)
         self.assertNotIn("SharedPreferences", guard)
         self.assertIn("R.string.knowledge_book_source_unverified", hub)
+
+    def test_new_canonical_citations_use_verified_v2_while_old_notes_stay_v1(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        citation = (JAVA / "KnowledgeBookCitation.java").read_text()
+        guard = (JAVA / "KnowledgeBookReviewGuard.java").read_text()
+        self.assertIn('KnowledgeBookCitation.verifiedIndex(', books)
+        self.assertIn('KnowledgeBookReader.extract(book.file, book.extension), passage, hint)', books)
+        self.assertIn('return verifiedNote(book, passage, hint, annotation, userClaim, checks)', books)
+        self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(', citation)
+        self.assertIn('return markdown(bookTitle, sha256, quote, -1)', citation)
+        self.assertIn('KnowledgeBookNoteLink.create(sha256, quote, passageIndex)', citation)
+        self.assertIn('reference.originalSha256, passage, reference.passageIndex', guard)
+        self.assertIn('"-i" + passageIndex + ".md"', citation)
 
     def test_book_source_guard_also_covers_batch_acceptance_and_provenance_journals(self):
         hub = (JAVA / "KnowledgeHubActivity.java").read_text()

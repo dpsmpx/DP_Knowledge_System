@@ -31,10 +31,17 @@ public final class KnowledgeBookStudyCard {
     public static String markdown(final String bookTitle, final String sha256,
                                   final KnowledgeBookText.Passage passage,
                                   final String question, final String answer) throws IOException {
+        return markdown(bookTitle, sha256, passage, -1, question, answer);
+    }
+
+    public static String markdown(final String bookTitle, final String sha256,
+                                  final KnowledgeBookText.Passage passage, final int passageIndex,
+                                  final String question, final String answer) throws IOException {
         final String cleanQuestion = validatedQuestion(question);
         final String cleanAnswer = validatedAnswer(answer);
         // Canonical, immutable quotation is kept separate from the user's unverified answer.
-        final String citation = KnowledgeBookCitation.markdown(bookTitle, sha256, passage);
+        final String citation = KnowledgeBookCitation.markdown(
+                bookTitle, sha256, passage, passageIndex);
         final StringBuilder note = new StringBuilder();
         note.append("# Учебная карточка по книге\n\n")
                 .append("> Вопрос и ответ написаны пользователем, не созданы ИИ ")
@@ -63,6 +70,13 @@ public final class KnowledgeBookStudyCard {
     public static String suggestedName(final String sha256,
                                        final KnowledgeBookText.Passage passage) throws IOException {
         return KnowledgeBookCitation.suggestedName(sha256, passage)
+                .replaceFirst("^book-quote-", "book-card-");
+    }
+
+    public static String suggestedName(final String sha256,
+                                       final KnowledgeBookText.Passage passage,
+                                       final int passageIndex) throws IOException {
+        return KnowledgeBookCitation.suggestedName(sha256, passage, passageIndex)
                 .replaceFirst("^book-quote-", "book-card-");
     }
 }

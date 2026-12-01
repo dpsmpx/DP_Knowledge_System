@@ -14,8 +14,15 @@ public final class KnowledgeBookAnnotation {
     public static String markdown(final String bookTitle, final String originalSha256,
                                   final KnowledgeBookText.Passage source,
                                   final String userText) throws IOException {
+        return markdown(bookTitle, originalSha256, source, -1, userText);
+    }
+
+    public static String markdown(final String bookTitle, final String originalSha256,
+                                  final KnowledgeBookText.Passage source,
+                                  final int passageIndex, final String userText) throws IOException {
         final String clean = validatedText(userText);
-        final String citation = KnowledgeBookCitation.markdown(bookTitle, originalSha256, source);
+        final String citation = KnowledgeBookCitation.markdown(
+                bookTitle, originalSha256, source, passageIndex);
         final StringBuilder result = new StringBuilder(citation.length() + clean.length() * 2 + 50);
         result.append(citation).append("\n## Моя аннотация\n\n");
         final String normalized = clean.replace("\r\n", "\n").replace('\r', '\n');
@@ -32,6 +39,13 @@ public final class KnowledgeBookAnnotation {
     public static String suggestedName(final String originalSha256,
                                        final KnowledgeBookText.Passage source) throws IOException {
         return KnowledgeBookCitation.suggestedName(originalSha256, source)
+                .replaceFirst("^book-quote-", "book-note-");
+    }
+
+    public static String suggestedName(final String originalSha256,
+                                       final KnowledgeBookText.Passage source,
+                                       final int passageIndex) throws IOException {
+        return KnowledgeBookCitation.suggestedName(originalSha256, source, passageIndex)
                 .replaceFirst("^book-quote-", "book-note-");
     }
 

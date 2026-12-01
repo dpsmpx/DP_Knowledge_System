@@ -12,6 +12,13 @@ public final class KnowledgeBookCitation {
 
     public static String markdown(final String bookTitle, final String sha256,
                                   final KnowledgeBookText.Passage quote) throws IOException {
+        return markdown(bookTitle, sha256, quote, -1);
+    }
+
+    /** New citations use an exact extracted position; -1 retains the legacy v1 format. */
+    public static String markdown(final String bookTitle, final String sha256,
+                                  final KnowledgeBookText.Passage quote,
+                                  final int passageIndex) throws IOException {
         validate(sha256, quote);
         if (bookTitle == null || bookTitle.isEmpty() || bookTitle.length() > 250
                 || quote.section == null || quote.section.length() > 500
@@ -38,11 +45,32 @@ public final class KnowledgeBookCitation {
                 .append(":** ").append(quote.number)
                 .append("\n**SHA-256 оригинала:** `").append(sha256).append("`\n")
                 .append("\n[Открыть источник и проверить цитату в DPKS](")
-                .append(KnowledgeBookNoteLink.create(sha256, quote)).append(")\n");
+                .append(passageIndex == -1
+                        ? KnowledgeBookNoteLink.create(sha256, quote)
+                        : KnowledgeBookNoteLink.create(sha256, quote, passageIndex))
+                .append(")\n");
         if (result.toString().getBytes(StandardCharsets.UTF_8).length > 96_000) {
             throw new IOException("Citation Markdown is too large");
         }
         return result.toString();
+    }
+
+    /** Resolve an exact position in a freshly verified extraction, never choose a duplicate. */
+    static int verifiedIndex(final String sha256, final KnowledgeBookText.Result extracted,
+                             final KnowledgeBookText.Passage requested,
+                             final int knownIndex) throws IOException {
+        if (extracted == null || requested == null || knownIndex < -1) {
+            throw new IOException("Missing verified citation position");
+        }
+        final String uri = knownIndex < 0
+                ? KnowledgeBookNoteLink.create(sha256, requested)
+                : KnowledgeBookNoteLink.create(sha256, requested, knownIndex);
+        final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(uri);
+        final KnowledgeBookText.Passage found = KnowledgeBookNoteLink.findVerifiedPassage(
+                extracted, reference);
+        final int index = knownIndex < 0 ? extracted.passages.indexOf(found) : knownIndex;
+        if (index < 0) throw new IOException("Citation missing in verified extraction");
+        return index;
     }
 
     public static String suggestedName(final String sha256,
@@ -58,6 +86,17 @@ public final class KnowledgeBookCitation {
                 : "код".equals(quote.unit) ? "-code" + quote.number
                 : "-p" + quote.number;
         return "book-quote-" + sha256.substring(0, 12) + locator + ".md";
+    }
+
+    /** Position suffix avoids collisions between otherwise identical extracted fragments. */
+    public static String suggestedName(final String sha256,
+                                       final KnowledgeBookText.Passage quote,
+                                       final int passageIndex) throws IOException {
+        final String legacy = suggestedName(sha256, quote);
+        if (passageIndex < 0 || passageIndex > 9_999) {
+            throw new IOException("Invalid indexed citation filename");
+        }
+        return legacy.substring(0, legacy.length() - 3) + "-i" + passageIndex + ".md";
     }
 
     private static void validate(final String sha256, final KnowledgeBookText.Passage quote)

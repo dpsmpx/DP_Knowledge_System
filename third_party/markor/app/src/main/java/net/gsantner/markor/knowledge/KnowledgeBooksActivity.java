@@ -417,6 +417,16 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
     }
 
+    private static final class PreparedBookNote {
+        final String markdown;
+        final String filename;
+
+        PreparedBookNote(final String markdown, final String filename) {
+            this.markdown = markdown;
+            this.filename = filename;
+        }
+    }
+
     private void open(final KnowledgeBookStore.Book book,
                       @Nullable final KnowledgeBookNoteLink.Reference reference) {
         if (busy || isAppAccessLocked()) return;
@@ -1988,19 +1998,20 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                                         final KnowledgeBookText.Passage passage,
                                         final String question, final String answer) {
         if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        final int hint = citationIndexHint(book, passage);
         execute("Проверяю первоисточник учебной карточки…", () -> {
-            store.verify(book);
-            return KnowledgeBookStudyCard.markdown(book.title,
-                    book.file.getName().substring(0, 64), passage, question, answer);
-        }, markdown -> {
+            final int index = verifiedCitationIndex(book, passage, hint);
+            final String digest = book.file.getName().substring(0, 64);
+            return new PreparedBookNote(KnowledgeBookStudyCard.markdown(book.title,
+                    digest, passage, index, question, answer),
+                    KnowledgeBookStudyCard.suggestedName(digest, passage, index));
+        }, prepared -> {
             if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
             byte[] bytes = null;
             String token = null;
             try {
-                final String digest = book.file.getName().substring(0, 64);
-                bytes = markdown.getBytes(StandardCharsets.UTF_8);
-                token = KnowledgeBookQuoteTransfer.stage(
-                        KnowledgeBookStudyCard.suggestedName(digest, passage), bytes);
+                bytes = prepared.markdown.getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(prepared.filename, bytes);
                 final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
                 intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
                 startActivity(intent);
@@ -2019,17 +2030,21 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                                         final String question, final String answer) {
         if (busy || isAppAccessLocked()) return;
         clearPendingCitation();
-        try {
+        final int hint = citationIndexHint(book, passage);
+        execute("Проверяю оригинал и позицию карточки…", () -> {
+            final int index = verifiedCitationIndex(book, passage, hint);
             final String digest = book.file.getName().substring(0, 64);
-            pendingCitation = KnowledgeBookStudyCard.markdown(book.title, digest,
-                    passage, question, answer).getBytes(StandardCharsets.UTF_8);
-            pendingCitationName = KnowledgeBookStudyCard.suggestedName(digest, passage);
+            return new PreparedBookNote(KnowledgeBookStudyCard.markdown(book.title, digest,
+                    passage, index, question, answer),
+                    KnowledgeBookStudyCard.suggestedName(digest, passage, index));
+        }, prepared -> {
+            if (isAppAccessLocked()) return;
+            clearPendingCitation();
+            pendingCitation = prepared.markdown.getBytes(StandardCharsets.UTF_8);
+            pendingCitationName = prepared.filename;
             pendingCitationSources = Collections.singletonList(book);
             showPendingMarkdownExportDialog();
-        } catch (IOException | RuntimeException invalid) {
-            clearPendingCitation();
-            visibleResultStatus("Не удалось подготовить учебную карточку для экспорта.");
-        }
+        });
     }
 
     private void promptAnnotation(final KnowledgeBookStore.Book book,
@@ -2149,35 +2164,65 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 }).show();
     }
 
+    /** Existing selected-book objects have a known position; collection hits need unique lookup. */
+    private int citationIndexHint(final KnowledgeBookStore.Book book,
+                                  final KnowledgeBookText.Passage passage) {
+        return selected != null && extracted != null && book != null
+                && selected.file.getName().equals(book.file.getName())
+                ? extracted.passages.indexOf(passage) : -1;
+    }
+
+    /** Always re-extract from a newly verified original before producing a v2 quote. */
+    private int verifiedCitationIndex(final KnowledgeBookStore.Book book,
+                                      final KnowledgeBookText.Passage passage,
+                                      final int hint) throws IOException {
+        store.verify(book);
+        return KnowledgeBookCitation.verifiedIndex(book.file.getName().substring(0, 64),
+                KnowledgeBookReader.extract(book.file, book.extension), passage, hint);
+    }
+
     private static String noteMarkdown(final String title, final String sha256,
-                                       final KnowledgeBookText.Passage passage,
+                                       final KnowledgeBookText.Passage passage, final int index,
                                        @Nullable final String annotation) throws IOException {
-        return annotation == null ? KnowledgeBookCitation.markdown(title, sha256, passage)
-                : KnowledgeBookAnnotation.markdown(title, sha256, passage, annotation);
+        return annotation == null ? KnowledgeBookCitation.markdown(title, sha256, passage, index)
+                : KnowledgeBookAnnotation.markdown(title, sha256, passage, index, annotation);
     }
 
     private static String noteFilename(final String sha256,
-                                       final KnowledgeBookText.Passage passage,
+                                       final KnowledgeBookText.Passage passage, final int index,
                                        @Nullable final String annotation) throws IOException {
-        return annotation == null ? KnowledgeBookCitation.suggestedName(sha256, passage)
-                : KnowledgeBookAnnotation.suggestedName(sha256, passage);
+        return annotation == null ? KnowledgeBookCitation.suggestedName(sha256, passage, index)
+                : KnowledgeBookAnnotation.suggestedName(sha256, passage, index);
     }
 
     private static String noteMarkdown(final String title, final String sha256,
-                                       final KnowledgeBookText.Passage passage,
+                                       final KnowledgeBookText.Passage passage, final int index,
                                        @Nullable final String annotation,
                                        @Nullable final String userClaim,
                                        @Nullable final String checks) throws IOException {
-        return userClaim == null ? noteMarkdown(title, sha256, passage, annotation)
-                : KnowledgeBookDecisionDraft.markdown(title, sha256, passage, userClaim, checks);
+        return userClaim == null ? noteMarkdown(title, sha256, passage, index, annotation)
+                : KnowledgeBookDecisionDraft.markdown(title, sha256, passage,
+                        index, userClaim, checks);
     }
 
     private static String noteFilename(final String sha256,
-                                       final KnowledgeBookText.Passage passage,
+                                       final KnowledgeBookText.Passage passage, final int index,
                                        @Nullable final String annotation,
                                        @Nullable final String userClaim) throws IOException {
-        return userClaim == null ? noteFilename(sha256, passage, annotation)
-                : KnowledgeBookDecisionDraft.suggestedName(sha256, passage);
+        return userClaim == null ? noteFilename(sha256, passage, index, annotation)
+                : KnowledgeBookDecisionDraft.suggestedName(sha256, passage, index);
+    }
+
+    private PreparedBookNote verifiedNote(final KnowledgeBookStore.Book book,
+                                          final KnowledgeBookText.Passage passage,
+                                          final int hint, @Nullable final String annotation,
+                                          @Nullable final String userClaim,
+                                          @Nullable final String checks) throws IOException {
+        final int index = verifiedCitationIndex(book, passage, hint);
+        final String digest = book.file.getName().substring(0, 64);
+        return new PreparedBookNote(noteMarkdown(book.title, digest, passage, index,
+                annotation, userClaim, checks),
+                noteFilename(digest, passage, index, annotation, userClaim));
     }
 
     /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
@@ -2187,20 +2232,16 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                                        @Nullable final String userClaim,
                                        @Nullable final String checks) {
         if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
+        final int hint = citationIndexHint(book, passage);
         execute("Проверяю SHA-256 первоисточника…", () -> {
-            store.verify(book);
-            return true;
-        }, checked -> {
+            return verifiedNote(book, passage, hint, annotation, userClaim, checks);
+        }, prepared -> {
             if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
-            final String digest = book.file.getName().substring(0, 64);
             byte[] markdown = null;
             String token = null;
             try {
-                markdown = noteMarkdown(book.title, digest, passage,
-                        annotation, userClaim, checks)
-                        .getBytes(StandardCharsets.UTF_8);
-                token = KnowledgeBookQuoteTransfer.stage(
-                        noteFilename(digest, passage, annotation, userClaim), markdown);
+                markdown = prepared.markdown.getBytes(StandardCharsets.UTF_8);
+                token = KnowledgeBookQuoteTransfer.stage(prepared.filename, markdown);
                 final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
                 intent.putExtra(KnowledgeBookQuoteTransfer.EXTRA_TOKEN, token);
                 startActivity(intent);
@@ -2221,18 +2262,16 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                                  @Nullable final String checks) {
         if (isAppAccessLocked() || book == null || busy) return;
         clearPendingCitation();
-        final String digest = book.file.getName().substring(0, 64);
-        try {
-            pendingCitation = noteMarkdown(book.title, digest, passage,
-                    annotation, userClaim, checks)
-                    .getBytes(StandardCharsets.UTF_8);
-            pendingCitationName = noteFilename(digest, passage, annotation, userClaim);
+        final int hint = citationIndexHint(book, passage);
+        execute("Проверяю оригинал и позицию цитаты…", () ->
+                verifiedNote(book, passage, hint, annotation, userClaim, checks), prepared -> {
+            if (isAppAccessLocked()) return;
+            clearPendingCitation();
+            pendingCitation = prepared.markdown.getBytes(StandardCharsets.UTF_8);
+            pendingCitationName = prepared.filename;
             pendingCitationSources = Collections.singletonList(book);
-        } catch (IOException invalid) {
-            visibleResultStatus("Цитата или аннотация слишком велика или недействительна.");
-            return;
-        }
-        showPendingMarkdownExportDialog();
+            showPendingMarkdownExportDialog();
+        });
     }
 
     private void showPendingMarkdownExportDialog() {

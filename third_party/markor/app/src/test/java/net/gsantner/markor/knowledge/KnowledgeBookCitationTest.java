@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 import static org.junit.Assert.*;
 
@@ -111,6 +112,80 @@ public class KnowledgeBookCitationTest {
         assertEquals("book-quote-eeeeeeeeeeee-code2.md",
                 KnowledgeBookCitation.suggestedName(sha, source));
         assertNotNull(KnowledgeBookNoteLink.findGeneratedCitation(markdown));
+    }
+
+    @Test public void indexedQuotesSeparateRepeatedPassagesAndNamesWithoutChangingLegacy()
+            throws Exception {
+        final String sha = "f".repeat(64);
+        final KnowledgeBookText.Passage first = new KnowledgeBookText.Passage("Раздел", 1, "Повтор");
+        final KnowledgeBookText.Passage again = new KnowledgeBookText.Passage("Раздел", 1, "Повтор");
+        final KnowledgeBookText.Result text = new KnowledgeBookText.Result(
+                Arrays.asList(first, again));
+        final String old = KnowledgeBookCitation.markdown("Книга", sha, first);
+        final String indexedFirst = KnowledgeBookCitation.markdown("Книга", sha, first, 0);
+        final String indexedAgain = KnowledgeBookCitation.markdown("Книга", sha, again, 1);
+        assertTrue(old.contains("?id="));
+        assertFalse(old.contains("&p="));
+        assertTrue(indexedFirst.contains("&p=0)"));
+        assertTrue(indexedAgain.contains("&p=1)"));
+        assertEquals(0, KnowledgeBookCitation.verifiedIndex(sha, text, first, 0));
+        assertEquals(1, KnowledgeBookCitation.verifiedIndex(sha, text, again, 1));
+        assertEquals("book-quote-ffffffffffff-p1-i0.md",
+                KnowledgeBookCitation.suggestedName(sha, first, 0));
+        assertEquals("book-quote-ffffffffffff-p1-i1.md",
+                KnowledgeBookCitation.suggestedName(sha, again, 1));
+        assertNotEquals(KnowledgeBookCitation.suggestedName(sha, first, 0),
+                KnowledgeBookCitation.suggestedName(sha, again, 1));
+        try {
+            KnowledgeBookCitation.verifiedIndex(sha, text, first, -1);
+            fail("Duplicate without an index was chosen arbitrarily");
+        } catch (IOException expected) { /* Refuse ambiguous collection matches. */ }
+        try {
+            KnowledgeBookCitation.verifiedIndex(sha, text, first, 2);
+            fail("Out of bounds indexed quote was accepted");
+        } catch (IOException expected) { /* No passage at this position. */ }
+        try {
+            KnowledgeBookCitation.suggestedName(sha, first, -1);
+            fail("Unverified index was used in a new note name");
+        } catch (IOException expected) { /* Fail closed. */ }
+    }
+
+    @Test public void uniqueCollectionQuoteGetsIndexedButChangedPositionFails() throws Exception {
+        final String sha = "a".repeat(64);
+        final KnowledgeBookText.Passage selected = new KnowledgeBookText.Passage(
+                "Глава", 1, "Дословная выдержка");
+        final KnowledgeBookText.Result text = new KnowledgeBookText.Result(Arrays.asList(
+                new KnowledgeBookText.Passage("Введение", 1, "Иное"), selected));
+        assertEquals(1, KnowledgeBookCitation.verifiedIndex(sha, text, selected, -1));
+        assertEquals(1, KnowledgeBookCitation.verifiedIndex(sha, text, selected, 1));
+        try {
+            KnowledgeBookCitation.verifiedIndex(sha, text, selected, 0);
+            fail("Moved passage was accepted at the stale position");
+        } catch (IOException expected) { /* Exact index and fingerprint required. */ }
+    }
+
+    @Test public void userWrittenBookNotesReuseIndexedCanonicalSourceWithoutPromotion()
+            throws Exception {
+        final String sha = "b".repeat(64);
+        final KnowledgeBookText.Passage part = new KnowledgeBookText.Passage("Раздел", 1, "Текст");
+        final String annotation = KnowledgeBookAnnotation.markdown("Книга", sha, part,
+                7, "Моя личная пометка");
+        final String draft = KnowledgeBookDecisionDraft.markdown("Книга", sha, part, 7,
+                "Гипотеза", "Перепроверить");
+        final String card = KnowledgeBookStudyCard.markdown("Книга", sha, part, 7,
+                "Мой вопрос", "Мой ответ");
+        for (final String content : Arrays.asList(annotation, draft, card)) {
+            assertTrue(content.contains("&p=7)"));
+            assertNotNull(KnowledgeBookNoteLink.findGeneratedCitation(content));
+        }
+        assertTrue(draft.contains("черновик; не принято и не доказано"));
+        assertTrue(card.contains("Карточка не является доказательством"));
+        assertEquals("book-note-bbbbbbbbbbbb-p1-i7.md",
+                KnowledgeBookAnnotation.suggestedName(sha, part, 7));
+        assertEquals("book-review-bbbbbbbbbbbb-p1-i7.md",
+                KnowledgeBookDecisionDraft.suggestedName(sha, part, 7));
+        assertEquals("book-card-bbbbbbbbbbbb-p1-i7.md",
+                KnowledgeBookStudyCard.suggestedName(sha, part, 7));
     }
 
     @Test public void sourceHashDetectsTamperingBeforeCitationExport() throws Exception {
