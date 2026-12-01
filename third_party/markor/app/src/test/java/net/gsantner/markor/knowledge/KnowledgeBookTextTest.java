@@ -102,6 +102,48 @@ public class KnowledgeBookTextTest {
         assertTrue(result.search("secret", 10).isEmpty());
     }
 
+    @Test public void nestedEpubListKeepsTrailingTextAndOnlyVerifiableAnchors()
+            throws Exception {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml", "<container><rootfiles>"
+                + "<rootfile full-path='OPS/content.opf'/></rootfiles></container>");
+        entries.put("OPS/content.opf", "<package><manifest>"
+                + "<item id='nav' href='nav.xhtml' properties='nav' media-type='application/xhtml+xml'/>"
+                + "<item id='text' href='text.xhtml' media-type='application/xhtml+xml'/>"
+                + "</manifest><spine><itemref idref='text'/></spine></package>");
+        entries.put("OPS/nav.xhtml", "<html xmlns:epub='http://www.idpf.org/2007/ops'>"
+                + "<body><nav epub:type='toc'><ol>"
+                + "<li><a href='text.xhtml#outer'>Внешний пункт</a></li>"
+                + "<li><a href='text.xhtml#inner'>Вложенный пункт</a></li>"
+                + "<li><a href='text.xhtml#next'>Следующий пункт</a></li>"
+                + "</ol></nav></body></html>");
+        entries.put("OPS/text.xhtml", "<html><body><h2>Раздел</h2><ul>"
+                + "<li id='outer'>До <ul><li id='inner'>Внутри</li></ul> После</li>"
+                + "<li id='next'>Следующий</li></ul><p>Завершение</p></body></html>");
+        final KnowledgeBookText.Result result = KnowledgeBookText.extract(
+                writeZip("nested-list.epub", entries), "epub");
+
+        assertEquals(3, result.passages.size());
+        assertEquals("До Внутри После", result.passages.get(0).text);
+        assertEquals("Следующий", result.passages.get(1).text);
+        assertEquals("Завершение", result.passages.get(2).text);
+        assertEquals(3, result.tocDeclaredEntries);
+        assertEquals(2, result.toc.size());
+        assertEquals(0, result.toc.get(0).firstPassageIndex);
+        assertEquals(1, result.toc.get(1).firstPassageIndex);
+    }
+
+    @Test public void nestedStandaloneXhtmlListDoesNotSwallowFollowingParagraph()
+            throws Exception {
+        final KnowledgeBookText.Result result = KnowledgeBookText.extract(
+                write("nested-list.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                        + "<body><ul><li>Первый<ol><li>Второй</li></ol>Третий</li></ul>"
+                        + "<p>После списка</p></body></html>"), "xhtml");
+        assertEquals(2, result.passages.size());
+        assertEquals("Первый Второй Третий", result.passages.get(0).text);
+        assertEquals("После списка", result.passages.get(1).text);
+    }
+
     @Test public void epub3TocNamesOnlyUniqueWholeFilesAndBodyHeadingTakesPrecedence()
             throws Exception {
         final Map<String, String> entries = new LinkedHashMap<>();

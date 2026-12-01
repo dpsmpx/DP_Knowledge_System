@@ -920,6 +920,7 @@ public final class KnowledgeBookText {
         String section;
         int number;
         String capturing;
+        int capturingDepth;
         final StringBuilder text = new StringBuilder();
         final List<String> pendingAnchors = new ArrayList<>();
         final List<String> awaitingHeadingAnchors = new ArrayList<>();
@@ -1117,6 +1118,7 @@ public final class KnowledgeBookText {
                 if (xhtmlPath != null && ("subtitle".equals(element)
                         || element.matches("h[1-6]"))) awaitingHeadingAnchors.clear();
                 capturing = element;
+                capturingDepth = xhtmlDepth;
                 text.setLength(0);
                 pendingAnchors.clear();
                 if (xhtmlPath != null && ignored == 0) addPendingAnchor(attrs.getValue("id"));
@@ -1124,6 +1126,12 @@ public final class KnowledgeBookText {
             } else if (xhtmlPath != null && capturing != null && isStructuredTextUnit(capturing)
                     && ("p".equals(element) || "li".equals(element)
                     || "div".equals(element))) {
+                text.append(' ');
+            } else if (xhtmlPath != null && "li".equals(capturing)
+                    && "li".equals(element)) {
+                // Nested XHTML list items belong to the still-open outer item.
+                // Keep their text without treating the inner closing tag as
+                // the end of the outer citation or inventing a separate anchor.
                 text.append(' ');
             } else if (xhtmlPath != null && capturing != null && ignored == 0
                     && ("a".equals(element) || "span".equals(element)
@@ -1188,7 +1196,8 @@ public final class KnowledgeBookText {
         @Override public void endElement(final String uri, final String local,
                                          final String name) throws SAXException {
             final String element = tag(local, name);
-            if (capturing != null && capturing.equals(element)) {
+            if (capturing != null && capturing.equals(element)
+                    && (xhtmlPath == null || capturingDepth == xhtmlDepth)) {
                 final String value = "pre".equals(element)
                         ? trimOuterBlankLines(text.toString())
                         : text.toString().trim().replaceAll("\\s+", " ");
@@ -1233,11 +1242,15 @@ public final class KnowledgeBookText {
                     }
                 }
                 capturing = null;
+                capturingDepth = 0;
                 text.setLength(0);
                 pendingAnchors.clear();
             } else if (capturing != null && isStructuredTextUnit(capturing)
                     && ("p".equals(element) || "li".equals(element)
                     || "div".equals(element))) {
+                text.append(' ');
+            } else if (xhtmlPath != null && "li".equals(capturing)
+                    && "li".equals(element)) {
                 text.append(' ');
             }
             if (("script".equals(element) || "style".equals(element)) && ignored > 0) ignored--;
