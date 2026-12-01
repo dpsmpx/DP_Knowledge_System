@@ -543,6 +543,77 @@ class ValidationAndSmtTests(unittest.TestCase):
         # Indices must be rebuilt per call: previous validation cannot leak.
         self.assertEqual(all_diagnostics, validator.validate(items))
 
+    def test_asymmetric_schema_all_overlapping_pairs_and_focus(self):
+        from ksys.ir.terms import Interval
+        from ksys.validation.schema import Schema, Validator
+        validator = Validator(Schema.from_dict({"predicates": {"p": {"asymmetric": True}}}))
+        forward = parse_one("p(a,b)", ksf_symbol).assertion.with_(
+            context="work", interval=Interval("2025-01-01", "2025-06-30"))
+        reverse = parse_one("p(b,a)", ksf_symbol).assertion
+        overlaps = [reverse.with_(context="work", interval=Interval("2025-01-01", "2025-02-01")),
+                    reverse.with_(context="work", interval=Interval("2025-06-30", "2025-07-01"))]
+        unrelated = [reverse.with_(context="home"),
+                     reverse.with_(context="work", interval=Interval("2025-07-01", None)),
+                     reverse.with_(negated=True)]
+        items = {a.id: a for a in [forward, *overlaps, *unrelated]}
+        expected = {",".join(sorted((forward.id, a.id))) for a in overlaps}
+        diagnostics = validator.validate(items)
+        self.assertEqual(expected, {d.location for d in diagnostics})
+        self.assertEqual(2, len(diagnostics))
+        self.assertEqual(diagnostics, validator.validate(dict(reversed(list(items.items())))))
+        self.assertEqual(expected, {d.location for d in validator.validate(items, focus={forward.id})})
+        for a in overlaps:
+            focused = validator.validate(items, focus={a.id})
+            self.assertEqual([",".join(sorted((forward.id, a.id)))], [d.location for d in focused])
+        self.assertEqual([], validator.validate(items, focus={a.id for a in unrelated}))
+        loop = parse_one("p(a,a)", ksf_symbol).assertion
+        self.assertEqual([loop.id], [d.location for d in validator.validate({loop.id: loop})])
+
+    def test_schema_type_checks_respect_context_and_interval(self):
+        from ksys.core.errors import Severity
+        from ksys.ir.terms import Interval
+        from ksys.validation.schema import Schema, Validator
+        validator = Validator(Schema.from_dict({
+            "predicates": {"p": {"arity": 2, "domain": "cat", "range": "cat"}},
+            "disjoint": [["cat", "dog"]],
+        }))
+        relation = parse_one("p(a,b)", ksf_symbol).assertion.with_(
+            context="work", interval=Interval("2025-01-01", "2025-06-30"))
+        cat_a = parse_one("is_a(a,cat)", ksf_symbol).assertion
+        cat_b = parse_one("is_a(b,cat)", ksf_symbol).assertion
+        dog = parse_one("is_a(a,dog)", ksf_symbol).assertion
+        irrelevant = [dog.with_(context="home"),
+                      dog.with_(context="work", interval=Interval("2024-01-01", "2024-12-31")),
+                      dog.with_(negated=True)]
+        items = {a.id: a for a in [relation, cat_a, cat_b, *irrelevant]}
+        self.assertEqual([], validator.validate(items, focus={relation.id}))
+        for relevant in (dog, dog.with_(context="work", interval=Interval("2025-06-30", "2025-07-01"))):
+            diagnostics = validator.validate({**items, relevant.id: relevant}, focus={relation.id})
+            self.assertEqual(1, len(diagnostics))
+            self.assertEqual(ErrorKind.TYPE_ERROR, diagnostics[0].kind)
+            self.assertEqual(Severity.ERROR, diagnostics[0].severity)
+        # Non-overlapping type evidence is unknown, not false.
+        unknown = cat_a.with_(context="home")
+        diagnostics = validator.validate({relation.id: relation, cat_b.id: cat_b, unknown.id: unknown})
+        self.assertEqual(1, len(diagnostics))
+        self.assertEqual(ErrorKind.UNKNOWN_ENTITY, diagnostics[0].kind)
+        self.assertEqual(Severity.INFO, diagnostics[0].severity)
+
+    def test_reviewed_batch_rejects_new_asymmetry_with_old_fact(self):
+        kb = self.kb
+        kb.add_schema({"predicates": {"p": {"arity": 2, "asymmetric": True}}})
+        kb.accept([parse_one("p(a,b)", ksf_symbol)])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        items = [{"node": parse_one(text, ksf_symbol), "role": "fact",
+                  "provenance": {"source_type": "synthetic"}}
+                 for text in ("p(b,a)", "f1(a)")]
+        with self.assertRaisesRegex(KSError, "asymmetric"):
+            kb.batch_accept_reviewed(items)
+        self.assertEqual(head, kb.journal.head)
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        self.assertEqual([], kb.journal.verify())
+
     def test_schema_indices_large_synthetic_graph(self):
         from ksys.ir.nodes import Assertion
         from ksys.ir.terms import Atom, sym

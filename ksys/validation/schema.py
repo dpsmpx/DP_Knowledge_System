@@ -98,14 +98,13 @@ class Validator:
         all_items = list(items.items())
         check = [(aid, a) for aid, a in all_items if focus is None or aid in focus]
         # Ephemeral indices over ALL items, not just focus: old facts must
-        # still participate in candidate checks. Preserve insertion order for
-        # reverse-edge diagnostics, and do not cache across validation calls.
+        # still participate in candidate checks. Do not cache across calls.
         needs_types = any(spec.get("domain") or spec.get("range")
                           for spec in sch.predicates.values())
         required = {req for spec in sch.classes.values()
                     for req in spec.get("required", [])}
         asymmetric = {p for p, spec in sch.predicates.items() if spec.get("asymmetric")}
-        types: dict[Const, set[str]] = {}
+        types: dict[Const, list[Assertion]] = {}
         properties: dict[Const, set[str]] = {}
         edges: dict[tuple, list] = {}
         for aid, a in all_items:
@@ -113,7 +112,7 @@ class Validator:
                 continue
             p, args = a.atom.predicate, a.atom.args
             if needs_types and p == "is_a" and len(args) >= 2 and args[1].kind == SYM:
-                types.setdefault(args[0], set()).add(args[1].value)
+                types.setdefault(args[0], []).append(a)
             if p in required:
                 properties.setdefault(args[0], set()).add(p)
             if p == "value" and len(args) == 3 and args[1].value in required:
@@ -137,7 +136,11 @@ class Validator:
                     for role, idx in (("domain", 0), ("range", 1)):
                         cls = spec.get(role)
                         if cls and idx < a.atom.arity and a.atom.args[idx].kind == SYM:
-                            known = types.get(a.atom.args[idx], set())
+                            # A type is relevant only where its scope overlaps
+                            # the relation; absence of evidence stays open-world.
+                            known = {t.atom.args[1].value
+                                     for t in types.get(a.atom.args[idx], ())
+                                     if _overlap(a, t)}
                             if any(self._disjoint(k, cls) for k in known):
                                 out.append(Diagnostic(ErrorKind.TYPE_ERROR,
                                                       f"{p}: {role} must be {cls}, but {a.atom.args[idx].key()} "
@@ -187,14 +190,21 @@ class Validator:
                         out.append(Diagnostic(ErrorKind.SCHEMA_ERROR,
                                               f"{key[0]}{'/' + key[2] if key[2] else ''} is functional: "
                                               f"{a1.key()} vs {a2.key()}", location=f"{aid1},{aid2}"))
+        # Every overlapping reverse pair is a violation, including a self
+        # edge (asymmetry implies irreflexivity). A focused check may contain
+        # either endpoint, so canonicalize the pair instead of skipping IDs
+        # on one side. Sort independently of input/insertion order.
+        asymmetric_pairs: set[tuple[str, str, str]] = set()
         for aid, a in check:
-            spec = sch.predicates.get(a.atom.predicate, {})
-            if spec.get("asymmetric") and a.atom.arity == 2 and not a.negated:
+            if a.atom.predicate in asymmetric and a.atom.arity == 2 and not a.negated:
                 reverse = edges.get((a.atom.predicate, (a.atom.args[1], a.atom.args[0])), ())
-                first = next((x for x, b in reverse if _overlap(a, b)), None)
-                if first is not None and aid < first:
-                    out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"{a.atom.predicate} is asymmetric",
-                                          location=f"{aid},{first}"))
+                for other, b in reverse:
+                    if _overlap(a, b):
+                        lo, hi = sorted((aid, other))
+                        asymmetric_pairs.add((a.atom.predicate, lo, hi))
+        for predicate, lo, hi in sorted(asymmetric_pairs):
+            out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"{predicate} is asymmetric",
+                                  location=lo if lo == hi else f"{lo},{hi}"))
         # обязательные свойства (открытый мир → предупреждение)
         for cls, cspec in sorted(sch.classes.items()):
             for aid, a in check:
