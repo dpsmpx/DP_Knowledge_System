@@ -11,6 +11,9 @@ import android.content.pm.PackageManager;
 import android.database.sqlite.SQLiteDatabase;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Debug;
+import android.os.PowerManager;
+import android.os.Process;
 import android.os.SystemClock;
 
 import org.json.JSONObject;
@@ -1107,10 +1110,18 @@ public final class KnowledgeDeviceQaRunner {
             }
             final KnowledgeLocalIndex testIndex = new KnowledgeLocalIndex(
                     new File(sandbox, "qa-index.sqlite"));
+            // Samples are deliberately outside the indexing wall-clock interval.
+            // PSS covers this entire app process; it is not the index's peak RAM.
+            final long pssBeforeKiB = stress ? sampledProcessPssKiB() : -1L;
+            final String thermalBefore = stress ? sampledThermalStatus() : "unavailable";
+            final long cpuBeforeMillis = stress ? Process.getElapsedCpuTime() : -1L;
             final long indexStart = SystemClock.elapsedRealtime();
             final KnowledgeLocalIndex.SyncResult first = testIndex.synchronize(vault, scan,
                     this::isCancelled, (count, sum) -> notifyProgress("synthetic FTS", count, sum));
             final long indexMillis = SystemClock.elapsedRealtime() - indexStart;
+            final long cpuAfterMillis = stress ? Process.getElapsedCpuTime() : -1L;
+            final long pssAfterKiB = stress ? sampledProcessPssKiB() : -1L;
+            final String thermalAfter = stress ? sampledThermalStatus() : "unavailable";
             ensureRunning();
             final String retrievalMetrics = stress
                     ? benchmarkSynthetic20kRetrieval(testIndex) : "";
@@ -1184,8 +1195,19 @@ public final class KnowledgeDeviceQaRunner {
             if (!Arrays.equals(referenceHash, sha256(reference))) {
                 throw new SyntheticMismatch(counts + ", verdict=SOURCE_HASH_CHANGED");
             }
+            final String resourceMetrics = stress
+                    ? ", processCpuMillis=" + safeMetric(cpuBeforeMillis >= 0
+                            && cpuAfterMillis >= cpuBeforeMillis
+                            ? cpuAfterMillis - cpuBeforeMillis : -1L)
+                            + ", processPssBeforeKiB=" + safeMetric(pssBeforeKiB)
+                            + ", processPssAfterKiB=" + safeMetric(pssAfterKiB)
+                            + ", thermalBefore=" + thermalBefore
+                            + ", thermalAfter=" + thermalAfter
+                            + ", processPssIsSampleNotPeak=true"
+                    : "";
             return counts
                     + ", indexingMillis=" + indexMillis
+                    + resourceMetrics
                     + retrievalMetrics
                     + (stress ? ", 20k target exercised" : ", incremental reuse verified")
                     + "; synthetic source hash unchanged; all fixtures confined to app cache";
@@ -2776,6 +2798,46 @@ public final class KnowledgeDeviceQaRunner {
     private static String scopedQuickStatus(final String value) {
         return "unavailable".equals(value) ? "unavailable"
                 : "unknown".equals(value) ? "unknown" : quickStatus(value);
+    }
+
+    /** Best-effort PSS sample for our own process only, in KiB; never a peak. */
+    private static long sampledProcessPssKiB() {
+        try {
+            final long sample = Debug.getPss();
+            return sample > 0 ? sample : -1L;
+        } catch (RuntimeException | LinkageError unavailable) {
+            return -1L;
+        }
+    }
+
+    private static String safeMetric(final long value) {
+        return value >= 0 ? Long.toString(value) : "unavailable";
+    }
+
+    /** Fixed status labels only: never print device-specific diagnostic text. */
+    private String sampledThermalStatus() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return "unavailable";
+        }
+        try {
+            final PowerManager manager = (PowerManager)
+                    context.getSystemService(Context.POWER_SERVICE);
+            if (manager == null) {
+                return "unavailable";
+            }
+            switch (manager.getCurrentThermalStatus()) {
+                case PowerManager.THERMAL_STATUS_NONE: return "none";
+                case PowerManager.THERMAL_STATUS_LIGHT: return "light";
+                case PowerManager.THERMAL_STATUS_MODERATE: return "moderate";
+                case PowerManager.THERMAL_STATUS_SEVERE: return "severe";
+                case PowerManager.THERMAL_STATUS_CRITICAL: return "critical";
+                case PowerManager.THERMAL_STATUS_EMERGENCY: return "emergency";
+                case PowerManager.THERMAL_STATUS_SHUTDOWN: return "shutdown";
+                default: return "unavailable";
+            }
+        } catch (RuntimeException | LinkageError unavailable) {
+            return "unavailable";
+        }
     }
 
     /** SQLite version is not user data, but still bound its characters and length. */

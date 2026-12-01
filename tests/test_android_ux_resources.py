@@ -353,6 +353,30 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        "retrievalP50us=", "retrievalP95us=", "retrievalTrials=21"):
             self.assertIn(marker, qa)
 
+    def test_stress_20k_samples_only_redacted_whole_process_resource_metrics(self):
+        qa = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDeviceQaRunner.java").read_text()
+        start = qa.index("final long pssBeforeKiB = stress ?")
+        end = qa.index("ensureRunning();", start)
+        interval = qa[start:end]
+        self.assertLess(interval.index("sampledProcessPssKiB()"),
+                        interval.index("final long indexStart = SystemClock.elapsedRealtime();"))
+        self.assertLess(interval.index("final long indexMillis ="),
+                        interval.index("final long pssAfterKiB ="))
+        self.assertLess(interval.index("final long cpuBeforeMillis ="),
+                        interval.index("final KnowledgeLocalIndex.SyncResult first ="))
+        self.assertLess(interval.index("final KnowledgeLocalIndex.SyncResult first ="),
+                        interval.index("final long cpuAfterMillis ="))
+        for marker in ('Debug.getPss()', 'Process.getElapsedCpuTime()',
+                       'PowerManager.THERMAL_STATUS_NONE',
+                       'Build.VERSION.SDK_INT < Build.VERSION_CODES.Q',
+                       'processCpuMillis=', 'processPssBeforeKiB=',
+                       'processPssAfterKiB=', 'thermalBefore=',
+                       'thermalAfter=', 'processPssIsSampleNotPeak=true',
+                       '"unavailable"', 'sampledThermalStatus()'):
+            self.assertIn(marker, qa)
+        self.assertNotIn('ActivityManager.getRunningAppProcesses()', qa)
+        self.assertNotIn('getRunningTasks(', qa)
+
     def test_llm_quote_attribution_uses_nearby_citations_with_visible_warnings(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         audit = (folder / "KnowledgeLlmCitationAudit.java").read_text()
