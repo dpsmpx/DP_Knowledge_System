@@ -1260,28 +1260,20 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (busy || isAppAccessLocked() || selected == null || extracted == null
                 || book == null || !selected.file.getName().equals(book.file.getName())
                 || !extracted.passages.contains(passage)) return;
+        final KnowledgeBookText.Result text = extracted;
+        final int index = text.passages.indexOf(passage);
         execute("Проверяю книгу перед изменением закладки…", () -> {
             store.verify(book);
-            return KnowledgeBookBookmarks.reference(book.file.getName(), passage);
-        }, reference -> {
+            return KnowledgeBookBookmarks.toggle(book.file.getName(), text,
+                    savedBookmarks(book), index);
+        }, changed -> {
+            if (isAppAccessLocked() || selected == null
+                    || !selected.file.getName().equals(book.file.getName())) return;
             final String key = KnowledgeBookBookmarks.key(book.file.getName());
             if (key == null) return;
-            final Set<String> saved;
-            try { saved = savedBookmarks(book); }
-            catch (IOException invalid) {
-                resultsStatus.setText("Данные закладок повреждены: " + invalid.getMessage());
-                return;
-            }
-            final boolean removed = saved.remove(reference);
-            if (!removed && saved.size() >= KnowledgeBookBookmarks.MAX_BOOKMARKS) {
-                resultsStatus.setText("Не более " + KnowledgeBookBookmarks.MAX_BOOKMARKS
-                        + " закладок на книгу. Удалите ненужные или устаревшие.");
-                return;
-            }
-            if (!removed) saved.add(reference);
             getSharedPreferences(KnowledgeBookBookmarks.PREFERENCES, MODE_PRIVATE)
-                    .edit().putStringSet(key, saved).apply();
-            resultsStatus.setText((removed ? "Закладка удалена." : "Закладка добавлена.")
+                    .edit().putStringSet(key, new HashSet<>(changed.references)).apply();
+            resultsStatus.setText((changed.removed ? "Закладка удалена." : "Закладка добавлена.")
                     + " Откройте «Закладки этой книги» для перехода к сохранённым местам.");
         });
     }
@@ -1341,10 +1333,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (selected == null || extracted == null || isAppAccessLocked()
                 || !selected.file.getName().equals(book.file.getName())) return;
         final String key = KnowledgeBookReadingPosition.key(book.file.getName());
-        if (!extracted.passages.contains(passage) || key == null) return;
+        final int index = extracted.passages.indexOf(passage);
+        if (index < 0 || key == null) return;
         final String reference;
         try {
-            reference = KnowledgeBookNoteLink.create(book.file.getName().substring(0, 64), passage);
+            reference = KnowledgeBookNoteLink.create(book.file.getName().substring(0, 64),
+                    passage, index);
         } catch (IOException invalid) {
             return;
         }

@@ -664,6 +664,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('bookFileName.substring(0, 64).equals(sourceSha256)', position)
         self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(text, reference)', books)
         self.assertIn('KnowledgeBookReadingPosition.matchesSource(', books)
+        self.assertIn('passage, index);', books)
         self.assertNotIn('book.title', position)
         self.assertNotIn('part.text', position)
         self.assertIn('prefs.encrypted.dpksn', migration)
@@ -674,6 +675,10 @@ class AndroidBookLibraryTests(unittest.TestCase):
         self.assertIn('MAX_BOOKMARKS = 32', bookmarks)
         self.assertIn('KnowledgeBookReadingPosition.matchesSource(', bookmarks)
         self.assertIn('KnowledgeBookNoteLink.create(', bookmarks)
+        self.assertIn('KnowledgeBookBookmarks.toggle(book.file.getName(), text,', books)
+        self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(text, parsed)', bookmarks)
+        self.assertIn('duplicates.contains(uri)', bookmarks)
+        self.assertIn('reference(bookFileName, text.passages.get(index), index)', bookmarks)
         self.assertIn('Thread.currentThread().isInterrupted()', bookmarks)
         self.assertIn('Set<String> validReferences', bookmarks)
         self.assertNotIn('passage.text +', bookmarks)
@@ -684,6 +689,17 @@ class AndroidBookLibraryTests(unittest.TestCase):
                         'confirmCleanStaleBookmarks(book, checked)',
                         '.edit().remove(bookmarksKey).apply()'):
             self.assertIn(snippet, books)
+
+    def test_book_v2_read_checkpoint_keeps_manual_consent_and_legacy_validation(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        checkpoint = (JAVA / "KnowledgeBookReadThrough.java").read_text()
+        self.assertIn('final String saved = "v2:"', checkpoint)
+        self.assertIn('final boolean indexed = "v2".equals(fields[0])', checkpoint)
+        self.assertIn('parsed.passageIndex != ordinal - 1', checkpoint)
+        self.assertIn('prefixFingerprint(text, ordinal)', checkpoint)
+        self.assertIn('if (!indexed)', checkpoint)
+        self.assertIn('setPositiveButton("Отметить"', books)
+        self.assertIn('KnowledgeBookReadThrough.checkpoint(', books)
 
     def test_bibliography_is_source_verified_local_and_cannot_promote_file_claims_to_facts(self):
         books = (JAVA / "KnowledgeBooksActivity.java").read_text()

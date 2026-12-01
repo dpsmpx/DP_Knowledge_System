@@ -30,9 +30,12 @@ public final class KnowledgeBookReadThrough {
     }
 
     private static String reference(final String bookFileName,
-                                    final KnowledgeBookText.Passage passage) throws IOException {
+                                    final KnowledgeBookText.Passage passage,
+                                    final int index) throws IOException {
         if (key(bookFileName) == null) throw new IOException("Invalid book identity");
-        return KnowledgeBookNoteLink.create(bookFileName.substring(0, 64), passage);
+        return index < 0
+                ? KnowledgeBookNoteLink.create(bookFileName.substring(0, 64), passage)
+                : KnowledgeBookNoteLink.create(bookFileName.substring(0, 64), passage, index);
     }
 
     /** Save a versioned position, total and prefix integrity digest without source text. */
@@ -42,9 +45,9 @@ public final class KnowledgeBookReadThrough {
         if (text == null || passage == null) throw new IOException("Invalid reading position");
         final int index = text.passages.indexOf(passage);
         if (index < 0 || text.passages.isEmpty()) throw new IOException("Passage not in book");
-        final String saved = "v1:" + (index + 1) + ":" + text.passages.size()
+        final String saved = "v2:" + (index + 1) + ":" + text.passages.size()
                 + ":" + prefixFingerprint(text, index + 1)
-                + ":" + reference(bookFileName, passage);
+                + ":" + reference(bookFileName, passage, index);
         final Checked checked = resolve(bookFileName, text, saved);
         if (checked == null || checked.passage != passage) {
             throw new IOException("Ambiguous or outdated reading position");
@@ -52,14 +55,16 @@ public final class KnowledgeBookReadThrough {
         return saved;
     }
 
-    /** Reject a changed parser order/count, stale originals and ambiguous passages. */
+    /** Reject changed parser order/count, stale originals, and ambiguous legacy checkpoints. */
     public static Checked resolve(final String bookFileName,
                                   final KnowledgeBookText.Result text,
                                   final String savedCheckpoint) throws IOException {
         if (key(bookFileName) == null || text == null) throw new IOException("Invalid book");
         if (savedCheckpoint == null || savedCheckpoint.length() > 260) return null;
         final String[] fields = savedCheckpoint.split(":", 5);
-        if (fields.length != 5 || !"v1".equals(fields[0])) return null;
+        if (fields.length != 5) return null;
+        final boolean indexed = "v2".equals(fields[0]);
+        if (!indexed && !"v1".equals(fields[0])) return null;
         final int ordinal;
         final int total;
         try {
@@ -76,16 +81,20 @@ public final class KnowledgeBookReadThrough {
         if (parsed == null || !KnowledgeBookReadingPosition.matchesSource(
                 bookFileName, parsed.originalSha256)) return null;
         final KnowledgeBookText.Passage passage = text.passages.get(ordinal - 1);
-        if (!fields[4].equals(reference(bookFileName, passage))
+        if ((indexed ? parsed.passageIndex != ordinal - 1 : parsed.passageIndex != -1)
+                || !fields[4].equals(reference(bookFileName, passage,
+                        indexed ? ordinal - 1 : -1))
                 || !fields[3].equals(prefixFingerprint(text, ordinal))) return null;
-        // Repeated identical citations cannot justify choosing one index as "read through".
-        for (int i = 0; i < text.passages.size(); i++) {
-            if (Thread.currentThread().isInterrupted()) throw new IOException("Scan cancelled");
-            if (i == ordinal - 1) continue;
-            final KnowledgeBookText.Passage other = text.passages.get(i);
-            if (passage.number == other.number && passage.unit.equals(other.unit)
-                    && passage.section.equals(other.section)
-                    && passage.text.equals(other.text)) return null;
+        if (!indexed) {
+            // Legacy v1 lacks an indexed locator and cannot justify one of several matches.
+            for (int i = 0; i < text.passages.size(); i++) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Scan cancelled");
+                if (i == ordinal - 1) continue;
+                final KnowledgeBookText.Passage other = text.passages.get(i);
+                if (passage.number == other.number && passage.unit.equals(other.unit)
+                        && passage.section.equals(other.section)
+                        && passage.text.equals(other.text)) return null;
+            }
         }
         return new Checked(passage, ordinal, total);
     }

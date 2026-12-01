@@ -21,8 +21,9 @@ public class KnowledgeBookReadThroughTest {
         final String saved = KnowledgeBookReadThrough.checkpoint(SOURCE, book, SECOND);
         assertEquals("read_through_" + SOURCE, KnowledgeBookReadThrough.key(SOURCE));
         assertFalse(saved.contains("Второй"));
-        assertTrue(saved.startsWith("v1:2:2:"));
+        assertTrue(saved.startsWith("v2:2:2:"));
         assertTrue(saved.contains(":dpksbook://source/"));
+        assertTrue(saved.endsWith("&p=1"));
         final KnowledgeBookReadThrough.Checked checked =
                 KnowledgeBookReadThrough.resolve(SOURCE, book, saved);
         assertNotNull(checked);
@@ -49,7 +50,7 @@ public class KnowledgeBookReadThroughTest {
         assertNull(KnowledgeBookReadThrough.key("Private title.epub"));
     }
 
-    @Test public void identicalPassagesMakeCheckpointAmbiguousNotAccidentallyComplete()
+    @Test public void indexedCheckpointCanMarkDuplicatesButLegacyAmbiguityStillFails()
             throws Exception {
         final KnowledgeBookText.Passage third =
                 new KnowledgeBookText.Passage("Ещё глава", 1, "Третий текст");
@@ -58,13 +59,18 @@ public class KnowledgeBookReadThroughTest {
         final KnowledgeBookText.Result ambiguous = new KnowledgeBookText.Result(Arrays.asList(
                 FIRST, SECOND, new KnowledgeBookText.Passage("Глава", 2, "Второй текст")));
         final String saved = KnowledgeBookReadThrough.checkpoint(SOURCE, original, SECOND);
-        assertNull(KnowledgeBookReadThrough.resolve(SOURCE, ambiguous, saved));
+        assertNotNull(KnowledgeBookReadThrough.resolve(SOURCE, ambiguous, saved));
         assertNull(KnowledgeBookReadThrough.resolve(SOURCE, original,
-                saved.replace("v1:2:3:", "v1:3:3:")));
-        try {
-            KnowledgeBookReadThrough.checkpoint(SOURCE, ambiguous, SECOND);
-            fail("A duplicate passage was accepted as unambiguous progress");
-        } catch (IOException expected) { /* Ambiguous source cannot be saved. */ }
+                saved.replace("v2:2:3:", "v2:3:3:")));
+        final String indexedDuplicate = KnowledgeBookReadThrough.checkpoint(
+                SOURCE, ambiguous, ambiguous.passages.get(2));
+        assertEquals(3, KnowledgeBookReadThrough.resolve(
+                SOURCE, ambiguous, indexedDuplicate).ordinal);
+        final String legacy = saved.replace("v2:", "v1:").replace("&p=1", "");
+        assertNotNull(KnowledgeBookReadThrough.resolve(SOURCE, original, legacy));
+        assertNull(KnowledgeBookReadThrough.resolve(SOURCE, ambiguous, legacy));
+        assertNull(KnowledgeBookReadThrough.resolve(SOURCE, original,
+                saved.replace("&p=1", "&p=0")));
         try {
             KnowledgeBookReadThrough.checkpoint("book.epub", original, SECOND);
             fail("A title-based preference key was accepted");

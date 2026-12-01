@@ -41,6 +41,69 @@ public class KnowledgeBookBookmarksTest {
         assertTrue(result.validReferences.isEmpty());
     }
 
+    @Test public void indexedBookmarksDistinguishDuplicatesButLegacyAmbiguityIsStale()
+            throws Exception {
+        final KnowledgeBookText.Passage first = new KnowledgeBookText.Passage("Раздел", 1, "Повтор");
+        final KnowledgeBookText.Passage second = new KnowledgeBookText.Passage("Раздел", 1, "Повтор");
+        final KnowledgeBookText.Passage other = new KnowledgeBookText.Passage("Другой", 1, "Текст");
+        final KnowledgeBookText.Result book = new KnowledgeBookText.Result(
+                Arrays.asList(first, second, other));
+        final String legacy = KnowledgeBookBookmarks.reference(SOURCE, first);
+        final String indexedFirst = KnowledgeBookBookmarks.reference(SOURCE, first, 0);
+        final String indexedSecond = KnowledgeBookBookmarks.reference(SOURCE, second, 1);
+        final String uniqueLegacy = KnowledgeBookBookmarks.reference(SOURCE, other);
+        final KnowledgeBookBookmarks.Checked resolved = KnowledgeBookBookmarks.resolve(
+                SOURCE, book, new HashSet<>(Arrays.asList(legacy, indexedFirst,
+                        indexedSecond, uniqueLegacy)));
+        assertEquals(Arrays.asList(first, second, other), resolved.passages);
+        assertEquals(1, resolved.staleCount);
+        assertEquals(new HashSet<>(Arrays.asList(indexedFirst, indexedSecond, uniqueLegacy)),
+                resolved.validReferences);
+        final KnowledgeBookBookmarks.Checked mismatched = KnowledgeBookBookmarks.resolve(
+                SOURCE, book, new HashSet<>(Arrays.asList(
+                        KnowledgeBookBookmarks.reference(SOURCE, other, 0),
+                        KnowledgeBookBookmarks.reference(SOURCE, first, 99))));
+        assertEquals(2, mismatched.staleCount);
+        assertTrue(mismatched.passages.isEmpty());
+    }
+
+    @Test public void toggleUsesIndexedReferencesAndRemovesUniqueLegacyWithoutMigration()
+            throws Exception {
+        final KnowledgeBookText.Passage first = new KnowledgeBookText.Passage("Глава", 1, "Один");
+        final KnowledgeBookText.Passage second = new KnowledgeBookText.Passage("Глава", 2, "Два");
+        final KnowledgeBookText.Result book = new KnowledgeBookText.Result(
+                Arrays.asList(first, second));
+        final String old = KnowledgeBookBookmarks.reference(SOURCE, first);
+        final String indexedSecond = KnowledgeBookBookmarks.reference(SOURCE, second, 1);
+        final KnowledgeBookBookmarks.Change removeOld = KnowledgeBookBookmarks.toggle(
+                SOURCE, book, new HashSet<>(Arrays.asList(old, indexedSecond)), 0);
+        assertTrue(removeOld.removed);
+        assertEquals(new HashSet<>(Arrays.asList(indexedSecond)), removeOld.references);
+        final KnowledgeBookBookmarks.Change add = KnowledgeBookBookmarks.toggle(
+                SOURCE, book, removeOld.references, 0);
+        assertFalse(add.removed);
+        assertTrue(add.references.contains(KnowledgeBookBookmarks.reference(SOURCE, first, 0)));
+        assertTrue(KnowledgeBookBookmarks.toggle(SOURCE, book, add.references, 0).removed);
+        assertTrue(KnowledgeBookBookmarks.toggle(SOURCE, book,
+                new HashSet<>(Arrays.asList(old,
+                        KnowledgeBookBookmarks.reference(SOURCE, first, 0))), 0).references.isEmpty());
+    }
+
+    @Test public void togglingDuplicateLeavesUnverifiableLegacyForExplicitCleanup()
+            throws Exception {
+        final KnowledgeBookText.Passage first = new KnowledgeBookText.Passage("Глава", 1, "Один");
+        final KnowledgeBookText.Passage duplicate = new KnowledgeBookText.Passage("Глава", 1, "Один");
+        final KnowledgeBookText.Result book = new KnowledgeBookText.Result(
+                Arrays.asList(first, duplicate));
+        final String legacy = KnowledgeBookBookmarks.reference(SOURCE, first);
+        final KnowledgeBookBookmarks.Change changed = KnowledgeBookBookmarks.toggle(
+                SOURCE, book, new HashSet<>(Arrays.asList(legacy)), 1);
+        assertFalse(changed.removed);
+        assertTrue(changed.references.contains(legacy));
+        assertTrue(changed.references.contains(KnowledgeBookBookmarks.reference(SOURCE, duplicate, 1)));
+        assertEquals(1, KnowledgeBookBookmarks.resolve(SOURCE, book, changed.references).staleCount);
+    }
+
     @Test public void rejectsUnboundedOrMalformedBookmarkData() throws Exception {
         assertNull(KnowledgeBookBookmarks.key("../book.epub"));
         assertNull(KnowledgeBookBookmarks.key("title.epub"));
