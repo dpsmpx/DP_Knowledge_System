@@ -1128,10 +1128,11 @@ public final class KnowledgeBookText {
                     || "div".equals(element))) {
                 text.append(' ');
             } else if (xhtmlPath != null && "li".equals(capturing)
-                    && "li".equals(element)) {
-                // Nested XHTML list items belong to the still-open outer item.
-                // Keep their text without treating the inner closing tag as
-                // the end of the outer citation or inventing a separate anchor.
+                    && xhtmlDepth > capturingDepth && isNestedListBlock(element)
+                    && ignored == 0) {
+                // Nested blocks belong to the still-open outer list item.
+                // Keep their text but separate adjacent words even when the
+                // XHTML has no whitespace between structural elements.
                 text.append(' ');
             } else if (xhtmlPath != null && capturing != null && ignored == 0
                     && ("a".equals(element) || "span".equals(element)
@@ -1165,6 +1166,14 @@ public final class KnowledgeBookText {
             return "td".equals(element) || "th".equals(element)
                     || "caption".equals(element) || "figcaption".equals(element)
                     || "dt".equals(element) || "dd".equals(element);
+        }
+
+        private static boolean isNestedListBlock(final String element) {
+            return "li".equals(element) || "p".equals(element)
+                    || "div".equals(element) || "ul".equals(element)
+                    || "ol".equals(element) || "blockquote".equals(element)
+                    || "section".equals(element) || "article".equals(element)
+                    || "pre".equals(element) || element.matches("h[1-6]");
         }
 
         @Override public void characters(final char[] ch, final int start, final int length)
@@ -1250,7 +1259,7 @@ public final class KnowledgeBookText {
                     || "div".equals(element))) {
                 text.append(' ');
             } else if (xhtmlPath != null && "li".equals(capturing)
-                    && "li".equals(element)) {
+                    && xhtmlDepth > capturingDepth && isNestedListBlock(element)) {
                 text.append(' ');
             }
             if (("script".equals(element) || "style".equals(element)) && ignored > 0) ignored--;

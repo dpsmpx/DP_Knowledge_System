@@ -115,19 +115,21 @@ public class KnowledgeBookTextTest {
                 + "<body><nav epub:type='toc'><ol>"
                 + "<li><a href='text.xhtml#outer'>Внешний пункт</a></li>"
                 + "<li><a href='text.xhtml#inner'>Вложенный пункт</a></li>"
+                + "<li><a href='text.xhtml#innerParagraph'>Внутренний абзац</a></li>"
                 + "<li><a href='text.xhtml#next'>Следующий пункт</a></li>"
                 + "</ol></nav></body></html>");
         entries.put("OPS/text.xhtml", "<html><body><h2>Раздел</h2><ul>"
-                + "<li id='outer'>До <ul><li id='inner'>Внутри</li></ul> После</li>"
+                + "<li id='outer'>До<p id='innerParagraph'>Отдельный абзац</p><ul>"
+                + "<li id='inner'>Внутри</li></ul>После</li>"
                 + "<li id='next'>Следующий</li></ul><p>Завершение</p></body></html>");
         final KnowledgeBookText.Result result = KnowledgeBookText.extract(
                 writeZip("nested-list.epub", entries), "epub");
 
         assertEquals(3, result.passages.size());
-        assertEquals("До Внутри После", result.passages.get(0).text);
+        assertEquals("До Отдельный абзац Внутри После", result.passages.get(0).text);
         assertEquals("Следующий", result.passages.get(1).text);
         assertEquals("Завершение", result.passages.get(2).text);
-        assertEquals(3, result.tocDeclaredEntries);
+        assertEquals(4, result.tocDeclaredEntries);
         assertEquals(2, result.toc.size());
         assertEquals(0, result.toc.get(0).firstPassageIndex);
         assertEquals(1, result.toc.get(1).firstPassageIndex);
@@ -142,6 +144,22 @@ public class KnowledgeBookTextTest {
         assertEquals(2, result.passages.size());
         assertEquals("Первый Второй Третий", result.passages.get(0).text);
         assertEquals("После списка", result.passages.get(1).text);
+    }
+
+    @Test public void xhtmlListItemSeparatesAdjacentNestedBlocksWithoutLosingText()
+            throws Exception {
+        final KnowledgeBookText.Result result = KnowledgeBookText.extract(
+                write("list-blocks.xhtml", "<html xmlns='http://www.w3.org/1999/xhtml'>"
+                        + "<body><ul><li id='entry'>До<p>Первый</p><p>Второй</p>"
+                        + "<blockquote><p>Цитата</p></blockquote>"
+                        + "<ol><li>Внутри<div>Глубже</div>Конец</li></ol>После</li>"
+                        + "<li>Соседний</li></ul></body></html>"), "xhtml");
+        assertEquals(2, result.passages.size());
+        assertEquals("До Первый Второй Цитата Внутри Глубже Конец После",
+                result.passages.get(0).text);
+        assertEquals("Соседний", result.passages.get(1).text);
+        assertEquals(0, result.search("ПервыйВторой", 10).size());
+        assertEquals(1, result.search("Первый Второй", 10).size());
     }
 
     @Test public void epub3TocNamesOnlyUniqueWholeFilesAndBodyHeadingTakesPrecedence()
