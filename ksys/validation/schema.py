@@ -105,7 +105,7 @@ class Validator:
                     for req in spec.get("required", [])}
         asymmetric = {p for p, spec in sch.predicates.items() if spec.get("asymmetric")}
         types: dict[Const, list[Assertion]] = {}
-        properties: dict[Const, set[str]] = {}
+        properties: dict[tuple[Const, str], list[Assertion]] = {}
         edges: dict[tuple, list] = {}
         for aid, a in all_items:
             if a.negated:
@@ -114,9 +114,9 @@ class Validator:
             if needs_types and p == "is_a" and len(args) >= 2 and args[1].kind == SYM:
                 types.setdefault(args[0], []).append(a)
             if p in required:
-                properties.setdefault(args[0], set()).add(p)
+                properties.setdefault((args[0], p), []).append(a)
             if p == "value" and len(args) == 3 and args[1].value in required:
-                properties.setdefault(args[0], set()).add(args[1].value)
+                properties.setdefault((args[0], args[1].value), []).append(a)
             if p in asymmetric and len(args) == 2:
                 edges.setdefault((p, args), []).append((aid, a))
         for aid, a in check:
@@ -212,7 +212,12 @@ class Validator:
                         and a.atom.args[1] == Const(SYM, cls)):
                     ent = a.atom.args[0]
                     for req in cspec.get("required", []):
-                        present = req in properties.get(ent, ())
+                        # A positive property in an unrelated context or time
+                        # interval is not evidence for this class assertion.
+                        # Overlap is sufficient for this warning-only check;
+                        # it does not prove coverage of the entire interval.
+                        present = any(_overlap(a, prop)
+                                      for prop in properties.get((ent, req), ()))
                         if not present:
                             out.append(Diagnostic(ErrorKind.SCHEMA_ERROR,
                                                   f"INCOMPLETE: {ent.key()} is {cls} but has no {req} (unknown, not false)",
