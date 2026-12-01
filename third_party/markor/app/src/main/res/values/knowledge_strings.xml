@@ -984,5 +984,8 @@
     <string name="knowledge_models_download_progress_unknown">Downloading %1$s (server did not announce a total). Tap Cancel transfer to stop.</string>
     <string name="knowledge_models_download_done">Downloaded %1$s (%2$s), saved privately with SHA-256. No model was started.</string>
     <string name="knowledge_models_download_failed">Download failed: check the direct HTTPS link, network, file format, free space and optional SHA-256. No model was registered; notes remain unchanged.</string>
+    <string name="knowledge_models_transfer_failure_code">Safe diagnostic code: %1$s</string>
+    <string name="knowledge_models_transfer_report_copied">Redacted transfer diagnostic copied to clipboard.</string>
+    <string name="knowledge_models_transfer_report_title">Model transfer diagnostic (no private details)</string>
     <string name="knowledge_models_cancel_transfer">Cancel transfer</string>
 </resources>

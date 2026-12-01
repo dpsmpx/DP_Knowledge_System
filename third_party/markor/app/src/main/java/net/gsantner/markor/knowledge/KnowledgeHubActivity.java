@@ -1745,7 +1745,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             && modelGeneration.get() == operation) {
                         modelImportActive = false;
                         restoreModelButton();
-                        modelStatus.setText(R.string.knowledge_models_import_failed);
+                        reportModelTransferFailure(
+                                KnowledgeModelTransferDiagnostic.Operation.SAF_IMPORT,
+                                role, failure, R.string.knowledge_models_import_failed);
                     }
                 });
             }
@@ -1796,11 +1798,46 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             && modelGeneration.get() == operation) {
                         modelImportActive = false;
                         restoreModelButton();
-                        modelStatus.setText(R.string.knowledge_models_download_failed);
+                        reportModelTransferFailure(
+                                KnowledgeModelTransferDiagnostic.Operation.HTTPS_DOWNLOAD,
+                                role, failure, R.string.knowledge_models_download_failed);
                     }
                 });
             }
         });
+    }
+
+    /** Diagnostic results are allowlisted categories, never exception or URI text. */
+    private void reportModelTransferFailure(
+            final KnowledgeModelTransferDiagnostic.Operation operation,
+            final KnowledgeModelPolicy.Role role, final Throwable failure,
+            final int genericMessage) {
+        final String report = KnowledgeModelTransferDiagnostic.report(operation, role, failure);
+        final String code = KnowledgeModelTransferDiagnostic.code(failure);
+        final boolean copied = copyModelTransferDiagnostic(report);
+        modelStatus.setText(getString(genericMessage) + "\n"
+                + getString(R.string.knowledge_models_transfer_failure_code, code) + "\n"
+                + getString(copied ? R.string.knowledge_models_transfer_report_copied
+                        : R.string.knowledge_qa_clipboard_failed));
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_models_transfer_report_title)
+                .setMessage(report)
+                .setNeutralButton(R.string.knowledge_qa_copy,
+                        (dialog, which) -> copyModelTransferDiagnostic(report))
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
+    }
+
+    private boolean copyModelTransferDiagnostic(final String report) {
+        try {
+            final ClipboardManager clipboard =
+                    (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) return false;
+            clipboard.setPrimaryClip(ClipData.newPlainText("DPKS model transfer", report));
+            return true;
+        } catch (RuntimeException unavailable) {
+            return false;
+        }
     }
 
     private void restoreModelButton() {

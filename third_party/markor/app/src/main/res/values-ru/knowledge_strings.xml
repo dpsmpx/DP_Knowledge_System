@@ -984,5 +984,8 @@
     <string name="knowledge_models_download_progress_unknown">Скачано %1$s (сервер не сообщил полный размер). Для остановки нажмите «Отменить передачу».</string>
     <string name="knowledge_models_download_done">Скачано: %1$s (%2$s), сохранено приватно с SHA-256. Модель не запускалась.</string>
     <string name="knowledge_models_download_failed">Ошибка загрузки: проверьте прямую HTTPS-ссылку, сеть, формат файла, свободное место и SHA-256. Модель не зарегистрирована, заметки не изменены.</string>
+    <string name="knowledge_models_transfer_failure_code">Код обезличенной диагностики: %1$s</string>
+    <string name="knowledge_models_transfer_report_copied">Обезличенный отчёт о передаче скопирован в буфер обмена.</string>
+    <string name="knowledge_models_transfer_report_title">Диагностика передачи модели (без личных данных)</string>
     <string name="knowledge_models_cancel_transfer">Отменить передачу</string>
 </resources>

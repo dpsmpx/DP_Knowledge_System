@@ -1615,6 +1615,29 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertFalse({"knowledge_qa_quick", "knowledge_qa_stress",
                               "knowledge_qa_editor"} & names)
 
+    def test_model_transfer_failures_copy_redacted_diagnostic_without_new_buttons(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (folder / "KnowledgeHubActivity.java").read_text()
+        diagnostic = (folder / "KnowledgeModelTransferDiagnostic.java").read_text()
+        jvm = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+               "KnowledgeModelTransferDiagnosticTest.java").read_text()
+        for marker in ("Operation.SAF_IMPORT", "Operation.HTTPS_DOWNLOAD",
+                       "reportModelTransferFailure(", "copyModelTransferDiagnostic(report)",
+                       "ClipData.newPlainText(\"DPKS model transfer\", report)",
+                       "knowledge_models_transfer_failure_code"):
+            self.assertIn(marker, hub)
+        for marker in ('"SHA_MISMATCH"', '"STORAGE_FULL"', '"HTTP_403"',
+                       '"SOURCE_UNAVAILABLE"', '"ACCESS_DENIED"',
+                       "exception message or note content included."):
+            self.assertIn(marker, diagnostic + jvm)
+        self.assertIn("assertFalse(report.contains(secret))", jvm)
+        for folder in ("values", "values-ru"):
+            names = {e.get("name") for e in ET.parse(
+                ROOT / f"res/{folder}/knowledge_strings.xml").getroot()}
+            self.assertTrue({"knowledge_models_transfer_failure_code",
+                             "knowledge_models_transfer_report_copied",
+                             "knowledge_models_transfer_report_title"} <= names)
+
     def test_full_screen_decision_review_has_separate_source_and_knowledge_sections(self):
         root = ET.parse(ROOT / "res/layout/knowledge__decision_detail.xml").getroot()
         ids = [e.get(ANDROID + "id", "") for e in root.iter()]
