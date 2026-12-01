@@ -1479,8 +1479,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         if (busy || isAppAccessLocked()) return;
         execute("Повторно проверяю источник выбранной цитаты…", () -> {
             store.verify(hit.book);
-            return true;
-        }, checked -> showPassage(hit.book, hit.passage));
+            final KnowledgeBookText.Result checked = KnowledgeBookReader.extract(
+                    hit.book.file, hit.book.extension);
+            final KnowledgeBookNoteLink.Reference reference = KnowledgeBookNoteLink.parse(
+                    KnowledgeBookNoteLink.create(hit.sha256, hit.passage, hit.passageIndex));
+            return KnowledgeBookNoteLink.findVerifiedPassage(checked, reference);
+        }, checked -> showPassage(hit.book, checked, hit.passageIndex));
     }
 
     private void openCollectionQuestionHit(final KnowledgeBookLibraryQuestionEvidence.Hit hit) {
@@ -1499,7 +1503,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             }
             return current;
         }, checked -> {
-            if (collectionQuestionMode && !isAppAccessLocked()) showPassage(hit.book, checked);
+            if (collectionQuestionMode && !isAppAccessLocked()) {
+                showPassage(hit.book, checked, hit.passageIndex);
+            }
         });
     }
 
@@ -1847,6 +1853,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void showPassage(final KnowledgeBookStore.Book book,
                              final KnowledgeBookText.Passage part) {
+        showPassage(book, part, citationIndexHint(book, part));
+    }
+
+    private void showPassage(final KnowledgeBookStore.Book book,
+                             final KnowledgeBookText.Passage part,
+                             final int passageIndex) {
         if (book == null || isAppAccessLocked()) return;
         if (part.text.length() > 20_000) {
             visibleResultStatus("Абзац слишком велик для безопасного просмотра цитаты. "
@@ -1858,7 +1870,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final AlertDialog quoteDialog = new AlertDialog.Builder(this)
                 .setTitle(part.section + " · " + part.unit + " " + part.number)
                 .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton("Сохранить…", (dialog, which) -> chooseNoteType(book, part))
+                .setNeutralButton("Сохранить…", (dialog, which) ->
+                        chooseNoteType(book, part, passageIndex))
                 .setPositiveButton("Скопировать цитату", (dialog, which) -> {
                     if (isAppAccessLocked()) return;
                     final ClipboardManager clipboard = (ClipboardManager)
@@ -1875,7 +1888,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void chooseNoteType(final KnowledgeBookStore.Book book,
-                                final KnowledgeBookText.Passage passage) {
+                                final KnowledgeBookText.Passage passage,
+                                final int passageIndex) {
         if (busy || isAppAccessLocked()) return;
         new AlertDialog.Builder(this).setTitle("Создать заметку по фрагменту")
                 .setItems(new String[]{"Только подтверждённая цитата",
@@ -1883,10 +1897,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                         "Черновик утверждения для проверки в DPKS",
                         "Учебная карточка: мой вопрос и ответ",
                         "Передать выбранный фрагмент в DPLearn (JSON)"}, (dialog, choice) -> {
-                    if (choice == 0) chooseNoteDestination(book, passage, null);
-                    else if (choice == 1) promptAnnotation(book, passage);
-                    else if (choice == 2) promptDecisionDraft(book, passage);
-                    else if (choice == 3) promptStudyCard(book, passage);
+                    if (choice == 0) chooseNoteDestination(book, passage, passageIndex, null);
+                    else if (choice == 1) promptAnnotation(book, passage, passageIndex);
+                    else if (choice == 2) promptDecisionDraft(book, passage, passageIndex);
+                    else if (choice == 3) promptStudyCard(book, passage, passageIndex);
                     else prepareDPLearnTransfer(book, passage);
                 }).show();
     }
@@ -1938,7 +1952,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void promptStudyCard(final KnowledgeBookStore.Book book,
-                                 final KnowledgeBookText.Passage passage) {
+                                 final KnowledgeBookText.Passage passage,
+                                 final int passageIndex) {
         if (busy || isAppAccessLocked()) return;
         clearAnnotationDraft();
         final LinearLayout fields = column();
@@ -1971,7 +1986,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     try {
                         KnowledgeBookStudyCard.validatedQuestion(userQuestion);
                         KnowledgeBookStudyCard.validatedAnswer(userAnswer);
-                        chooseStudyCardDestination(book, passage, userQuestion, userAnswer);
+                        chooseStudyCardDestination(book, passage, passageIndex,
+                                userQuestion, userAnswer);
                     } catch (IOException invalid) {
                         visibleResultStatus("Нужны вопрос до 1000 и ответ до 3000 символов.");
                     }
@@ -1980,27 +1996,29 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void chooseStudyCardDestination(final KnowledgeBookStore.Book book,
                                             final KnowledgeBookText.Passage passage,
+                                            final int passageIndex,
                                             final String question, final String answer) {
         if (busy || isAppAccessLocked()) return;
         if (!KnowledgeNotesMode.isPrivate(this)) {
-            prepareStudyCardExport(book, passage, question, answer);
+            prepareStudyCardExport(book, passage, passageIndex, question, answer);
             return;
         }
         new AlertDialog.Builder(this).setTitle("Куда сохранить учебную карточку?")
                 .setItems(new String[]{"В зашифрованные заметки DPKS",
                         "Открытый .md через SAF"}, (dialog, choice) -> {
-                    if (choice == 0) sendStudyCardToPrivate(book, passage, question, answer);
-                    else prepareStudyCardExport(book, passage, question, answer);
+                    if (choice == 0) sendStudyCardToPrivate(book, passage, passageIndex,
+                            question, answer);
+                    else prepareStudyCardExport(book, passage, passageIndex, question, answer);
                 }).show();
     }
 
     private void sendStudyCardToPrivate(final KnowledgeBookStore.Book book,
                                         final KnowledgeBookText.Passage passage,
+                                        final int passageIndex,
                                         final String question, final String answer) {
         if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
-        final int hint = citationIndexHint(book, passage);
         execute("Проверяю первоисточник учебной карточки…", () -> {
-            final int index = verifiedCitationIndex(book, passage, hint);
+            final int index = verifiedCitationIndex(book, passage, passageIndex);
             final String digest = book.file.getName().substring(0, 64);
             return new PreparedBookNote(KnowledgeBookStudyCard.markdown(book.title,
                     digest, passage, index, question, answer),
@@ -2027,12 +2045,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void prepareStudyCardExport(final KnowledgeBookStore.Book book,
                                         final KnowledgeBookText.Passage passage,
+                                        final int passageIndex,
                                         final String question, final String answer) {
         if (busy || isAppAccessLocked()) return;
         clearPendingCitation();
-        final int hint = citationIndexHint(book, passage);
         execute("Проверяю оригинал и позицию карточки…", () -> {
-            final int index = verifiedCitationIndex(book, passage, hint);
+            final int index = verifiedCitationIndex(book, passage, passageIndex);
             final String digest = book.file.getName().substring(0, 64);
             return new PreparedBookNote(KnowledgeBookStudyCard.markdown(book.title, digest,
                     passage, index, question, answer),
@@ -2048,7 +2066,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void promptAnnotation(final KnowledgeBookStore.Book book,
-                                  final KnowledgeBookText.Passage passage) {
+                                  final KnowledgeBookText.Passage passage,
+                                  final int passageIndex) {
         if (busy || isAppAccessLocked()) return;
         clearAnnotationDraft();
         final EditText input = new EditText(this);
@@ -2068,7 +2087,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     clearAnnotationDraft();
                     try {
                         KnowledgeBookAnnotation.validatedText(value);
-                        chooseNoteDestination(book, passage, value);
+                        chooseNoteDestination(book, passage, passageIndex, value);
                     } catch (IOException invalid) {
                         visibleResultStatus("Аннотация должна содержать 1–4000 символов.");
                     }
@@ -2077,7 +2096,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     /** A human-authored candidate: no automatic entry in the authoritative decision journal. */
     private void promptDecisionDraft(final KnowledgeBookStore.Book book,
-                                     final KnowledgeBookText.Passage passage) {
+                                     final KnowledgeBookText.Passage passage,
+                                     final int passageIndex) {
         if (busy || isAppAccessLocked()) return;
         clearAnnotationDraft();
         final LinearLayout fields = column();
@@ -2110,7 +2130,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     try {
                         KnowledgeBookDecisionDraft.validatedClaim(userClaim);
                         KnowledgeBookDecisionDraft.validatedChecks(userChecks);
-                        chooseNoteDestination(book, passage, null, userClaim, userChecks);
+                        chooseNoteDestination(book, passage, passageIndex,
+                                null, userClaim, userChecks);
                     } catch (IOException invalid) {
                         visibleResultStatus("Черновик должен содержать утверждение до 1500 "
                                 + "символов; план проверки — до 2000.");
@@ -2141,26 +2162,29 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void chooseNoteDestination(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage,
+                                       final int passageIndex,
                                        @Nullable final String annotation) {
-        chooseNoteDestination(book, passage, annotation, null, null);
+        chooseNoteDestination(book, passage, passageIndex, annotation, null, null);
     }
 
     private void chooseNoteDestination(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage,
+                                       final int passageIndex,
                                        @Nullable final String annotation,
                                        @Nullable final String userClaim,
                                        @Nullable final String checks) {
         if (busy || isAppAccessLocked()) return;
         if (!KnowledgeNotesMode.isPrivate(this)) {
-            prepareCitation(book, passage, annotation, userClaim, checks);
+            prepareCitation(book, passage, passageIndex, annotation, userClaim, checks);
             return;
         }
         new AlertDialog.Builder(this).setTitle("Куда сохранить заметку?")
                 .setItems(new String[]{"В зашифрованные заметки DPKS",
                         "Открытый .md через SAF"}, (dialog, choice) -> {
-                    if (choice == 0) sendCitationToPrivate(book, passage,
+                    if (choice == 0) sendCitationToPrivate(book, passage, passageIndex,
                             annotation, userClaim, checks);
-                    else prepareCitation(book, passage, annotation, userClaim, checks);
+                    else prepareCitation(book, passage, passageIndex,
+                            annotation, userClaim, checks);
                 }).show();
     }
 
@@ -2228,13 +2252,13 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     /** The private notebook receives only a one-time memory token, never plaintext Intent data. */
     private void sendCitationToPrivate(final KnowledgeBookStore.Book book,
                                        final KnowledgeBookText.Passage passage,
+                                       final int passageIndex,
                                        @Nullable final String annotation,
                                        @Nullable final String userClaim,
                                        @Nullable final String checks) {
         if (busy || isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
-        final int hint = citationIndexHint(book, passage);
         execute("Проверяю SHA-256 первоисточника…", () -> {
-            return verifiedNote(book, passage, hint, annotation, userClaim, checks);
+            return verifiedNote(book, passage, passageIndex, annotation, userClaim, checks);
         }, prepared -> {
             if (isAppAccessLocked() || !KnowledgeNotesMode.isPrivate(this)) return;
             byte[] markdown = null;
@@ -2257,14 +2281,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void prepareCitation(final KnowledgeBookStore.Book book,
                                  final KnowledgeBookText.Passage passage,
+                                 final int passageIndex,
                                  @Nullable final String annotation,
                                  @Nullable final String userClaim,
                                  @Nullable final String checks) {
         if (isAppAccessLocked() || book == null || busy) return;
         clearPendingCitation();
-        final int hint = citationIndexHint(book, passage);
         execute("Проверяю оригинал и позицию цитаты…", () ->
-                verifiedNote(book, passage, hint, annotation, userClaim, checks), prepared -> {
+                verifiedNote(book, passage, passageIndex, annotation, userClaim, checks), prepared -> {
             if (isAppAccessLocked()) return;
             clearPendingCitation();
             pendingCitation = prepared.markdown.getBytes(StandardCharsets.UTF_8);

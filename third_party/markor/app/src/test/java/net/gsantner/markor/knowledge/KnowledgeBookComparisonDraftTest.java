@@ -33,8 +33,11 @@ public class KnowledgeBookComparisonDraftTest {
         assertTrue(note.contains("Раздел \\*A\\*"));
         assertTrue(note.contains("**Совпавших фрагментов:** 3"));
         assertTrue(note.contains("**Совпавших фрагментов:** 5"));
-        assertTrue(note.contains(KnowledgeBookNoteLink.create(SHA_A, a.firstHit.passage)));
-        assertTrue(note.contains(KnowledgeBookNoteLink.create(SHA_B, b.firstHit.passage)));
+        assertTrue(note.contains(KnowledgeBookNoteLink.create(SHA_A, a.firstHit.passage,
+                a.firstHit.passageIndex)));
+        assertTrue(note.contains(KnowledgeBookNoteLink.create(SHA_B, b.firstHit.passage,
+                b.firstHit.passageIndex)));
+        assertTrue(note.contains("&p=0)"));
         assertFalse(note.contains("Первое совпадение\n"));
         assertFalse(note.contains("Второе совпадение\n"));
         assertTrue(note.contains("**Различия и противоречия:** _заполнить вручную"));
@@ -58,10 +61,26 @@ public class KnowledgeBookComparisonDraftTest {
                 a, source(SHA_B, "B", "Раздел", "B", 0))));
         final KnowledgeBookStore.Book other = new KnowledgeBookStore.Book("Other",
                 new File(SHA_B + ".txt"), "txt");
+        assertInvalid(() -> KnowledgeBookComparisonDraft.markdown("слово", Arrays.asList(
+                a, new KnowledgeBookLibrarySearch.BookCount(other, 3,
+                        new KnowledgeBookText.Passage("Раздел", 1, "Текст"), -1))));
         final KnowledgeBookLibrarySearch.BookCount inconsistent =
-                new KnowledgeBookLibrarySearch.BookCount(other, 3, null);
+                new KnowledgeBookLibrarySearch.BookCount(other, 3, null, -1);
         assertInvalid(() -> KnowledgeBookComparisonDraft.markdown("слово", Arrays.asList(
                 a, inconsistent)));
+    }
+
+    @Test public void comparisonPreservesIndexedFirstMatchForRepeatedText() throws Exception {
+        final KnowledgeBookLibrarySearch.BookCount a = source(SHA_A, "A", "Раздел", "Повтор", 2);
+        final KnowledgeBookStore.Book other = new KnowledgeBookStore.Book("B",
+                new File(SHA_B + ".md"), "md");
+        final KnowledgeBookText.Passage repeated =
+                new KnowledgeBookText.Passage("Раздел", 1, "Повтор");
+        final KnowledgeBookLibrarySearch.BookCount b = new KnowledgeBookLibrarySearch.BookCount(
+                other, 2, repeated, 1);
+        final String note = KnowledgeBookComparisonDraft.markdown("повтор", Arrays.asList(a, b));
+        assertTrue(note.contains(KnowledgeBookNoteLink.create(SHA_B, repeated, 1)));
+        assertTrue(note.contains("&p=1)"));
     }
 
     @Test public void allowsSixMatchingBooksButNotSeven() throws Exception {
@@ -82,7 +101,7 @@ public class KnowledgeBookComparisonDraftTest {
         final KnowledgeBookStore.Book book = new KnowledgeBookStore.Book(
                 title, new File(sha + ".txt"), "txt");
         return new KnowledgeBookLibrarySearch.BookCount(book, matched,
-                new KnowledgeBookText.Passage(section, 1, passageText));
+                new KnowledgeBookText.Passage(section, 1, passageText), 0);
     }
 
     private static int count(final String text, final String needle) {

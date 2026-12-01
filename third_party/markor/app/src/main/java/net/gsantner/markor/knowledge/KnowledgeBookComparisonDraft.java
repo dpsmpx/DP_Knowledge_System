@@ -43,7 +43,8 @@ public final class KnowledgeBookComparisonDraft {
                     .append(KnowledgeBookCitation.escape(first.unit)).append(" ")
                     .append(first.number).append("\n")
                     .append("[Проверить первое совпадение в DPKS](")
-                    .append(KnowledgeBookNoteLink.create(hit.sha256, first)).append(")\n\n")
+                    .append(KnowledgeBookNoteLink.create(hit.sha256, first,
+                            hit.passageIndex)).append(")\n\n")
                     .append("**Моё прочтение позиции автора:** _заполнить вручную_\n\n")
                     .append("**Контекст, ограничения и возражения:** _заполнить вручную_\n\n");
         }
@@ -105,13 +106,16 @@ public final class KnowledgeBookComparisonDraft {
                     || count.firstHit.passage == null
                     || count.firstHit.passage.section == null
                     || count.firstHit.passage.section.length() > 500
+                    || count.firstHit.passageIndex < 0
+                    || count.firstHit.passageIndex > 9_999
                     || count.firstHit.sha256 == null
                     || !count.firstHit.sha256.matches("[0-9a-f]{64}")
                     || !unique.add(count.firstHit.sha256)) {
                 throw new IOException("Invalid or repeated comparison source");
             }
             // The same link-validation limits must apply to both private and SAF exports.
-            KnowledgeBookNoteLink.create(count.firstHit.sha256, count.firstHit.passage);
+            KnowledgeBookNoteLink.create(count.firstHit.sha256, count.firstHit.passage,
+                    count.firstHit.passageIndex);
         }
     }
 }

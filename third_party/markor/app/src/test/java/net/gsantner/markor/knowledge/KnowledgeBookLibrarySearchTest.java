@@ -33,6 +33,8 @@ public class KnowledgeBookLibrarySearchTest {
         assertEquals("A.md", result.hits.get(0).book.title);
         assertEquals("B.md", result.hits.get(1).book.title);
         assertEquals("Глава A", result.hits.get(0).passage.section);
+        assertEquals(0, result.hits.get(0).passageIndex);
+        assertEquals(0, result.hits.get(1).passageIndex);
         assertEquals(2, result.bookCounts.size());
         assertEquals("A.md", result.bookCounts.get(0).book.title);
         assertEquals(1, result.bookCounts.get(0).matches);
@@ -70,9 +72,12 @@ public class KnowledgeBookLibrarySearchTest {
         assertEquals(13, last.hits.size());
         assertEquals("Результат 80", last.hits.get(0).passage.text);
         assertEquals("Результат 92", last.hits.get(12).passage.text);
+        assertEquals(80, last.hits.get(0).passageIndex);
+        assertEquals(92, last.hits.get(12).passageIndex);
         assertEquals(1, last.bookCounts.size());
         assertEquals(93, last.bookCounts.get(0).matches);
         assertEquals("Результат 0", last.bookCounts.get(0).firstHit.passage.text);
+        assertEquals(0, last.bookCounts.get(0).firstHit.passageIndex);
         assertTrue(KnowledgeBookLibrarySearch.searchPage(store, input,
                 "результат", 3, 40).hits.isEmpty());
         assertTrue(KnowledgeBookLibrarySearch.searchPage(store, input,
@@ -84,6 +89,30 @@ public class KnowledgeBookLibrarySearchTest {
                 fail("Invalid page accepted");
             } catch (IOException expected) { /* Invalid pagination is rejected. */ }
         }
+    }
+
+    @Test public void exactIndexesSurviveRepeatedHeadingsAndSearchPagination() throws Exception {
+        final KnowledgeBookStore store = new KnowledgeBookStore(temp.newFolder("repeats"));
+        final KnowledgeBookStore.Book book = importMd(store, "duplicates.md",
+                "# Повтор\nИскомый текст.\n# Повтор\nИскомый текст.\n# Финал\nДругой текст.");
+        final KnowledgeBookLibrarySearch.Summary report = KnowledgeBookLibrarySearch.searchPage(
+                store, Arrays.asList(book), "искомый", 1, 1);
+        assertEquals(2, report.totalMatchingPassages);
+        assertEquals(1, report.hits.size());
+        final KnowledgeBookLibrarySearch.Hit second = report.hits.get(0);
+        assertEquals(1, second.passageIndex);
+        assertEquals(0, report.bookCounts.get(0).firstHit.passageIndex);
+        final KnowledgeBookText.Result verified = KnowledgeBookReader.extract(
+                book.file, book.extension);
+        assertEquals(1, KnowledgeBookCitation.verifiedIndex(second.sha256, verified,
+                second.passage, second.passageIndex));
+        assertEquals(second.passage.text, verified.passages.get(1).text);
+        assertTrue(KnowledgeBookCitation.markdown(book.title, second.sha256,
+                second.passage, second.passageIndex).contains("&p=1)"));
+        try {
+            KnowledgeBookCitation.verifiedIndex(second.sha256, verified, second.passage, -1);
+            fail("A repeated collection quote was silently assigned to the first occurrence");
+        } catch (IOException expected) { /* Index is required for exact repeated text. */ }
     }
 
     @Test public void bookComparisonIncludesVerifiedZeroMatchSources() throws Exception {

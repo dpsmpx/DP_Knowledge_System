@@ -430,6 +430,24 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "Search cancelled", "boolean truncated()"):
             self.assertIn(invariant, search)
 
+    def test_collection_positions_survive_preview_exports_and_comparison(self):
+        books = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        search = (JAVA / "KnowledgeBookLibrarySearch.java").read_text()
+        comparison = (JAVA / "KnowledgeBookComparisonDraft.java").read_text()
+        self.assertIn('public final int passageIndex;', search)
+        self.assertIn('displayed.add(new Hit(book, passage, passageIndex))', search)
+        self.assertIn('new BookCount(book, local, firstPassage, firstPassageIndex)', search)
+        self.assertIn('hit.passage, hit.passageIndex', books)
+        self.assertIn('showPassage(hit.book, checked, hit.passageIndex)', books)
+        self.assertIn('chooseNoteType(book, part, passageIndex)', books)
+        self.assertIn('promptAnnotation(book, passage, passageIndex)', books)
+        self.assertIn('promptDecisionDraft(book, passage, passageIndex)', books)
+        self.assertIn('promptStudyCard(book, passage, passageIndex)', books)
+        self.assertIn('verifiedNote(book, passage, passageIndex', books)
+        self.assertIn('verifiedCitationIndex(book, passage, passageIndex)', books)
+        self.assertIn('KnowledgeBookNoteLink.create(hit.sha256, first,', comparison)
+        self.assertIn('hit.passageIndex)).append(")\\n\\n")', comparison)
+
     def test_book_sections_navigation_and_per_book_total_are_not_inferred(self):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         sections = (JAVA / "KnowledgeBookSections.java").read_text()
@@ -511,7 +529,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         annotation = (JAVA / "KnowledgeBookAnnotation.java").read_text()
         private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
-        for invariant in ("chooseNoteType(book, part)", "promptAnnotation(book, passage)",
+        for invariant in ("chooseNoteType(book, part, passageIndex)",
+                          "promptAnnotation(book, passage, passageIndex)",
                           "KnowledgeBookAnnotation.validatedText(value)",
                           "KnowledgeBookAnnotation.markdown(title, sha256, passage, index, annotation)",
                           "KnowledgeBookAnnotation.suggestedName(sha256, passage, index)",
@@ -560,7 +579,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         books = (JAVA / "KnowledgeBooksActivity.java").read_text()
         draft = (JAVA / "KnowledgeBookDecisionDraft.java").read_text()
         for invariant in ("Черновик утверждения для проверки в DPKS",
-                          "promptDecisionDraft(book, passage)",
+                          "promptDecisionDraft(book, passage, passageIndex)",
                           "KnowledgeBookDecisionDraft.validatedClaim(userClaim)",
                           "KnowledgeBookDecisionDraft.validatedChecks(userChecks)",
                           "KnowledgeBookDecisionDraft.markdown(title, sha256, passage,",
@@ -603,7 +622,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         guard = (JAVA / "KnowledgeBookReviewGuard.java").read_text()
         self.assertIn('KnowledgeBookCitation.verifiedIndex(', books)
         self.assertIn('KnowledgeBookReader.extract(book.file, book.extension), passage, hint)', books)
-        self.assertIn('return verifiedNote(book, passage, hint, annotation, userClaim, checks)', books)
+        self.assertIn('return verifiedNote(book, passage, passageIndex, annotation, userClaim, checks)', books)
         self.assertIn('KnowledgeBookNoteLink.findVerifiedPassage(', citation)
         self.assertIn('return markdown(bookTitle, sha256, quote, -1)', citation)
         self.assertIn('KnowledgeBookNoteLink.create(sha256, quote, passageIndex)', citation)

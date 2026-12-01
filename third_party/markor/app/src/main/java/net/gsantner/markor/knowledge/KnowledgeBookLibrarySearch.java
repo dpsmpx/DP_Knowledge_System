@@ -19,11 +19,15 @@ public final class KnowledgeBookLibrarySearch {
     public static final class Hit {
         public final KnowledgeBookStore.Book book;
         public final KnowledgeBookText.Passage passage;
+        /** Zero-based position in the complete verified extraction, not the search page. */
+        public final int passageIndex;
         public final String sha256;
 
-        Hit(final KnowledgeBookStore.Book source, final KnowledgeBookText.Passage part) {
+        Hit(final KnowledgeBookStore.Book source, final KnowledgeBookText.Passage part,
+            final int index) {
             book = source;
             passage = part;
+            passageIndex = index;
             sha256 = source.file.getName().substring(0, 64);
         }
 
@@ -39,10 +43,10 @@ public final class KnowledgeBookLibrarySearch {
         public final Hit firstHit;
 
         BookCount(final KnowledgeBookStore.Book source, final int count,
-                  final KnowledgeBookText.Passage first) {
+                  final KnowledgeBookText.Passage first, final int firstIndex) {
             book = source;
             matches = count;
-            firstHit = first == null ? null : new Hit(source, first);
+            firstHit = first == null ? null : new Hit(source, first, firstIndex);
         }
     }
 
@@ -128,21 +132,26 @@ public final class KnowledgeBookLibrarySearch {
                     book.file, book.extension);
             int local = 0;
             KnowledgeBookText.Passage firstPassage = null;
-            for (final KnowledgeBookText.Passage passage : extracted.passages) {
+            int firstPassageIndex = -1;
+            for (int passageIndex = 0; passageIndex < extracted.passages.size(); passageIndex++) {
                 if (Thread.currentThread().isInterrupted()) throw new IOException("Search cancelled");
+                final KnowledgeBookText.Passage passage = extracted.passages.get(passageIndex);
                 if (!passage.text.toLowerCase(Locale.ROOT).contains(needle)) continue;
                 if (passage.text.length() > MAX_MATCHED_PASSAGE_CHARS) {
                     throw new IOException("Matching paragraph too large; search this book separately");
                 }
                 local++;
-                if (firstPassage == null) firstPassage = passage;
+                if (firstPassage == null) {
+                    firstPassage = passage;
+                    firstPassageIndex = passageIndex;
+                }
                 total++;
                 if (total > first && total <= end) {
-                    displayed.add(new Hit(book, passage));
+                    displayed.add(new Hit(book, passage, passageIndex));
                 }
             }
             if (local > 0) matchingBooks++;
-            byBook.add(new BookCount(book, local, firstPassage));
+            byBook.add(new BookCount(book, local, firstPassage, firstPassageIndex));
         }
         return new Summary(displayed, sorted.size(), matchingBooks, total, byBook);
     }
