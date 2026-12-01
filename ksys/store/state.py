@@ -10,8 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..core.enums import Confidence, EpistemicStatus
-from ..core.errors import Diagnostic, ErrorKind, Severity
+from ..core.errors import Diagnostic, ErrorKind, KSError, Severity
 from ..ir.nodes import Claim, Hypothesis, Node, node_from_dict
+from ..ir.validate import check_node
 from .journal import Entry
 
 ROLE_STATUS = {"claim": EpistemicStatus.CLAIMED, "hypothesis": EpistemicStatus.UNKNOWN}
@@ -103,6 +104,41 @@ class KnowledgeState:
         return r is not None and r.status in (EpistemicStatus.HUMAN_ACCEPTED, EpistemicStatus.CLAIMED,
                                               EpistemicStatus.UNKNOWN)
 
+    def validate_reviewed_batch(self, items: list[dict]) -> list[Node]:
+        """Validate all v2 items before any replay mutation or journal write."""
+        if not isinstance(items, list) or not 2 <= len(items) <= 8:
+            raise KSError(ErrorKind.LOGIC_ERROR, "invalid reviewed batch size")
+        nodes = []
+        for item in items:
+            if (not isinstance(item, dict)
+                    or set(item) != {"node", "role", "provenance", "confidence", "candidates"}
+                    or not isinstance(item["node"], dict)
+                    or not isinstance(item["provenance"], dict) or not item["provenance"]
+                    or not all(isinstance(k, str) and k for k in item["provenance"])
+                    or item["candidates"] != []):
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid reviewed batch item")
+            node = node_from_dict(item["node"])
+            if (node.TYPE not in ("fact", "claim", "hypothesis")
+                    or node.TYPE != item["role"] or node.id in self.records
+                    or node.id in self.rejected
+                    or any(d.severity == Severity.ERROR for d in check_node(node))):
+                raise KSError(ErrorKind.LOGIC_ERROR, "invalid reviewed batch node")
+            try:
+                if item["confidence"] is not None:
+                    Confidence(item["confidence"])
+            except (TypeError, ValueError) as exc:
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid reviewed batch confidence") from exc
+            for other in nodes:
+                a, b = node.assertion, other.assertion
+                if a.id == b.id or node.id == other.id:
+                    raise KSError(ErrorKind.LOGIC_ERROR, "duplicate assertion in reviewed batch")
+                if (a.atom == b.atom and a.negated != b.negated
+                        and (a.context is None or b.context is None or a.context == b.context)
+                        and a.interval.intersect(b.interval) is not None):
+                    raise KSError(ErrorKind.LOGIC_ERROR, "opposite assertions in reviewed batch")
+            nodes.append(node)
+        return nodes
+
     def apply(self, e: Entry) -> Change:
         ch = Change(e)
         d = e.data
@@ -129,6 +165,18 @@ class KnowledgeState:
                     else:
                         self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
                                                            "invalid accepted reading choice", location=e.id))
+        elif e.op == "batch_accept" and "version" in d:
+            try:
+                if type(d["version"]) is not int or d["version"] != 2:
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "unsupported batch version")
+                items = d.get("items")
+                nodes = self.validate_reviewed_batch(items)
+            except (KSError, TypeError, ValueError, KeyError, AttributeError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid reviewed batch acceptance", location=e.id))
+            else:
+                for node, item in zip(nodes, items):
+                    self._accept(node, item, e, ch)
         elif e.op == "batch_accept":
             # A single, human-authorized journal event activates the entire
             # bounded batch. Each record retains its own source provenance.

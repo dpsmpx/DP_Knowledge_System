@@ -333,6 +333,33 @@ class KnowledgeBase:
         e, da, df = self._commit("batch_accept", {"items": payload}, note)
         return CommitResult([e], da, df, self._decision_impact(da))
 
+    def batch_accept_reviewed(self, items: list[dict], *, note: str | None = None) -> CommitResult:
+        """Atomic 2–8 human-reviewed statements with explicit individual roles.
+
+        This is a core API, not an automatic acceptance policy. Callers must
+        obtain explicit human approval and validate their live source/readings.
+        The existing claim-only Android path keeps its original journal format.
+        """
+        if not isinstance(items, list) or not 2 <= len(items) <= 8:
+            raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch requires 2..8 statements")
+        payload = []
+        for item in items:
+            if (not isinstance(item, dict)
+                    or not {"node", "role", "provenance"} <= item.keys()
+                    or item.keys() - {"node", "role", "provenance", "confidence"}
+                    or not isinstance(item["node"], (Fact, Claim, Hypothesis))
+                    or item["role"] not in ("fact", "claim", "hypothesis")):
+                raise KSError(ErrorKind.QUERY_ERROR, "explicit statement role and provenance required")
+            node = convert_role(item["node"], item["role"])
+            payload.append({"node": node.to_dict(), "role": node.TYPE,
+                            "provenance": item["provenance"],
+                            "confidence": item.get("confidence"), "candidates": []})
+        nodes = self.state.validate_reviewed_batch(payload)
+        if self.conflicts_for(nodes):
+            raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch conflicts with existing knowledge")
+        e, da, df = self._commit("batch_accept", {"version": 2, "items": payload}, note)
+        return CommitResult([e], da, df, self._decision_impact(da))
+
     def accept_text(self, text: str, *, reading: str | None = None, role: str | None = None,
                     confidence: str | None = None, origin: str | None = None, note: str | None = None,
                     override_rejection: bool = False) -> CommitResult:

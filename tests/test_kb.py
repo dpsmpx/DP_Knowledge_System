@@ -35,6 +35,79 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.kb.state.authoritative(), [])
         self.assertEqual(Answerer(self.kb).ask_literals("?", [lit("is_a(python, язык)")]).status, "UNKNOWN")
 
+    def test_reviewed_batch_individual_roles_and_replay(self):
+        kb = self.kb
+        nodes = [parse_one(text, ksf_symbol) for text in ("f1(a)", "f1(b)", "f1(c)")]
+        roles = ["fact", "claim", "hypothesis"]
+        items = [{"node": node, "role": role, "provenance": {"source_type": "synthetic", "row": i},
+                  "confidence": "high" if i == 0 else None}
+                 for i, (node, role) in enumerate(zip(nodes, roles))]
+        result = kb.batch_accept_reviewed(items)
+        self.assertEqual(1, len(result.entries))
+        self.assertEqual(["batch_accept"], [e.op for e in kb.journal.entries()])
+        self.assertEqual(2, result.entries[0].data["version"])
+        for view in (kb, self.t.reopen()):
+            records = {r.role: r for r in view.state.records.values()}
+            self.assertEqual(set(roles), set(records))
+            self.assertEqual("HUMAN_ACCEPTED", records["fact"].status.value)
+            self.assertEqual("CLAIMED", records["claim"].status.value)
+            self.assertEqual("UNKNOWN", records["hypothesis"].status.value)
+            for i, role in enumerate(roles):
+                self.assertEqual(i, records[role].provenance[0]["row"])
+                self.assertEqual(result.entries[0].id, records[role].journal[0])
+            self.assertEqual("high", records["fact"].confidence.value)
+            self.assertIn(nodes[0].assertion.id, view.auth.items)
+            self.assertNotIn(nodes[1].assertion.id, view.auth.items)
+            self.assertIn(nodes[1].assertion.id, view.full.items)
+            self.assertNotIn(nodes[2].assertion.id, view.full.items)
+            self.assertEqual([], view.journal.verify())
+
+    def test_reviewed_batch_rejects_entire_invalid_selection(self):
+        kb = self.kb
+        def item(text, role="fact", **extra):
+            return {"node": parse_one(text, ksf_symbol), "role": role,
+                    "provenance": {"source_type": "synthetic"}, **extra}
+        base = item("f1(a)")
+        cases = [
+            [base, item("f1(a)", "claim")],
+            [base, {**item("f1(b)"), "role": "unsupported"}],
+            [base, item("f1(b)", confidence="invalid")],
+            [base, {**item("f1(b)"), "provenance": {}}],
+            [base, {**item("f1(b)"), "node": parse_one("f1(X) :- f2(X)", ksf_symbol)}],
+            [base],
+        ]
+        for selection in cases:
+            with self.subTest(selection=selection):
+                with self.assertRaises(KSError):
+                    kb.batch_accept_reviewed(selection)
+                self.assertEqual([], kb.journal.entries())
+                self.assertEqual({}, kb.state.records)
+        opposite = parse_one("f1(a)", ksf_symbol)
+        from ksys.ir.nodes import Fact
+        opposite = Fact(opposite.assertion.with_(negated=True))
+        with self.assertRaises(KSError):
+            kb.batch_accept_reviewed([base, {**base, "node": opposite}])
+        self.assertEqual([], kb.journal.entries())
+        kb.accept([opposite])
+        head = kb.journal.head
+        with self.assertRaises(KSError):
+            kb.batch_accept_reviewed([base, item("f1(b)")])
+        self.assertEqual(head, kb.journal.head)
+        self.assertEqual(1, len(kb.state.records))
+
+    def test_reviewed_batch_replay_invalid_last_item_is_atomic(self):
+        from ksys.store.state import KnowledgeState
+        kb = self.kb
+        valid = {"node": parse_one("f1(a)", ksf_symbol).to_dict(), "role": "fact",
+                 "provenance": {"source_type": "synthetic"}, "confidence": None, "candidates": []}
+        invalid = {**valid, "node": parse_one("f1(b)", ksf_symbol).to_dict(), "confidence": "invalid"}
+        entry = kb.journal.append("batch_accept", {"version": 2, "items": [valid, invalid]})
+        state = KnowledgeState.replay([entry])
+        self.assertEqual({}, state.records)
+        self.assertEqual(1, len(state.diagnostics))
+        self.assertEqual(ErrorKind.JOURNAL_ERROR, state.diagnostics[0].kind)
+        self.assertEqual([], kb.journal.verify())
+
     def test_ambiguity_requires_choice_and_is_remembered(self):
         with self.assertRaises(KSError) as cm:
             self.kb.accept_text("Алекс держит магазин.")
