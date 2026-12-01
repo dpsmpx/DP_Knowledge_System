@@ -1598,6 +1598,7 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                        '"MODEL-STORE-M1"', "checkSyntheticModelShelf()",
                        '"MODEL-RESUME-M1"', "checkSyntheticModelResume()",
                        '"MODEL-STORAGE-M1"', "checkSyntheticModelStorageReserve()",
+                       '"MODEL-STREAM-M1"', "checkSyntheticModelStreamStall()",
                        "new KnowledgeModelFiles(shelfDirectory)",
                        "directory -> simulatedFree", "realSpaceUntouched=true",
                        "new ByteArrayInputStream(fakeWeights)",
@@ -1675,6 +1676,21 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("oversizedDeclaredDownloadIsRefusedBeforeOpeningBody", jvm_download)
         self.assertIn("lowSpaceResumedTransferKeepsTrustedCheckpointWithoutReadingBody",
                       jvm_download)
+
+    def test_model_file_stream_stalls_are_bounded_and_redacted(self):
+        folder = ROOT / "java/net/gsantner/markor/knowledge"
+        files = (folder / "KnowledgeModelFiles.java").read_text()
+        diagnosis = (folder / "KnowledgeModelTransferDiagnostic.java").read_text()
+        jvm_files = (ROOT.parent / "test/java/net/gsantner/markor/knowledge/"
+                     "KnowledgeModelFilesTest.java").read_text()
+        for marker in ("MAX_ZERO_READS = 32", "if (++zeroReads >= MAX_ZERO_READS)",
+                       'throw new IOException("Model stream stalled")'):
+            self.assertIn(marker, files)
+        self.assertEqual(3, files.count("if (++zeroReads >= MAX_ZERO_READS)"))
+        self.assertIn('return "STREAM_STALLED"', diagnosis)
+        for marker in ("repeatedZeroReadsCannotSpinForeverOrRegisterModels",
+                       "transientZeroReadsDoNotRejectValidModelBytes"):
+            self.assertIn(marker, jvm_files)
 
     def test_full_screen_decision_review_has_separate_source_and_knowledge_sections(self):
         root = ET.parse(ROOT / "res/layout/knowledge__decision_detail.xml").getroot()

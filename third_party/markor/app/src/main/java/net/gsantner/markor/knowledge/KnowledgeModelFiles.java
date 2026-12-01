@@ -27,6 +27,7 @@ final class KnowledgeModelFiles {
     private static final int MAGIC = 0x44504d31; // DPM1
     private static final long MIN_FREE_BYTES = 16L * 1024L * 1024L;
     private static final int BUFFER_BYTES = 64 * 1024;
+    static final int MAX_ZERO_READS = 32;
     private final File directory;
     private final SpaceCheck spaceCheck;
 
@@ -190,13 +191,20 @@ final class KnowledgeModelFiles {
             final byte[] buffer = new byte[BUFFER_BYTES];
             final byte[] beginning = new byte[8];
             long written = 0;
+            int zeroReads = 0;
             try (FileOutputStream output = new FileOutputStream(pending)) {
                 int count;
                 while ((count = input.read(buffer)) != -1) {
                     if (Thread.currentThread().isInterrupted()) {
                         throw new InterruptedIOException("Model import cancelled");
                     }
-                    if (count == 0) continue;
+                    if (count == 0) {
+                        if (++zeroReads >= MAX_ZERO_READS) {
+                            throw new IOException("Model stream stalled");
+                        }
+                        continue;
+                    }
+                    zeroReads = 0;
                     final int capture = (int) Math.min(count, Math.max(0L, 8L - written));
                     if (capture > 0) System.arraycopy(buffer, 0, beginning, (int) written, capture);
                     requireAdditionalCapacity(count);
@@ -286,11 +294,18 @@ final class KnowledgeModelFiles {
             if (resumeFrom > 0) {
                 try (InputStream saved = new FileInputStream(pending)) {
                     int count;
+                    int zeroReads = 0;
                     while ((count = saved.read(buffer)) != -1) {
                         if (Thread.currentThread().isInterrupted()) {
                             throw new InterruptedIOException("Model resume cancelled");
                         }
-                        if (count == 0) continue;
+                        if (count == 0) {
+                            if (++zeroReads >= MAX_ZERO_READS) {
+                                throw new IOException("Model stream stalled");
+                            }
+                            continue;
+                        }
+                        zeroReads = 0;
                         final int capture = (int) Math.min(count, Math.max(0L, 8L - written));
                         if (capture > 0) {
                             System.arraycopy(buffer, 0, beginning, (int) written, capture);
@@ -305,11 +320,18 @@ final class KnowledgeModelFiles {
             }
             try (FileOutputStream output = new FileOutputStream(pending, resumeFrom > 0)) {
                 int count;
+                int zeroReads = 0;
                 while ((count = input.read(buffer)) != -1) {
                     if (Thread.currentThread().isInterrupted()) {
                         throw new InterruptedIOException("Model download cancelled");
                     }
-                    if (count == 0) continue;
+                    if (count == 0) {
+                        if (++zeroReads >= MAX_ZERO_READS) {
+                            throw new IOException("Model stream stalled");
+                        }
+                        continue;
+                    }
+                    zeroReads = 0;
                     final int capture = (int) Math.min(count, Math.max(0L, 8L - written));
                     if (capture > 0) {
                         System.arraycopy(buffer, 0, beginning, (int) written, capture);
@@ -360,7 +382,10 @@ final class KnowledgeModelFiles {
             recorded = true;
             return entry;
         } finally {
-            if ((recorded || invalidContent) && pending.exists()) pending.delete();
+            // A zero-byte checkpoint cannot be resumed; free it on failures.
+            // Keep a nonempty trusted checkpoint when a transfer was interrupted.
+            if ((recorded || invalidContent || pending.length() == 0)
+                    && pending.exists()) pending.delete();
             if (!recorded && createdBlob != null) createdBlob.delete();
         }
     }

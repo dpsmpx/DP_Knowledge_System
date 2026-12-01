@@ -242,6 +242,66 @@ public class KnowledgeModelFilesTest {
         } finally { cleanup(root); }
     }
 
+    @Test public void repeatedZeroReadsCannotSpinForeverOrRegisterModels() throws Exception {
+        for (final boolean resumed : new boolean[]{false, true}) {
+            final File root = Files.createTempDirectory("dpks-model-zero-reads").toFile();
+            try {
+                final KnowledgeModelFiles store = new KnowledgeModelFiles(root);
+                final int[] reads = {0};
+                try (InputStream stalled = zeroReadStream(reads)) {
+                    if (resumed) {
+                        store.importResumed(stalled, "stalled.gguf",
+                                KnowledgeModelPolicy.Role.EMBEDDING, sha256(gguf()), 0, null);
+                    } else {
+                        store.importFile(stalled, "stalled.gguf",
+                                KnowledgeModelPolicy.Role.EMBEDDING);
+                    }
+                    fail("A stalled model stream was accepted");
+                } catch (IOException expected) {
+                    assertEquals("Model stream stalled", expected.getMessage());
+                }
+                assertEquals(KnowledgeModelFiles.MAX_ZERO_READS, reads[0]);
+                assertTrue(store.installed().isEmpty());
+                assertEquals(0, root.listFiles().length);
+            } finally { cleanup(root); }
+        }
+    }
+
+    @Test public void transientZeroReadsDoNotRejectValidModelBytes() throws Exception {
+        final File root = Files.createTempDirectory("dpks-model-transient-zero").toFile();
+        try {
+            final KnowledgeModelFiles store = new KnowledgeModelFiles(root);
+            final int[] attempts = {0};
+            try (InputStream flaky = new FilterInputStream(new ByteArrayInputStream(gguf())) {
+                @Override public int read(final byte[] target, final int offset, final int length)
+                        throws IOException {
+                    if (++attempts[0] <= 3) return 0;
+                    return super.read(target, offset, length);
+                }
+            }) {
+                final KnowledgeModelFiles.Entry result = store.importFile(flaky, "valid.gguf",
+                        KnowledgeModelPolicy.Role.EMBEDDING);
+                assertEquals(64, result.bytes);
+                assertEquals(1, store.installed().size());
+                assertTrue(store.delete(result));
+            }
+        } finally { cleanup(root); }
+    }
+
+    private static InputStream zeroReadStream(final int[] reads) {
+        return new InputStream() {
+            @Override public int read() {
+                reads[0]++;
+                return 0;
+            }
+
+            @Override public int read(final byte[] buffer, final int offset, final int length) {
+                reads[0]++;
+                return 0;
+            }
+        };
+    }
+
     private static String repeat(final char ch, final int length) {
         final char[] chars = new char[length];
         Arrays.fill(chars, ch);

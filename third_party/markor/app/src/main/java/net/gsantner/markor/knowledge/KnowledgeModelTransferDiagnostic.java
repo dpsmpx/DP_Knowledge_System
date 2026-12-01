@@ -43,6 +43,7 @@ final class KnowledgeModelTransferDiagnostic {
                     }
                 }
                 if (message.startsWith("Insufficient space for safe")) return "STORAGE_FULL";
+                if (message.equals("Model stream stalled")) return "STREAM_STALLED";
                 if (message.contains("SHA-256 does not match expected digest")) {
                     return "SHA_MISMATCH";
                 }

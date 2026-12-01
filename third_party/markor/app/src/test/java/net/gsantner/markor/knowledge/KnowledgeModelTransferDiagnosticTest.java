@@ -28,6 +28,7 @@ public class KnowledgeModelTransferDiagnosticTest {
         assertEquals("SHA_MISMATCH", code("SHA-256 does not match expected digest"));
         assertEquals("SHA_MISMATCH", code("Resumed model SHA-256 does not match expected digest"));
         assertEquals("STORAGE_FULL", code("Insufficient space for safe download"));
+        assertEquals("STREAM_STALLED", code("Model stream stalled"));
         assertEquals("STORAGE_ERROR", code("Could not commit imported model"));
         assertEquals("INCOMPLETE_TRANSFER", code("Missing exact Content-Range"));
         assertEquals("INCOMPLETE_TRANSFER", code("Incomplete HTTP download"));

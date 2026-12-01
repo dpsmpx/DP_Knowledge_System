@@ -163,6 +163,7 @@ public final class KnowledgeDeviceQaRunner {
                     step("MODEL-STORE-M1", this::checkSyntheticModelShelf);
                     step("MODEL-RESUME-M1", this::checkSyntheticModelResume);
                     step("MODEL-STORAGE-M1", this::checkSyntheticModelStorageReserve);
+                    step("MODEL-STREAM-M1", this::checkSyntheticModelStreamStall);
                 }
                 step("CRYPTO-01", this::checkSyntheticCrypto);
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
@@ -851,6 +852,48 @@ public final class KnowledgeDeviceQaRunner {
                     + "announcedOverflowRejected=true, streamingWriteRejected=true, "
                     + "unregistered=true, temporaryFilesCleaned=true, "
                     + "realSpaceUntouched=true, network=false";
+        } finally {
+            removeSandbox(sandbox);
+        }
+    }
+
+    /** A misbehaving SAF/HTTP stream cannot spin without progress indefinitely. */
+    private String checkSyntheticModelStreamStall() throws Exception {
+        ensureRunning();
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Could not create stalled stream sandbox");
+        try {
+            final File shelfDirectory = new File(sandbox, "models");
+            final KnowledgeModelFiles shelf = new KnowledgeModelFiles(shelfDirectory);
+            final int[] zeroReads = {0};
+            boolean stalledRejected = false;
+            try (InputStream stuck = new InputStream() {
+                @Override public int read() {
+                    zeroReads[0]++;
+                    return 0;
+                }
+
+                @Override public int read(final byte[] target, final int offset, final int length) {
+                    zeroReads[0]++;
+                    return 0;
+                }
+            }) {
+                shelf.importFile(stuck, "qa-stalled.gguf", KnowledgeModelPolicy.Role.EMBEDDING);
+            } catch (IOException expected) {
+                stalledRejected = "STREAM_STALLED".equals(
+                        KnowledgeModelTransferDiagnostic.code(expected));
+            }
+            final File[] residual = shelfDirectory.listFiles();
+            if (!stalledRejected || zeroReads[0] != KnowledgeModelFiles.MAX_ZERO_READS
+                    || residual == null || residual.length != 0
+                    || !shelf.installed().isEmpty()) {
+                throw new SyntheticMismatch("verdict=MODEL_STALLED_STREAM_ACCEPTED");
+            }
+            return "emptyReadLimit=" + zeroReads[0]
+                    + ", stalledStreamRejected=true, noRegisteredModel=true, "
+                    + "temporaryFilesCleaned=true, selectedModelsUntouched=true, "
+                    + "network=false";
         } finally {
             removeSandbox(sandbox);
         }

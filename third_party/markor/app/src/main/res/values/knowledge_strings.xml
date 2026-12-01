@@ -442,7 +442,7 @@
     <string name="knowledge_diagnostic_count">Validation diagnostics: %1$d</string>
     <string name="knowledge_diagnostics">Knowledge state</string>
     <string name="knowledge_qa_run_all">Run all safe automatic tests + copy</string>
-    <string name="knowledge_qa_auto_scope">One cancellable report: local core, synthetic 20k indexing, knowledge/backup contracts, private-cache model import/checksum/resume/delete and Stage 22 editor checks. May take several minutes. Only synthetic fixtures and read-only vault counts; no network, installed model, permissions or user data changes. Manual UI and real model installation are reported as SKIP.</string>
+    <string name="knowledge_qa_auto_scope">One cancellable report: local core, synthetic 20k indexing, knowledge/backup contracts, private-cache model import/checksum/resume/space/stalled-stream/delete and Stage 22 editor checks. May take several minutes. Only synthetic fixtures and read-only vault counts; no network, installed model, permissions or user data changes. Manual UI and real model installation are reported as SKIP.</string>
     <string name="knowledge_qa_idle">Ready for one complete synthetic QA run. Results copy automatically; no network or private note content.</string>
     <string name="knowledge_qa_running">Device QA: %1$s · %2$d / %3$d</string>
     <string name="knowledge_qa_running_step">Device QA: %1$s…</string>
