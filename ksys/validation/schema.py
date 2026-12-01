@@ -97,6 +97,29 @@ class Validator:
         sch = self.schema
         all_items = list(items.items())
         check = [(aid, a) for aid, a in all_items if focus is None or aid in focus]
+        # Ephemeral indices over ALL items, not just focus: old facts must
+        # still participate in candidate checks. Preserve insertion order for
+        # reverse-edge diagnostics, and do not cache across validation calls.
+        needs_types = any(spec.get("domain") or spec.get("range")
+                          for spec in sch.predicates.values())
+        required = {req for spec in sch.classes.values()
+                    for req in spec.get("required", [])}
+        asymmetric = {p for p, spec in sch.predicates.items() if spec.get("asymmetric")}
+        types: dict[Const, set[str]] = {}
+        properties: dict[Const, set[str]] = {}
+        edges: dict[tuple, list] = {}
+        for aid, a in all_items:
+            if a.negated:
+                continue
+            p, args = a.atom.predicate, a.atom.args
+            if needs_types and p == "is_a" and len(args) >= 2 and args[1].kind == SYM:
+                types.setdefault(args[0], set()).add(args[1].value)
+            if p in required:
+                properties.setdefault(args[0], set()).add(p)
+            if p == "value" and len(args) == 3 and args[1].value in required:
+                properties.setdefault(args[0], set()).add(args[1].value)
+            if p in asymmetric and len(args) == 2:
+                edges.setdefault((p, args), []).append((aid, a))
         for aid, a in check:
             p = a.atom.predicate
             spec = sch.predicates.get(p)
@@ -114,7 +137,7 @@ class Validator:
                     for role, idx in (("domain", 0), ("range", 1)):
                         cls = spec.get(role)
                         if cls and idx < a.atom.arity and a.atom.args[idx].kind == SYM:
-                            known = self.types_of(a.atom.args[idx], items.values())
+                            known = types.get(a.atom.args[idx], set())
                             if any(self._disjoint(k, cls) for k in known):
                                 out.append(Diagnostic(ErrorKind.TYPE_ERROR,
                                                       f"{p}: {role} must be {cls}, but {a.atom.args[idx].key()} "
@@ -167,21 +190,19 @@ class Validator:
         for aid, a in check:
             spec = sch.predicates.get(a.atom.predicate, {})
             if spec.get("asymmetric") and a.atom.arity == 2 and not a.negated:
-                rev = [x for x, b in all_items if b.atom.predicate == a.atom.predicate and not b.negated
-                       and b.atom.args == (a.atom.args[1], a.atom.args[0]) and _overlap(a, b)]
-                if rev and aid < rev[0]:
+                reverse = edges.get((a.atom.predicate, (a.atom.args[1], a.atom.args[0])), ())
+                first = next((x for x, b in reverse if _overlap(a, b)), None)
+                if first is not None and aid < first:
                     out.append(Diagnostic(ErrorKind.SCHEMA_ERROR, f"{a.atom.predicate} is asymmetric",
-                                          location=f"{aid},{rev[0]}"))
+                                          location=f"{aid},{first}"))
         # обязательные свойства (открытый мир → предупреждение)
         for cls, cspec in sorted(sch.classes.items()):
             for aid, a in check:
-                if a.atom.predicate == "is_a" and not a.negated and a.atom.args[1] == Const(SYM, cls):
+                if (a.atom.predicate == "is_a" and not a.negated and a.atom.arity >= 2
+                        and a.atom.args[1] == Const(SYM, cls)):
                     ent = a.atom.args[0]
                     for req in cspec.get("required", []):
-                        present = any(b.atom.args[0] == ent and not b.negated and
-                                      (b.atom.predicate == req or (b.atom.predicate == "value" and
-                                                                   b.atom.arity == 3 and b.atom.args[1].value == req))
-                                      for b in items.values())
+                        present = req in properties.get(ent, ())
                         if not present:
                             out.append(Diagnostic(ErrorKind.SCHEMA_ERROR,
                                                   f"INCOMPLETE: {ent.key()} is {cls} but has no {req} (unknown, not false)",

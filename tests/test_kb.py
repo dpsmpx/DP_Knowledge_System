@@ -516,6 +516,64 @@ class ValidationAndSmtTests(unittest.TestCase):
         pv = self.kb.preview("born_on(алекс, москва).")
         self.assertTrue(any(d["kind"] == "TYPE_ERROR" for d in pv.options[0]["diagnostics"]))
 
+    def test_schema_indices_preserve_diagnostics_and_focus(self):
+        from ksys.core.errors import Severity
+        from ksys.validation.schema import Schema, Validator
+        schema = Schema.from_dict({
+            "predicates": {"p": {"arity": 2, "domain": "cat", "range": "cat", "asymmetric": True}},
+            "classes": {"cat": {"required": ["score"]}}, "disjoint": [["cat", "dog"]],
+        })
+        validator = Validator(schema)
+        nodes = [parse_one(text, ksf_symbol) for text in
+                 ("p(a,b)", "p(b,a)", "is_a(a,cat)", "is_a(b,dog)",
+                  "not is_a(b,cat)", "not value(a,score,1)")]
+        items = dict(sorted((n.assertion.id, n.assertion) for n in nodes))
+        all_diagnostics = validator.validate(items)
+        self.assertEqual(4, len(all_diagnostics))
+        self.assertEqual(2, sum(d.kind == ErrorKind.TYPE_ERROR for d in all_diagnostics))
+        self.assertEqual(1, sum("asymmetric" in d.message for d in all_diagnostics))
+        self.assertEqual(1, sum(d.severity == Severity.WARNING for d in all_diagnostics))
+        focus = {nodes[0].assertion.id}
+        focused = validator.validate(items, focus=focus)
+        self.assertTrue(any("range must be cat" in d.message for d in focused))
+        self.assertFalse(any("INCOMPLETE" in d.message for d in focused))
+        positive = parse_one("value(a,score,1)", ksf_symbol).assertion
+        changed = {**items, positive.id: positive}
+        self.assertFalse(any("INCOMPLETE" in d.message for d in validator.validate(changed)))
+        # Indices must be rebuilt per call: previous validation cannot leak.
+        self.assertEqual(all_diagnostics, validator.validate(items))
+
+    def test_schema_indices_large_synthetic_graph(self):
+        from ksys.ir.nodes import Assertion
+        from ksys.ir.terms import Atom, sym
+        from ksys.validation.schema import Schema, Validator
+        from unittest.mock import patch
+        schema = Schema.from_dict({
+            "predicates": {"p": {"arity": 2, "domain": "cat", "range": "cat", "asymmetric": True}},
+            "classes": {"cat": {"required": ["score"]}},
+        })
+        validator = Validator(schema)
+        items = {}
+        def add(pred, *args):
+            a = Assertion(Atom(pred, tuple(sym(x) for x in args)))
+            items[a.id] = a
+        for i in range(5000):
+            left, right = f"a{i}", f"b{i}"
+            add("is_a", left, "cat")
+            add("is_a", right, "cat")
+            add("score", left)
+            add("score", right)
+            add("p", left, right)
+        self.assertEqual(25_000, len(items))
+        # A domain/range lookup may no longer invoke a full per-entity scan.
+        with patch.object(validator, "types_of", side_effect=AssertionError("full type scan")):
+            self.assertEqual([], validator.validate(items))
+        reverse = Assertion(Atom("p", (sym("b0"), sym("a0"))))
+        items[reverse.id] = reverse
+        diagnostics = validator.validate(dict(sorted(items.items())))
+        self.assertEqual(1, len(diagnostics))
+        self.assertIn("asymmetric", diagnostics[0].message)
+
     def test_custom_constraint(self):
         self.kb.accept_text('constraint "никто не моложе нуля": :- value(X, возраст, A), A < 0.')
         pv = self.kb.preview("value(алекс, возраст, -1).")
