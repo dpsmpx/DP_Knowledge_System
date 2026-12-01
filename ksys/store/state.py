@@ -117,6 +117,18 @@ class KnowledgeState:
                 self.rejected.pop(node.id, None)
                 for key, text in (d.get("surface") or {}).items():
                     self.auto_labels.setdefault(key, text)
+                # New journals may record disambiguation in the same hashed
+                # event as acceptance. Old standalone `resolve` entries below
+                # remain replayable without migration.
+                choice = d.get("reading_choice")
+                if choice is not None:
+                    if (isinstance(choice, dict)
+                            and isinstance(choice.get("origin"), str) and choice["origin"]
+                            and isinstance(choice.get("reading_id"), str) and choice["reading_id"]):
+                        self.choices[choice["origin"]] = choice["reading_id"]
+                    else:
+                        self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                           "invalid accepted reading choice", location=e.id))
         elif e.op == "batch_accept":
             # A single, human-authorized journal event activates the entire
             # bounded batch. Each record retains its own source provenance.

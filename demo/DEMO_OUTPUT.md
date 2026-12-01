@@ -1109,7 +1109,7 @@ MARK AS CLAIM/HYPOTHESIS: --as claim|hypothesis
 MARK AS UNKNOWN: review defer
 
 COMMITTED:
-J:b0a0ebced3ec5e4f
+J:113a8b3e69d304e6
 
 > Добавь факт: Алекс держит магазин.
 OPERATION: ASSERT (assert)
@@ -1250,7 +1250,7 @@ MARK AS CLAIM/HYPOTHESIS: --as claim|hypothesis
 MARK AS UNKNOWN: review defer
 
 COMMITTED:
-J:6968e3801a6cd869
+J:b4655460d8f8a3da
 
 > Кто использует Git?
 OPERATION: ASK (question)

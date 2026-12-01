@@ -42,9 +42,71 @@ class WorkflowTests(unittest.TestCase):
         pv = self.kb.preview("Алекс держит магазин.")
         owns = next(o for o in pv.options if "sense=owns" in o["labels"])
         self.kb.accept_text("Алекс держит магазин.", reading=owns["reading_id"])
+        entries = self.kb.journal.entries()
+        self.assertEqual(["accept"], [e.op for e in entries])
+        self.assertEqual({"origin": pv.formalization.origin,
+                          "reading_id": owns["reading_id"]},
+                         entries[0].data["reading_choice"])
         again = self.kb.preview("Алекс держит магазин.")
         self.assertEqual(again.formalization.status, "FORMALIZED")  # выбор сохранён и переиспользован
         self.assertEqual(again.formalization.selected.reading_id, owns["reading_id"])
+        replayed = self.t.reopen()
+        self.assertEqual(owns["reading_id"],
+                         replayed.preview("Алекс держит магазин.").formalization.selected.reading_id)
+        self.assertEqual([], self.kb.journal.verify())
+
+    def test_failed_ambiguous_accept_cannot_commit_resolution_alone(self):
+        text = "Алекс держит магазин."
+        pv = self.kb.preview(text)
+        owns = next(o for o in pv.options if "sense=owns" in o["labels"])
+        self.kb.reject(targets=[owns["nodes"][0].id], reason="синтетический отказ")
+        head_before = self.kb.journal.head
+        with self.assertRaises(KSError):
+            self.kb.accept_text(text, reading=owns["reading_id"])
+        self.assertEqual(head_before, self.kb.journal.head)
+        self.assertEqual(["reject"], [e.op for e in self.kb.journal.entries()])
+        self.assertNotIn(pv.formalization.origin, self.kb.state.choices)
+        self.assertEqual("AMBIGUOUS", self.t.reopen().preview(text).formalization.status)
+        self.assertEqual([], self.kb.journal.verify())
+
+    def test_ambiguous_reading_prefix_must_match_exactly_one_option(self):
+        text = "Алекс держит магазин."
+        pv = self.kb.preview(text)
+        self.assertGreater(len(pv.options), 1)
+        with self.assertRaises(KSError):
+            self.kb.accept_text(text, reading="")
+        self.assertEqual([], self.kb.journal.entries())
+        self.assertEqual({}, self.kb.state.choices)
+
+    def test_invalid_ambiguous_role_does_not_save_choice(self):
+        text = "Алекс держит магазин."
+        pv = self.kb.preview(text)
+        owns = next(o for o in pv.options if "sense=owns" in o["labels"])
+        with self.assertRaises(KSError):
+            self.kb.accept_text(text, reading=owns["reading_id"], role="unsupported-role")
+        self.assertEqual([], self.kb.journal.entries())
+        self.assertEqual({}, self.kb.state.choices)
+
+    def test_invalid_confidence_cannot_leave_unreplayable_journal_event(self):
+        text = "Алекс держит магазин."
+        pv = self.kb.preview(text)
+        owns = next(o for o in pv.options if "sense=owns" in o["labels"])
+        with self.assertRaises(KSError):
+            self.kb.accept_text(text, reading=owns["reading_id"], confidence="unknown-level")
+        self.assertEqual([], self.kb.journal.entries())
+        self.assertEqual({}, self.kb.state.choices)
+
+    def test_existing_two_event_resolve_accept_journal_remains_replayable(self):
+        text = "Алекс держит магазин."
+        pv = self.kb.preview(text)
+        owns = next(o for o in pv.options if "sense=owns" in o["labels"])
+        self.kb._commit("resolve", {"origin": pv.formalization.origin,
+                                    "reading_id": owns["reading_id"]})
+        self.kb.accept(owns["nodes"])
+        self.assertEqual(["resolve", "accept"], [e.op for e in self.kb.journal.entries()])
+        self.assertEqual(owns["reading_id"],
+                         self.t.reopen().preview(text).formalization.selected.reading_id)
+        self.assertEqual([], self.kb.journal.verify())
 
     def test_unresolved_reference_then_bind(self):
         with self.assertRaises(KSError) as cm:

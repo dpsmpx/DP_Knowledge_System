@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .. import GRAMMAR_VERSION, IR_VERSION, KS_VERSION, PARSER_VERSION
 from ..core.clock import Clock
-from ..core.enums import EpistemicStatus, KnowledgeType
+from ..core.enums import Confidence, EpistemicStatus, KnowledgeType
 from ..core.errors import Diagnostic, ErrorKind, KSError, Severity
 from ..core.ids import canonical_json, digest
 from ..inference.engine import Delta, Engine
@@ -268,8 +268,19 @@ class KnowledgeBase:
     # ------------------------------------------------------------------ workflow (human decisions)
     def accept(self, nodes, *, provenance: dict | None = None, confidence: str | None = None,
                role: str | None = None, candidates=(), override_rejection: bool = False,
-               knowledge_type: str | None = None, note: str | None = None, surface: dict | None = None) -> CommitResult:
+               knowledge_type: str | None = None, note: str | None = None, surface: dict | None = None,
+               reading_choice: tuple[str, str] | None = None) -> CommitResult:
         nodes = [convert_role(n, role) for n in nodes]
+        # State replay parses confidence after journal.append(). Reject an
+        # invalid value before any event can be appended and become unreadable.
+        try:
+            Confidence(confidence or "unrated")
+        except (ValueError, TypeError) as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid confidence") from exc
+        if reading_choice is not None:
+            if (not nodes or len(reading_choice) != 2
+                    or not all(isinstance(part, str) and part for part in reading_choice)):
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid reading choice")
         for n in nodes:
             errs = [d for d in check_node(n) if d.severity == Severity.ERROR]
             if errs:
@@ -279,9 +290,14 @@ class KnowledgeBase:
                               f"{n.id} was rejected by human decision {self.state.rejected[n.id]}; "
                               "a new explicit decision (override_rejection) is required")
         res = CommitResult([], Delta(), Delta())
-        for n in nodes:
+        for index, n in enumerate(nodes):
             data = {"node": n.to_dict(), "role": n.TYPE, "provenance": provenance or {"source_type": "human_input"},
                     "confidence": confidence, "candidates": list(candidates)}
+            if index == 0 and reading_choice is not None:
+                # The choice becomes visible only if this accept event replays.
+                # A rejected/invalid acceptance must not leave an orphan resolve.
+                data["reading_choice"] = {"origin": reading_choice[0],
+                                          "reading_id": reading_choice[1]}
             if knowledge_type:
                 data["knowledge_type"] = knowledge_type
             if surface:
@@ -331,18 +347,22 @@ class KnowledgeBase:
         if f.status == "AMBIGUOUS" and reading is None:
             raise KSError(ErrorKind.SEMANTIC_AMBIGUITY, "несколько прочтений: " +
                           " | ".join(f"{o['reading_id']}: {o['paraphrase']}" for o in pv.options))
-        opt = pv.options[0] if reading is None else next(
-            (o for o in pv.options if o["reading_id"].startswith(reading)), None)
-        if opt is None:
-            raise KSError(ErrorKind.QUERY_ERROR, f"no reading {reading!r}")
-        if f.status == "AMBIGUOUS":
-            self._commit("resolve", {"origin": f.origin, "reading_id": opt["reading_id"]})
+        if reading is None:
+            opt = pv.options[0]
+        else:
+            matches = [o for o in pv.options if o["reading_id"].startswith(reading)]
+            if len(matches) != 1:
+                raise KSError(ErrorKind.QUERY_ERROR,
+                              f"reading prefix must match exactly one option: {len(matches)} matches")
+            opt = matches[0]
         prov = {"source_type": "human_input", "text": text, "input_hash": f.input_hash,
                 "extraction": {"method": f.syntax, "grammar_version": GRAMMAR_VERSION,
                                "parser_version": PARSER_VERSION, "reading_id": opt["reading_id"]}}
         interp = next(i for i in f.interpretations if i.reading_id == opt["reading_id"])
         return self.accept(opt["nodes"], provenance=prov, confidence=confidence, role=role, note=note,
-                           override_rejection=override_rejection, surface=interp.surface)
+                           override_rejection=override_rejection, surface=interp.surface,
+                           reading_choice=(f.origin, opt["reading_id"])
+                           if f.status == "AMBIGUOUS" else None)
 
     def candidate(self, cand_id: str) -> dict:
         con = connect(self.ws.db_path)
