@@ -172,10 +172,14 @@ class Validator:
                             known = {t.atom.args[1].value
                                      for t in types.get(a.atom.args[idx], ())
                                      if _overlap(a, t)}
-                            if any(self._disjoint(k, cls) for k in known):
+                            incompatible = sorted(k for k in known if self._disjoint(k, cls))
+                            if incompatible:
+                                # Keep the error tied to the incompatible evidence.
+                                # Unrelated type additions must not turn a historical
+                                # diagnostic into a new error in batch preflight.
                                 out.append(Diagnostic(ErrorKind.TYPE_ERROR,
                                                       f"{p}: {role} must be {cls}, but {a.atom.args[idx].key()} "
-                                                      f"is {sorted(known)}", location=aid))
+                                                      f"is {incompatible}", location=aid))
                             elif cls not in known:
                                 out.append(Diagnostic(ErrorKind.UNKNOWN_ENTITY,
                                                       f"{p}: {role} {cls} expected; type of {a.atom.args[idx].key()} unknown",

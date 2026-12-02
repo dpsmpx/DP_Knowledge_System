@@ -180,6 +180,74 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(head, kb.journal.head)
         self.assertEqual([], kb.journal.verify())
 
+    def test_reviewed_batch_unrelated_type_does_not_change_old_domain_error(self):
+        kb = self.kb
+        kb.add_schema({"predicates": {"p": {"arity": 2, "domain": "cat"}},
+                       "disjoint": [["cat", "dog"], ["cat", "bird"]]})
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("p(a,b)", "is_a(a,dog)")])
+        def item(text):
+            return {"node": parse_one(text, ksf_symbol), "role": "fact",
+                    "provenance": {"source_type": "synthetic"}}
+        old_errors = kb.validator.validate(kb.auth.items)
+        self.assertEqual(1, len(old_errors))
+        head = kb.journal.head()
+        result = kb.batch_accept_reviewed([item("is_a(a,animal)"), item("f1(a)")])
+        self.assertEqual(1, len(result.entries))
+        self.assertNotEqual(head, kb.journal.head())
+        self.assertEqual(old_errors, kb.validator.validate(kb.auth.items))
+        head = kb.journal.head()
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        with self.assertRaisesRegex(KSError, "domain must be"):
+            kb.batch_accept_reviewed([item("is_a(a,bird)"), item("f2(a)")])
+        self.assertEqual(head, kb.journal.head())
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        replayed = self.t.reopen()
+        self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
+        self.assertEqual([], replayed.journal.verify())
+
+    def test_reviewed_batch_disjoint_membership_refuses_direct_and_derived_conflicts(self):
+        kb = self.kb
+        kb.add_schema({"disjoint": [["cat", "dog"]]})
+        kb.accept([parse_one(text, ksf_symbol) for text in
+                   ("is_a(a,cat)", "is_a(X,dog) :- f1(X)")])
+        head = kb.journal.head()
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for role in ("fact", "claim", "hypothesis"):
+            for text in (("is_a(a,dog)", "f1(a)") if role != "hypothesis"
+                         else ("is_a(a,dog)",)):
+                items = [{"node": parse_one(src, ksf_symbol), "role": role,
+                          "provenance": {"source_type": "synthetic"}}
+                         for src in (text, "f2(a)")]
+                with self.subTest(role=role, text=text):
+                    with self.assertRaisesRegex(KSError, "disjoint classes"):
+                        kb.batch_accept_reviewed(items)
+                    self.assertEqual(head, kb.journal.head())
+                    self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        replayed = self.t.reopen()
+        self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
+        self.assertEqual([], replayed.journal.verify())
+
+    def test_reviewed_batch_scoped_denial_allows_disjoint_contexts(self):
+        from ksys.ir.nodes import Fact
+        kb = self.kb
+        kb.add_schema({"constraints": ['constraint "scope ban": :- f1(X), f2(X).']})
+        def item(text, context):
+            a = parse_one(text, ksf_symbol).assertion.with_(context=context)
+            return {"node": Fact(a), "role": "fact",
+                    "provenance": {"source_type": "synthetic"}}
+        result = kb.batch_accept_reviewed([item("f1(a)", "work"), item("f2(a)", "home")])
+        self.assertEqual(1, len(result.entries))
+        head = kb.journal.head()
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        with self.assertRaisesRegex(KSError, "scope ban"):
+            kb.batch_accept_reviewed([item("f2(a)", "work"), item("f3(a)", "work")])
+        self.assertEqual(head, kb.journal.head())
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        replayed = self.t.reopen()
+        self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
+        self.assertEqual([], replayed.journal.verify())
+
     def test_reviewed_batch_schema_and_journal_constraints(self):
         kb = self.kb
         kb.add_schema({"constraints": ['constraint "schema ban": :- f1(X), f2(X).']})
