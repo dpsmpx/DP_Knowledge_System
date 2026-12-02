@@ -67,7 +67,7 @@ def run(root, con):
     require(same["status"] == "no_index_match" and finder.queries == 1, "cache and self exclusion")
     repeated = finder.find(source(DUPLICATE))
     require(repeated["verified_count"] == MAX_RELOCATION_ROWS and repeated["limited"], "row cap")
-    require(len(finder.buckets[(source(DUPLICATE)["text_hash"], DUPLICATE)]) == MAX_RELOCATION_ROWS + 1,
+    require(len(finder.buckets[(source(DUPLICATE)["text_hash"], DUPLICATE.encode("utf-8"))]) == MAX_RELOCATION_ROWS + 1,
             "bounded raw bucket")
     (root / path(1)).write_text("Changed.", encoding="utf-8")
     (root / path(2)).unlink()

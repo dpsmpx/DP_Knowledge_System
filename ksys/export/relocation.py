@@ -81,13 +81,18 @@ class IndexedRelocation:
         if self.root is None:
             return result
         try:
-            if (_span_status("", source) == "unverified"
-                    or not isinstance(source.get("document"), str)
-                    or len(source["text"].encode("utf-8")) > MAX_RELOCATION_BYTES):
+            quote = source.get("text")
+            if (not isinstance(quote, str) or len(quote) > MAX_RELOCATION_BYTES
+                    or not isinstance(source.get("document"), str)):
                 return result
-            # Cache by both hash and literal text: distinct historical paths
+            literal_utf8 = quote.encode("utf-8")
+            if (len(literal_utf8) > MAX_RELOCATION_BYTES
+                    or _span_status("", source) == "unverified"):
+                return result
+            # UTF-8 bytes preserve exact literal equality without retaining
+            # wide Python Unicode strings in the bucket keys. Distinct paths
             # still exclude their own document independently.
-            bucket = (source["text_hash"], source["text"])
+            bucket = (source["text_hash"], literal_utf8)
             if bucket not in self.buckets:
                 if self.queries >= MAX_RELOCATION_QUERIES:
                     return result

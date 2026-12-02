@@ -467,6 +467,36 @@ class ExportFreshnessTests(unittest.TestCase):
         reporter.con.commit()
         self.assertEqual("unknown", IndexedRelocation(reporter.con, self.vault).find(source)["import_scope"])
 
+    def test_cross_document_utf8_cache_preserves_literal_and_rejects_oversize_early(self):
+        from unittest.mock import patch
+        from ksys.core.ids import digest, nfc
+        from ksys.importer.vault import import_vault
+        from ksys.export.reports import Reporter
+        from ksys.export.relocation import IndexedRelocation, MAX_RELOCATION_BYTES
+
+        def source(text):
+            return dict(document="historical.md", text=text, span=[0, len(text)],
+                        text_hash=digest(nfc(text).strip()))
+
+        composed, decomposed = "Café.", "Cafe\u0301."
+        (self.vault / "b.md").write_bytes(composed.encode("utf-8"))
+        (self.vault / "c.md").write_bytes(decomposed.encode("utf-8"))
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        finder = IndexedRelocation(reporter.con, self.vault)
+        self.assertEqual(source(composed)["text_hash"], source(decomposed)["text_hash"])
+        for text, path in ((composed, "b.md"), (decomposed, "c.md"), (composed, "b.md")):
+            result = finder.find(source(text))
+            self.assertEqual([path], [c["document"] for c in result["candidates"]])
+        self.assertEqual(2, finder.queries)
+        with patch("ksys.export.relocation._span_status", side_effect=AssertionError("unexpected hash")):
+            for text in ("x" * (MAX_RELOCATION_BYTES + 1),
+                         "😀" * (MAX_RELOCATION_BYTES // 4 + 1), "\ud800"):
+                self.assertEqual("unverified", finder.find(dict(document="historical.md",
+                                                               text=text))["status"])
+        self.assertEqual(2, finder.queries)
+
     def test_cross_document_search_limits_and_external_symlinks(self):
         from unittest.mock import patch
         from ksys.source.markdown import parse_document
