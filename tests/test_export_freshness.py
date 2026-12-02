@@ -202,6 +202,15 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertIn("same_span", reporter.provenance_report())
         self.note.write_bytes(("X" + text).encode("utf-8"))
         self.assertEqual("different_span", status()["span_status"])
+        self.assertEqual("unique_elsewhere", status()["location_status"])
+        self.assertEqual([start + 1, start + 1 + len(quote)], status()["candidate_span"])
+        self.assertIn("unique_elsewhere", reporter.provenance_report())
+        self.note.write_bytes((text + quote).encode("utf-8"))
+        self.assertEqual("same_span", status()["span_status"])
+        self.assertEqual("ambiguous", status()["location_status"])
+        self.assertIsNone(status()["candidate_span"])
+        self.note.write_bytes(b"no citation")
+        self.assertEqual("absent", status()["location_status"])
         self.note.write_bytes(b"\xff")
         self.assertEqual("unverified", status()["span_status"])
         self.note.unlink()
@@ -217,6 +226,23 @@ class ExportFreshnessTests(unittest.TestCase):
         for bad in ([-1, 2], [False, 3], [0, 4], ["0", 3], None):
             self.assertEqual("unverified", _span_status("abc", dict(source, span=bad)))
         self.assertEqual("unverified", _span_status("abc", dict(source, text_hash="wrong")))
+
+    def test_location_budget_and_overlapping_duplicates(self):
+        from unittest.mock import patch
+        from ksys.core.ids import digest
+        from ksys.export.freshness import _citation_locations
+        def source(quote):
+            return {"span": [0, len(quote)], "text": quote, "text_hash": digest(quote)}
+        text = "aaa x"
+        a, duplicate, b = source("aa"), source("aa"), source("x")
+        with patch("ksys.export.freshness.MAX_LOCATION_SCAN_CHARS", 2 * len(text) + 2):
+            checks = _citation_locations(text, [a, duplicate, b])
+        self.assertEqual("ambiguous", checks[id(a)]["location_status"])
+        self.assertEqual("ambiguous", checks[id(duplicate)]["location_status"])
+        self.assertIsNone(checks[id(a)]["candidate_span"])
+        self.assertEqual("unverified", checks[id(b)]["location_status"])
+        self.assertIsNone(checks[id(b)]["candidate_span"])
+        self.assertEqual("unique_elsewhere", _citation_locations(text, [b])[id(b)]["location_status"])
 
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"

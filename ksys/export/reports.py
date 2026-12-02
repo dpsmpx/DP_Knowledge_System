@@ -378,6 +378,14 @@ class Reporter:
                   "same_span — дословный текст по прежним координатам; different_span — текст там изменён "
                   "или смещён; unverified — нет надёжной сверки. Это не переоценка смысла или доказательства.", ""]
         lines += _table(["статус координат", "источников"], sorted(span_counts.items()))
+        location_counts = Counter(check["location_status"]
+                                  for record in freshness["records"].values()
+                                  for check in record["sources"])
+        lines += ["", "## Буквальный поиск цитат в исходном документе", "",
+                  "unique_same_span / unique_elsewhere — одно дословное совпадение; ambiguous — несколько; "
+                  "absent — совпадений нет; unverified — проверка недоступна или исчерпан бюджет. "
+                  "Совпадение не доказывает идентичность фрагмента; координаты в журнале не меняются.", ""]
+        lines += _table(["статус поиска", "источников"], sorted(location_counts.items()))
         lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
@@ -394,10 +402,13 @@ class Reporter:
         for rec in sorted(st.records.values(), key=lambda r: r.id):
             p = rec.provenance[-1] if rec.provenance else {}
             src = p.get("locator") or p.get("document") or p.get("source_type")
-            spans = ",".join(check["span_status"] for check in freshness["records"][rec.id]["sources"])
+            checks = freshness["records"][rec.id]["sources"]
+            spans = ",".join(check["span_status"] for check in checks)
+            locations = ",".join(check["location_status"] for check in checks)
             lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
                          f"[source_freshness={freshness['records'][rec.id]['status']}] "
-                         f"[source_spans={spans or 'not_applicable'}] {rec.node.ksf()} ← "
+                         f"[source_spans={spans or 'not_applicable'}] "
+                         f"[citation_locations={locations or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

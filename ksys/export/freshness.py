@@ -8,6 +8,8 @@ from pathlib import Path, PurePosixPath
 from ..core.ids import digest, nfc
 
 MAX_SOURCE_BYTES = 8_000_000
+# At most this many document characters charged for literal searches per document.
+MAX_LOCATION_SCAN_CHARS = 32_000_000
 
 
 def _span_status(text: str, source: dict) -> str:
@@ -25,13 +27,50 @@ def _span_status(text: str, source: dict) -> str:
     return "same_span" if end <= len(text) and text[start:end] == expected else "different_span"
 
 
+def _citation_locations(text: str, sources) -> dict:
+    """Locate unique literal occurrences in one document, not fragment identity.
+
+    Cache repeated quotes and cap the total charged search work. Overlapping
+    occurrences also count as ambiguous; never select the first of several.
+    """
+    budget = MAX_LOCATION_SCAN_CHARS
+    matches = {}
+    checks = {}
+    for source in sources:
+        span_status = _span_status(text, source)
+        location_status, candidate = "unverified", None
+        if span_status != "unverified":
+            quote = source["text"]
+            if quote not in matches:
+                cost = 2 * len(text) + len(quote)
+                if cost <= budget:
+                    budget -= cost
+                    first = text.find(quote)
+                    if first < 0:
+                        matches[quote] = ("absent", None)
+                    elif text.find(quote, first + 1) >= 0:
+                        matches[quote] = ("ambiguous", None)
+                    else:
+                        matches[quote] = ("unique", first)
+            location_status, first = matches.get(quote, ("unverified", None))
+            if location_status == "unique":
+                candidate = [first, first + len(quote)]
+                location_status = ("unique_same_span" if span_status == "same_span"
+                                   else "unique_elsewhere")
+        checks[id(source)] = {"span_status": span_status,
+                              "location_status": location_status,
+                              "candidate_span": candidate}
+    return checks
+
+
 def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_spans=False) -> dict:
     """Check original document bytes once per path, independently of the index.
 
     A changed document is stale even if its fragment might survive. No
     automatic relocation, no reacceptance, no freshness claim for inference.
-    Optional span checks compare exact UTF-8-decoded character coordinates;
-    they never upgrade document freshness or establish semantic identity.
+    Optional span checks compare exact UTF-8-decoded character coordinates
+    and look for a unique literal occurrence within a bounded search budget.
+    They never upgrade document freshness or establish semantic identity.
     """
     if vault is None:
         configured = kb.ws.config().get("vault")
@@ -94,8 +133,7 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
                         except UnicodeDecodeError:
                             pass  # Document bytes can be checked; coordinates cannot.
                         else:
-                            for source in by_document.get(document, ()):
-                                span_checks[id(source)] = _span_status(text, source)
+                            span_checks.update(_citation_locations(text, by_document.get(document, ())))
         except (OSError, ValueError, RuntimeError):
             value = ("unverified", None)
         cache[document] = value
@@ -115,7 +153,9 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
             check = {"status": state, "expected_sha256": expected if isinstance(expected, str) else None,
                      "actual_sha256": actual}
             if include_spans:
-                check["span_status"] = span_checks.get(id(source), "unverified")
+                check.update(span_checks.get(id(source), {"span_status": "unverified",
+                                                          "location_status": "unverified",
+                                                          "candidate_span": None}))
             checks.append(check)
         statuses = {check["status"] for check in checks}
         status = next((s for s in ("missing", "stale", "unverified", "current") if s in statuses),
