@@ -19,6 +19,7 @@ from ..inference.engine import complement_support
 from ..query.answers import Answerer
 from ..query.hypothesis import HypothesisEngine
 from ..store.db import connect
+from .freshness import source_freshness
 
 REVIEW_KINDS = {K.CLAIM.value, K.RULE.value, K.DEFINITION.value, K.HYPOTHESIS.value, K.OPINION.value,
                 K.PREFERENCE.value, K.DECISION.value, K.EVENT.value, K.PLAN.value, K.PROCEDURE.value,
@@ -364,7 +365,13 @@ class Reporter:
         no_prov = [r.id for r in st.authoritative() if not r.provenance]
         no_just = [a for a in kb.auth.items if not kb.auth.is_base(a) and not kb.auth.by_concl.get(a)]
         chain = kb.journal.verify()
+        freshness = source_freshness(kb)
         lines = ["# PROVENANCE_REPORT", ""] + self.header
+        lines += ["## Актуальность живых источников", "",
+                  "Проверка SHA-256 документа, независимо от индекса. "
+                  "Статус принятия не меняется; свежесть выводов не проверена.", ""]
+        lines += _table(["статус ревизии", "записей"], sorted(freshness["counts"].items()))
+        lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
             ("авторитетная запись без provenance", len(no_prov)),
@@ -375,12 +382,13 @@ class Reporter:
         lines += ["", "## Источники provenance записей", ""] + _table(["тип / состояние", "записей provenance"],
                                                                       sorted(status.items()))
         if rows:
-            lines += ["", "## Источник изменился", ""] + [f"- {r} `{l}` — {s}" for r, l, s in rows]
+            lines += ["", "## Расхождения в индексе последнего импорта", ""] + [f"- {r} `{l}` — {s}" for r, l, s in rows]
         lines += ["", "## Записи и их происхождение", ""]
         for rec in sorted(st.records.values(), key=lambda r: r.id):
             p = rec.provenance[-1] if rec.provenance else {}
             src = p.get("locator") or p.get("document") or p.get("source_type")
-            lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] {rec.node.ksf()} ← "
+            lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
+                         f"[source_freshness={freshness['records'][rec.id]['status']}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

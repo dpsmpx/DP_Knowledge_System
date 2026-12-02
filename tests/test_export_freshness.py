@@ -30,6 +30,18 @@ class ExportFreshnessTests(unittest.TestCase):
         self.kb.accept(node, provenance=self.prov)
         self.rid = node[0].id
 
+    def test_provenance_report_marks_live_revision_without_reindex(self):
+        from ksys.export.reports import Reporter
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        self.assertIn("source_freshness=current", reporter.provenance_report())
+        head = self.kb.state.head
+        self.note.write_bytes(b"changed")
+        self.assertIn("source_freshness=stale", reporter.provenance_report())
+        self.note.unlink()
+        self.assertIn("source_freshness=missing", reporter.provenance_report())
+        self.assertEqual(head, self.kb.state.head)
+
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"
         m = export_jsonl(self.kb, target)
