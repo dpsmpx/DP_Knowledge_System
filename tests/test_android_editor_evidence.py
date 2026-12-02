@@ -103,6 +103,46 @@ class EditorEvidenceTests(unittest.TestCase):
         self.assertEqual(before, journal.read_bytes())
         self.assertFalse((self.root / "a.md").exists())
 
+    def test_cross_document_hints_without_original_file_or_snapshot(self):
+        from ksys_android_bridge import analyze_vault
+        from ksys.store.workspace import Workspace
+        from ksys.export.relocation import IndexedRelocation
+        text = "Алекс является исследователем.\n"
+        rid = self.accept("a.md", text)
+        vault = self.root / "vault"
+        vault.mkdir()
+        (vault / "b.md").write_text(text, encoding="utf-8")
+        (vault / "c.md").write_text(text, encoding="utf-8")
+        analyze_vault(str(self.workspace), str(vault))
+        ws = Workspace(self.workspace)
+        db_before, journal_before = ws.db_path.read_bytes(), ws.journal_path.read_bytes()
+        def origin(path=None, markdown=None, root=vault):
+            result = json.loads(editor_record_evidence(str(self.workspace), rid, path,
+                                                       markdown, str(root)))
+            self.assertFalse(result["navigation_verified"])
+            return result["origins"][0]
+        with patch.object(IndexedRelocation, "_live", autospec=True,
+                          side_effect=IndexedRelocation._live) as reads:
+            result = origin()
+            self.assertEqual({"b.md", "c.md"}, {call.args[1] for call in reads.call_args_list})
+        self.assertEqual("unverified", result["source_revision_status"])
+        self.assertNotIn("citation_diagnostics", result)
+        hint = result["cross_document"]
+        self.assertEqual("multiple_verified_indexed_spans", hint["status"])
+        self.assertEqual(["b.md", "c.md"], hint["paths"])
+        self.assertFalse(hint["navigation_authorized"])
+        self.assertNotIn("candidates", hint)
+        self.assertNotIn("cross_document", origin("a.md", text))
+        self.assertEqual("unverified", origin(root=self.root)["cross_document"]["status"])
+        (vault / "c.md").unlink()
+        partial = origin()["cross_document"]
+        self.assertEqual("one_verified_indexed_span", partial["status"])
+        self.assertTrue(partial["limited"])
+        self.assertEqual(["b.md"], partial["paths"])
+        self.assertEqual(db_before, ws.db_path.read_bytes())
+        self.assertEqual(journal_before, ws.journal_path.read_bytes())
+        self.assertFalse((vault / "a.md").exists())
+
     def test_conflicts_are_possible_links_to_active_journal_record(self):
         affirmative = self.accept("a.md", "Алекс является разработчиком.\n")
         negative = self.accept("b.md", "Алекс не является разработчиком.\n")

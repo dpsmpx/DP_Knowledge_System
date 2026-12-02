@@ -1331,27 +1331,37 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 final String workspace = new File(getNoBackupFilesDir(),
                         "knowledge_workspace_v1").getAbsolutePath();
                 JSONObject response = null;
-                if (file != null) {
-                    try {
-                        final File vault = _appSettings.getNotebookDirectory().getCanonicalFile();
-                        final File canonical = file.getCanonicalFile();
-                        final String path = relativePath(canonical);
-                        final String saved = readSavedNote(canonical);
-                        if (!path.equals(relativePath(file))
-                                || !vault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
-                            throw new IOException("Selected source changed");
+                File scopedVault = null;
+                try {
+                    scopedVault = _appSettings.getNotebookDirectory().getCanonicalFile();
+                    String path = null;
+                    String saved = null;
+                    if (file != null) {
+                        try {
+                            final File canonical = file.getCanonicalFile();
+                            path = relativePath(canonical);
+                            saved = readSavedNote(canonical);
+                            if (!path.equals(relativePath(file))) {
+                                throw new IOException("Selected source changed");
+                            }
+                        } catch (Exception ignored) {
+                            path = null;
+                            saved = null;
                         }
-                        response = KnowledgePythonBridge.editorRecordEvidence(this,
-                                workspace, recordId, path, saved);
-                        if (!path.equals(relativePath(file))
-                                || !vault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
-                            response = null;
-                        }
-                    } catch (Exception ignored) {
-                        // Evidence history is still available without a source snapshot.
+                    }
+                    if (!scopedVault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
+                        throw new IOException("Vault changed");
+                    }
+                    response = KnowledgePythonBridge.editorRecordEvidence(this, workspace,
+                            recordId, path, saved, scopedVault.getAbsolutePath());
+                    if (!scopedVault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
                         response = null;
                     }
+                } catch (Exception ignored) {
+                    // History is still available without a selected-vault snapshot.
+                    response = null;
                 }
+                final File evidenceVault = response == null ? null : scopedVault;
                 final JSONObject evidence = response != null ? response
                         : KnowledgePythonBridge.editorRecordEvidence(this, workspace, recordId);
                 if (!recordId.equals(evidence.optString("id"))
@@ -1360,7 +1370,16 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                     throw new IOException("Untrusted evidence response");
                 }
                 runOnUiThread(() -> {
-                    if (current(generation)) renderRecordEvidence(evidence);
+                    if (!current(generation)) return;
+                    try {
+                        if (evidenceVault != null && !evidenceVault.equals(
+                                _appSettings.getNotebookDirectory().getCanonicalFile())) {
+                            throw new IOException("Vault changed");
+                        }
+                        renderRecordEvidence(evidence);
+                    } catch (Exception ignored) {
+                        setKnowledgeStatus(R.string.knowledge_editor_evidence_failed);
+                    }
                 });
             } catch (Exception ignored) {
                 runOnUiThread(() -> {
@@ -1391,14 +1410,15 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                         + "\n" + origin.optString("source_excerpt");
                 addContextRow(body, label, view -> openEvidenceOrigin(origin));
                 final JSONObject diagnostics = origin.optJSONObject("citation_diagnostics");
-                if (diagnostics != null) {
+                if (origin.has("source_revision_status")) {
                     final String revision = origin.optString("source_revision_status");
                     body.addView(contextDetailText(getString(
                             "current".equals(revision) ? R.string.knowledge_citation_revision_current
                             : "stale".equals(revision) ? R.string.knowledge_editor_context_record_stale
                             : R.string.knowledge_citation_unverified)));
-                    renderCitationDiagnostics(body, diagnostics);
                 }
+                renderCitationDiagnostics(body, diagnostics);
+                renderCrossDocumentHints(body, origin.optJSONObject("cross_document"));
             }
         }
         if (origins == null || origins.length() == 0) {

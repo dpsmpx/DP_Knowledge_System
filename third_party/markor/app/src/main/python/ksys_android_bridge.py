@@ -1632,13 +1632,31 @@ def editor_source_records(workspace_dir: str, relative_path: str, markdown: str,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _mobile_relocation_hint(finder, source):
+    """Only display metadata; never expose candidate navigation coordinates."""
+    result = {"status": "unverified", "limited": True, "verified_count": 0,
+              "paths": [], "navigation_authorized": False}
+    try:
+        _validate_note_input(source.get("document"), "")
+    except ValueError:
+        return result
+    if finder is not None:
+        hint = finder.find(source)
+        result.update(status=hint["status"], limited=hint["limited"],
+                      verified_count=hint["verified_count"],
+                      paths=sorted({c["document"][:500] for c in hint["candidates"]}))
+    return result
+
+
 def editor_record_evidence(workspace_dir: str, record_id: str,
                            relative_path: str | None = None,
-                           markdown: str | None = None) -> str:
-    """Bounded read-only evidence graph; optional caller-supplied saved note.
+                           markdown: str | None = None,
+                           vault_dir: str | None = None) -> str:
+    """Bounded read-only evidence graph; optional saved note and selected vault.
 
-    Never open stored provenance paths. Diagnostics apply only to origins
-    matching the supplied path; navigation remains independently unverified.
+    Never open stored provenance paths. Local diagnostics apply only to the
+    supplied snapshot. Other-document hints use only independently verified
+    indexed candidates; they do not establish the original revision status.
     """
     if relative_path is not None or markdown is not None:
         _validate_note_input(relative_path, markdown)
@@ -1650,6 +1668,7 @@ def editor_record_evidence(workspace_dir: str, record_id: str,
         raise ValueError("Journal record not found")
     origins = []
     diagnostic_sources = []
+    file_origins = []
     for source in rec.provenance[-MAX_EDITOR_EVIDENCE_ORIGINS:]:
         if not isinstance(source, dict):
             continue
@@ -1669,9 +1688,10 @@ def editor_record_evidence(workspace_dir: str, record_id: str,
             "locator": str(source.get("locator") or "")[:150],
             "navigation_verified": False,
         })
-        if (relative_path is not None and source.get("document") == relative_path
-                and source.get("source_type") in ("vault_note", "human_interpretation")):
-            diagnostic_sources.append((origins[-1], source))
+        if source.get("source_type") in ("vault_note", "human_interpretation"):
+            file_origins.append((origins[-1], source))
+            if relative_path is not None and source.get("document") == relative_path:
+                diagnostic_sources.append((origins[-1], source))
 
     if diagnostic_sources:
         sources = [source for _, source in diagnostic_sources]
@@ -1690,6 +1710,28 @@ def editor_record_evidence(workspace_dir: str, record_id: str,
                 "current" if source.get("document_sha") == source_sha else
                 "stale" if isinstance(source.get("document_sha"), str)
                 and len(source["document_sha"]) == 64 else "unverified")
+
+    # The original may have been deleted, moved, or simply not inspected.
+    # Do not open its journal path or label it stale without a live snapshot.
+    targets = [(origin, source) for origin, source in file_origins
+               if origin.get("source_revision_status") != "current"]
+    if vault_dir is not None and targets:
+        con = None
+        try:
+            if isinstance(vault_dir, str) and Path(vault_dir).is_absolute():
+                con = _decision_index(Path(workspace_dir))
+            finder = (IndexedRelocation(con, Path(vault_dir), markdown_only=True, skip_hidden=True)
+                      if con is not None else None)
+            for origin, source in targets:
+                origin.setdefault("source_revision_status", "unverified")
+                origin["cross_document"] = _mobile_relocation_hint(finder, source)
+        except (OSError, sqlite3.Error, ValueError, RuntimeError):
+            for origin, source in targets:
+                origin.setdefault("source_revision_status", "unverified")
+                origin["cross_document"] = _mobile_relocation_hint(None, source)
+        finally:
+            if con is not None:
+                con.close()
 
     linked = {}
     def add_link(target_id, kind):
@@ -1966,10 +2008,8 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
     relocation_targets = [(record, source) for record, source in zip(active, displayed_sources)
                           if not record["source_current"]
                           and source.get("source_type") in ("vault_note", "human_interpretation")]
-    for record, _ in relocation_targets:
-        record["cross_document"] = {"status": "unverified", "limited": True,
-                                    "verified_count": 0, "paths": [],
-                                    "navigation_authorized": False}
+    for record, source in relocation_targets:
+        record["cross_document"] = _mobile_relocation_hint(None, source)
 
     relations, truncated, index_state = [], False, "absent"
     evidence_groups, evidence_limited = [], False
@@ -1988,13 +2028,7 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
             if relocation_targets and isinstance(vault_dir, str) and Path(vault_dir).is_absolute():
                 finder = IndexedRelocation(con, Path(vault_dir), markdown_only=True, skip_hidden=True)
                 for record, source in relocation_targets:
-                    hint = finder.find(source)
-                    record["cross_document"] = {
-                        "status": hint["status"], "limited": hint["limited"],
-                        "verified_count": hint["verified_count"],
-                        "paths": sorted({c["document"][:500] for c in hint["candidates"]}),
-                        "navigation_authorized": False,
-                    }
+                    record["cross_document"] = _mobile_relocation_hint(finder, source)
             row = con.execute("SELECT sha256, status FROM documents WHERE path=?",
                               (relative_path,)).fetchone()
             if row is None or row[1] != "PARSED" or row[0] != source_sha:

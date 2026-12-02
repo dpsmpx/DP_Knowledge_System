@@ -257,6 +257,15 @@ public final class KnowledgePythonBridge {
         return invoke(context, "editor_record_evidence", workspace, recordId, relativePath, savedMarkdown);
     }
 
+    /** Bounded index hints scoped to the currently selected notebook. */
+    public static JSONObject editorRecordEvidence(final Context context, final String workspace,
+                                                  final String recordId, final String relativePath,
+                                                  final String savedMarkdown, final String vault)
+            throws JSONException {
+        return invoke(context, "editor_record_evidence", workspace, recordId, relativePath,
+                savedMarkdown, vault);
+    }
+
     /** Synthetic Stage 22 self-test in app-private cache, never the selected vault. */
     public static JSONObject stage22EditorSelfTest(final Context context,
                                                   final String privateCacheDirectory)
