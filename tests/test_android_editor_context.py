@@ -74,6 +74,10 @@ class EditorContextTests(unittest.TestCase):
         self.assertEqual(frag, rec["fragment_id"])
         self.assertIn("Алекс", rec["source_excerpt"])
         self.assertEqual("verified", rec["source_span_state"])
+        self.assertEqual({"location_status": "unique_same_span",
+                          "fragment_status": "same_fragment_id",
+                          "saved_context_status": "same_saved_context",
+                          "navigation_authorized": False}, rec["citation_diagnostics"])
         self.assertEqual("same_structure", rec["structured_comparison"]["status"])
         self.assertEqual("FORMALIZED", rec["structured_comparison"]["source_formalization"])
         self.assertFalse(rec["structured_comparison"]["proves_truth"])
@@ -89,6 +93,20 @@ class EditorContextTests(unittest.TestCase):
         self.assertEqual("stale_source", changed["accepted_records"][0]["source_span_state"])
         self.assertEqual("unavailable", changed["accepted_records"][0]["structured_comparison"]["status"])
         self.assertNotIn("source_span", changed["accepted_records"][0])
+        diagnostic = changed["accepted_records"][0]["citation_diagnostics"]
+        self.assertEqual("unique_same_span", diagnostic["location_status"])
+        self.assertEqual("same_saved_context", diagnostic["saved_context_status"])
+        self.assertFalse(diagnostic["navigation_authorized"])
+        self.assertNotIn("candidate_span", diagnostic)
+        moved = self.context(note.replace("# A", "# Changed"))["accepted_records"][0]
+        self.assertEqual("stale_source", moved["source_span_state"])
+        self.assertEqual("unique_elsewhere", moved["citation_diagnostics"]["location_status"])
+        self.assertEqual("changed_saved_context", moved["citation_diagnostics"]["saved_context_status"])
+        self.assertNotIn("source_span", moved)
+        ambiguous = self.context(note + "Алекс является разработчиком.\n")["accepted_records"][0]
+        self.assertEqual("ambiguous", ambiguous["citation_diagnostics"]["location_status"])
+        self.assertEqual("unverified", ambiguous["citation_diagnostics"]["saved_context_status"])
+        self.assertNotIn("source_span", ambiguous)
         self.assertEqual([], Journal(self.workspace / "data/formal/journal.jsonl",
                                      FixedClock()).verify())
 

@@ -1006,4 +1006,19 @@
     <string name="knowledge_recovery_unsafe">No safe recovery copy. Manual review required.</string>
     <string name="knowledge_recovery_details">%1$s\nVerified events: %2$d\nThe original remains unchanged.</string>
     <string name="knowledge_recovery_export">Export encrypted recovery copy</string>
+    <string name="knowledge_citation_diagnostics_title">Citation diagnostics</string>
+    <string name="knowledge_citation_same_position">Unique literal match at original position</string>
+    <string name="knowledge_citation_moved">Unique literal match elsewhere</string>
+    <string name="knowledge_citation_ambiguous">Multiple literal matches</string>
+    <string name="knowledge_citation_absent">Literal text not found</string>
+    <string name="knowledge_citation_unverified">Not verified</string>
+    <string name="knowledge_citation_same_fragment">Same fragment ID</string>
+    <string name="knowledge_citation_other_fragment">Different fragment ID</string>
+    <string name="knowledge_citation_not_leaf">Not an exact parser fragment</string>
+    <string name="knowledge_citation_same_context">Saved structural context matches</string>
+    <string name="knowledge_citation_changed_context">Saved structural context changed</string>
+    <string name="knowledge_citation_location_label">Literal match: %1$s</string>
+    <string name="knowledge_citation_fragment_label">Fragment: %1$s</string>
+    <string name="knowledge_citation_context_label">Context: %1$s</string>
+    <string name="knowledge_citation_disclaimer">Diagnostics of the displayed saved note only. Neither truth nor navigation is confirmed by these results.</string>
 </resources>

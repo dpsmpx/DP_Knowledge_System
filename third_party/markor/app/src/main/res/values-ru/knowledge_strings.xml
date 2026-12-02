@@ -1006,4 +1006,19 @@
     <string name="knowledge_recovery_unsafe">Безопасная копия недоступна. Требуется ручная проверка.</string>
     <string name="knowledge_recovery_details">%1$s\nПроверено событий: %2$d\nИсходный журнал не изменяется.</string>
     <string name="knowledge_recovery_export">Экспорт зашифрованной восстановленной копии</string>
+    <string name="knowledge_citation_diagnostics_title">Диагностика цитаты</string>
+    <string name="knowledge_citation_same_position">Единственное совпадение на прежнем месте</string>
+    <string name="knowledge_citation_moved">Единственное совпадение в другом месте</string>
+    <string name="knowledge_citation_ambiguous">Несколько буквальных совпадений</string>
+    <string name="knowledge_citation_absent">Текст цитаты не найден</string>
+    <string name="knowledge_citation_unverified">Не проверено</string>
+    <string name="knowledge_citation_same_fragment">Прежний ID фрагмента</string>
+    <string name="knowledge_citation_other_fragment">Другой ID фрагмента</string>
+    <string name="knowledge_citation_not_leaf">Не совпадает с целым фрагментом</string>
+    <string name="knowledge_citation_same_context">Сохранённый структурный контекст совпадает</string>
+    <string name="knowledge_citation_changed_context">Сохранённый структурный контекст изменился</string>
+    <string name="knowledge_citation_location_label">Буквальное совпадение: %1$s</string>
+    <string name="knowledge_citation_fragment_label">Фрагмент: %1$s</string>
+    <string name="knowledge_citation_context_label">Контекст: %1$s</string>
+    <string name="knowledge_citation_disclaimer">Диагностика только сохранённого снимка заметки. Результаты не подтверждают истинность и не разрешают переход к источнику.</string>
 </resources>

@@ -18,6 +18,7 @@ from ksys.core.clock import SystemClock
 from ksys.source.markdown import parse_document
 from ksys.source.coverage import check_coverage
 from ksys.source.context import MAX_CONTEXT_BYTES, snapshot_for_fragment
+from ksys.export.freshness import _citation_locations, _check_fragment_boundaries
 from ksys.importer.classify import classify
 from ksys.importer.language_analyzer import LanguageAnalyzer
 from ksys.importer.vault import import_vault, MARKDOWN_EXT
@@ -1876,6 +1877,7 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
     kb = _kb(workspace_dir)
     source_sha = _source_hash(markdown)
     active, historical = [], 0
+    displayed_sources = []
     active_count, stale_count = 0, 0
     for rec in sorted(kb.state.records.values(),
                       key=lambda value: (value.updated_at, value.id), reverse=True):
@@ -1893,6 +1895,7 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
         if len(active) >= 24:
             continue
         alignment = _verified_source_span(source, markdown, source_sha)
+        displayed_sources.append(source)
         conflicts_available = True
         try:
             warnings = kb.conflicts_for([rec.node])
@@ -1918,6 +1921,19 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
                 excerpt, rec.node, alignment["source_span_state"] == "verified"),
             **alignment,
         })
+
+    # Only the displayed records; suggested positions never enable navigation.
+    if displayed_sources:
+        checks = _citation_locations(markdown, displayed_sources)
+        _check_fragment_boundaries(relative_path, markdown, displayed_sources, checks)
+        for record, source in zip(active, displayed_sources):
+            check = checks[id(source)]
+            record["citation_diagnostics"] = {
+                "location_status": check["location_status"],
+                "fragment_status": check["fragment_status"],
+                "saved_context_status": check["saved_context_status"],
+                "navigation_authorized": False,
+            }
 
     relations, truncated, index_state = [], False, "absent"
     evidence_groups, evidence_limited = [], False

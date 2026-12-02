@@ -1116,6 +1116,40 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         }
     }
 
+    /** Display diagnostics only; never use a suggested match for navigation. */
+    private void renderCitationDiagnostics(final LinearLayout body, final JSONObject diagnostics) {
+        if (diagnostics == null) return;
+        addEvidenceHeading(body, getString(R.string.knowledge_citation_diagnostics_title));
+        final int location;
+        switch (diagnostics.optString("location_status")) {
+            case "unique_same_span": location = R.string.knowledge_citation_same_position; break;
+            case "unique_elsewhere": location = R.string.knowledge_citation_moved; break;
+            case "ambiguous": location = R.string.knowledge_citation_ambiguous; break;
+            case "absent": location = R.string.knowledge_citation_absent; break;
+            default: location = R.string.knowledge_citation_unverified;
+        }
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_location_label,
+                getString(location))));
+        final int fragment;
+        switch (diagnostics.optString("fragment_status")) {
+            case "same_fragment_id": fragment = R.string.knowledge_citation_same_fragment; break;
+            case "different_fragment_id": fragment = R.string.knowledge_citation_other_fragment; break;
+            case "not_exact_leaf": fragment = R.string.knowledge_citation_not_leaf; break;
+            default: fragment = R.string.knowledge_citation_unverified;
+        }
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_fragment_label,
+                getString(fragment))));
+        final int context;
+        switch (diagnostics.optString("saved_context_status")) {
+            case "same_saved_context": context = R.string.knowledge_citation_same_context; break;
+            case "changed_saved_context": context = R.string.knowledge_citation_changed_context; break;
+            default: context = R.string.knowledge_citation_unverified;
+        }
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_context_label,
+                getString(context))));
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_disclaimer)));
+    }
+
     /** Only literal differences between two verified representations, never a semantic proof. */
     private void showContextRecord(final JSONObject record, final String path,
                                    final String savedHash, final String savedMarkdown) {
@@ -1137,6 +1171,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 : comparison.hasChanges() ? R.string.knowledge_editor_text_diff_legend
                 : R.string.knowledge_editor_text_diff_identical)));
         renderStructuralComparison(body, record.optJSONObject("structured_comparison"));
+        renderCitationDiagnostics(body, record.optJSONObject("citation_diagnostics"));
         final StringBuilder detail = new StringBuilder(getString(
                 R.string.knowledge_editor_context_provenance,
                 record.optString("provenance_kind"), record.optString("locator")));
