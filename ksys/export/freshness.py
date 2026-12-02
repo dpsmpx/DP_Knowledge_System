@@ -10,6 +10,8 @@ from ..core.ids import digest, nfc
 MAX_SOURCE_BYTES = 8_000_000
 # At most this many document characters charged for literal searches per document.
 MAX_LOCATION_SCAN_CHARS = 32_000_000
+# Parsing is optional diagnostics, with a tighter cap than hashing the file.
+MAX_FRAGMENT_PARSE_CHARS = 128_000
 
 
 def _span_status(text: str, source: dict) -> str:
@@ -63,6 +65,47 @@ def _citation_locations(text: str, sources) -> dict:
     return checks
 
 
+def _check_fragment_boundaries(document: str, text: str, sources, checks: dict) -> None:
+    """Compare unique literal matches with current importer leaf boundaries.
+
+    A matching ID is a structural diagnostic, never evidence of unchanged context.
+    No candidate is promoted if literal search was ambiguous or incomplete.
+    """
+    for check in checks.values():
+        check["fragment_status"] = "unverified"
+        check["candidate_fragment_id"] = None
+    if len(text) > MAX_FRAGMENT_PARSE_CHARS:
+        return
+    suffix = PurePosixPath(document).suffix.lower()
+    if suffix not in (".md", ".markdown", ".txt", ".org"):
+        return
+    pending = [s for s in sources if checks[id(s)]["candidate_span"] is not None
+               and isinstance(s.get("fragment_id"), str) and s["fragment_id"].startswith("f_")]
+    if not pending:
+        return
+    from ..source.markdown import parse_document, parse_plain_text
+    parser = parse_document if suffix in (".md", ".markdown") else parse_plain_text
+    try:
+        parsed = parser(document, text)
+    except (ValueError, RuntimeError, OverflowError):
+        return
+    wanted = {tuple(checks[id(s)]["candidate_span"]) for s in pending}
+    leaves = {}
+    for fragment in parsed.fragments:
+        if fragment.span in wanted:
+            leaves.setdefault(fragment.span, []).append(fragment)
+    for source in pending:
+        check = checks[id(source)]
+        found = leaves.get(tuple(check["candidate_span"]), ())
+        if len(found) != 1 or found[0].text != source["text"]:
+            check["fragment_status"] = "not_exact_leaf"
+            continue
+        fragment = found[0]
+        check["candidate_fragment_id"] = fragment.id
+        check["fragment_status"] = ("same_fragment_id" if fragment.id == source["fragment_id"]
+                                    else "different_fragment_id")
+
+
 def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_spans=False) -> dict:
     """Check original document bytes once per path, independently of the index.
 
@@ -94,8 +137,8 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
     selected = (kb.state.records if record_ids is None else
                 {rid: kb.state.records[rid] for rid in set(record_ids) if rid in kb.state.records})
     if include_spans:
-        for record in selected.values():
-            for source in sources(record.provenance):
+        for rid in sorted(selected):
+            for source in sources(selected[rid].provenance):
                 document = source.get("document")
                 if isinstance(document, str):
                     by_document.setdefault(document, []).append(source)
@@ -133,7 +176,10 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
                         except UnicodeDecodeError:
                             pass  # Document bytes can be checked; coordinates cannot.
                         else:
-                            span_checks.update(_citation_locations(text, by_document.get(document, ())))
+                            sources_here = by_document.get(document, ())
+                            checks = _citation_locations(text, sources_here)
+                            _check_fragment_boundaries(document, text, sources_here, checks)
+                            span_checks.update(checks)
         except (OSError, ValueError, RuntimeError):
             value = ("unverified", None)
         cache[document] = value
@@ -155,7 +201,9 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
             if include_spans:
                 check.update(span_checks.get(id(source), {"span_status": "unverified",
                                                           "location_status": "unverified",
-                                                          "candidate_span": None}))
+                                                          "candidate_span": None,
+                                                          "fragment_status": "unverified",
+                                                          "candidate_fragment_id": None}))
             checks.append(check)
         statuses = {check["status"] for check in checks}
         status = next((s for s in ("missing", "stale", "unverified", "current") if s in statuses),

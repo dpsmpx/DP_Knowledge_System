@@ -386,6 +386,14 @@ class Reporter:
                   "absent — совпадений нет; unverified — проверка недоступна или исчерпан бюджет. "
                   "Совпадение не доказывает идентичность фрагмента; координаты в журнале не меняются.", ""]
         lines += _table(["статус поиска", "источников"], sorted(location_counts.items()))
+        fragment_counts = Counter(check["fragment_status"]
+                                  for record in freshness["records"].values()
+                                  for check in record["sources"])
+        lines += ["", "## Границы живых фрагментов", "",
+                  "same_fragment_id / different_fragment_id — уникальная цитата совпала с целым листом "
+                  "текущего парсера; not_exact_leaf — нет точного совпадения границ; "
+                  "unverified — проверка недоступна. Даже прежний ID не подтверждает прежний контекст.", ""]
+        lines += _table(["статус фрагмента", "источников"], sorted(fragment_counts.items()))
         lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
@@ -405,10 +413,12 @@ class Reporter:
             checks = freshness["records"][rec.id]["sources"]
             spans = ",".join(check["span_status"] for check in checks)
             locations = ",".join(check["location_status"] for check in checks)
+            fragments = ",".join(check["fragment_status"] for check in checks)
             lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
                          f"[source_freshness={freshness['records'][rec.id]['status']}] "
                          f"[source_spans={spans or 'not_applicable'}] "
-                         f"[citation_locations={locations or 'not_applicable'}] {rec.node.ksf()} ← "
+                         f"[citation_locations={locations or 'not_applicable'}] "
+                         f"[citation_fragments={fragments or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

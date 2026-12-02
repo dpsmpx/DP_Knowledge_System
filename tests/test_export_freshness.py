@@ -244,6 +244,58 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertIsNone(checks[id(b)]["candidate_span"])
         self.assertEqual("unique_elsewhere", _citation_locations(text, [b])[id(b)]["location_status"])
 
+    def test_unique_literal_is_not_necessarily_an_exact_live_fragment(self):
+        from ksys.source.markdown import parse_document
+        from ksys.export.reports import Reporter
+        original = "Кофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[0]
+        self.note.write_bytes(original.encode("utf-8"))
+        self.kb.accept([self.kb.state.records[self.rid].node], provenance=dict(
+            self.prov, document_sha=hashlib.sha256(original.encode("utf-8")).hexdigest(),
+            fragment_id=leaf.id, span=list(leaf.span), text=leaf.text, text_hash=leaf.text_hash))
+        head = self.kb.state.head
+        def status():
+            return source_freshness(self.kb, include_spans=True)["records"][self.rid]["sources"][-1]
+        self.assertEqual("same_fragment_id", status()["fragment_status"])
+        self.assertEqual(leaf.id, status()["candidate_fragment_id"])
+        self.note.write_bytes(("# Заголовок\n\n" + original).encode("utf-8"))
+        self.assertEqual("unique_elsewhere", status()["location_status"])
+        self.assertEqual("same_fragment_id", status()["fragment_status"])
+        self.assertEqual("stale", status()["status"])
+        self.note.write_bytes(("Не " + original).encode("utf-8"))
+        self.assertEqual("unique_elsewhere", status()["location_status"])
+        self.assertEqual("not_exact_leaf", status()["fragment_status"])
+        self.assertIsNone(status()["candidate_fragment_id"])
+        self.note.write_bytes(("> " + original).encode("utf-8"))
+        self.assertEqual("not_exact_leaf", status()["fragment_status"])
+        self.note.write_bytes((original + "\n" + original).encode("utf-8"))
+        self.assertEqual("ambiguous", status()["location_status"])
+        self.assertEqual("unverified", status()["fragment_status"])
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        self.assertIn("citation_fragments=", reporter.provenance_report())
+        self.assertEqual(head, self.kb.state.head)
+
+    def test_fragment_kind_change_and_parse_budget(self):
+        from unittest.mock import patch
+        from ksys.source.markdown import parse_document
+        from ksys.export.freshness import _citation_locations, _check_fragment_boundaries
+        # A plain sentence and a setext heading may share text only if their full
+        # spans match. A stale historical ID must not be reported as unchanged.
+        text = "Кофе полезен."
+        leaf = parse_document("a.md", text).fragments[0]
+        source = {"span": list(leaf.span), "text": leaf.text, "text_hash": leaf.text_hash,
+                  "fragment_id": "f_0000000000000000"}
+        checks = _citation_locations(text, [source])
+        _check_fragment_boundaries("a.md", text, [source], checks)
+        self.assertEqual("different_fragment_id", checks[id(source)]["fragment_status"])
+        self.assertEqual(leaf.id, checks[id(source)]["candidate_fragment_id"])
+        with patch("ksys.export.freshness.MAX_FRAGMENT_PARSE_CHARS", 1):
+            _check_fragment_boundaries("a.md", text, [source], checks)
+        self.assertEqual("unverified", checks[id(source)]["fragment_status"])
+        self.assertIsNone(checks[id(source)]["candidate_fragment_id"])
+        self.assertEqual("unique_same_span", checks[id(source)]["location_status"])
+
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"
         m = export_jsonl(self.kb, target)
