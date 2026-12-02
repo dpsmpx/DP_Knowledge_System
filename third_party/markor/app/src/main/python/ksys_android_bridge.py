@@ -17,6 +17,7 @@ from ksys import KS_VERSION
 from ksys.core.clock import SystemClock
 from ksys.source.markdown import parse_document
 from ksys.source.coverage import check_coverage
+from ksys.source.context import MAX_CONTEXT_BYTES, snapshot_for_fragment
 from ksys.importer.classify import classify
 from ksys.importer.language_analyzer import LanguageAnalyzer
 from ksys.importer.vault import import_vault, MARKDOWN_EXT
@@ -2196,6 +2197,7 @@ def _record_decision(workspace_dir: str, relative_path: str, markdown: str,
                 "reading_id": reading_id,
             },
         }
+        _attach_reviewed_context(provenance, fragment, markdown)
         if manual_text is not None:
             provenance["human_statement"] = manual_text
             provenance["human_statement_hash"] = _source_hash(manual_text)
@@ -2211,6 +2213,19 @@ def _record_decision(workspace_dir: str, relative_path: str, markdown: str,
         "journal_head": kb.journal.head,
         "decision": role,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _attach_reviewed_context(provenance: dict, fragment, markdown: str) -> None:
+    """Use the exact editor payload whose hash and reading the bridge binds.
+
+    No filesystem lookup, extra parser invocation, or persisted heading text.
+    The same byte cap as desktop capture bounds optional snapshot work.
+    """
+    if len(markdown) > MAX_CONTEXT_BYTES or len(markdown.encode("utf-8")) > MAX_CONTEXT_BYTES:
+        return
+    snapshot = snapshot_for_fragment(provenance, fragment)
+    if snapshot is not None:
+        provenance["context_snapshot"] = snapshot
 
 
 def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str, *, reviewed: bool = False):
@@ -2269,6 +2284,7 @@ def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str, *, reviewed: bo
             "text_hash": fragment.text_hash,
             "extraction": {"method": "cnl", "reading_id": option["reading_id"]},
         }
+        _attach_reviewed_context(provenance, fragment, markdown)
         items.append({"node": node, "provenance": provenance})
         summary.append({"path": path, "locator": fragment.locator,
                         "reading_id": option["reading_id"], "paraphrase": option["paraphrase"],

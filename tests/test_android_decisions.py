@@ -92,6 +92,7 @@ class MobileDecisionTests(unittest.TestCase):
         self.assertEqual("low", records["hypothesis"].confidence.value)
         for record in records.values():
             self.assertEqual("vault_note", record.provenance[0]["source_type"])
+            self.assertIn("context_snapshot", record.provenance[0])
         with self.assertRaises(ValueError):
             accept_reviewed_batch(workspace, serialized, packet["batch_hash"],
                                   packet["journal_head"], True)
@@ -139,6 +140,8 @@ class MobileDecisionTests(unittest.TestCase):
         kb = KnowledgeBase(Workspace(self.root / "workspace"), FixedClock(), use_cache=False)
         self.assertEqual(2, len(kb.state.claims()))
         self.assertTrue(all(record.provenance[0]["source_type"] == "vault_note"
+                            for record in kb.state.claims()))
+        self.assertTrue(all("context_snapshot" in record.provenance[0]
                             for record in kb.state.claims()))
         self.assertEqual(2, json.loads(active_decisions(workspace))["total"])
         self.assertEqual("# One\nСтресс приводит к бессоннице.\n", selections[0]["markdown"])
@@ -215,6 +218,27 @@ class MobileDecisionTests(unittest.TestCase):
         self.assertEqual(self.path, entry.data["provenance"]["document"])
         self.assertEqual(self.fragment, entry.data["provenance"]["fragment_id"])
         self.assertEqual("claim", entry.data["role"])
+        from ksys.source.context import compare_context
+        from ksys.source.markdown import parse_document
+        prov = entry.data["provenance"]
+        self.assertIn("context_snapshot", prov)
+        live = next(f for f in parse_document(self.path, self.note).fragments if f.id == self.fragment)
+        changed = next(f for f in parse_document(self.path, self.note.replace("# Demo", "# Other")).fragments
+                       if f.id == self.fragment)
+        self.assertEqual("same_saved_context", compare_context(prov, live))
+        self.assertEqual("changed_saved_context", compare_context(prov, changed))
+        self.assertNotIn("Demo", json.dumps(prov["context_snapshot"]))
+
+    def test_context_snapshot_respects_byte_limit(self):
+        from unittest.mock import patch
+        p = self.preview()
+        with patch("ksys_android_bridge.MAX_CONTEXT_BYTES", 1):
+            record_decision(str(self.root / "workspace"), self.path, self.note, self.fragment,
+                            p["preview"]["options"][0]["reading_id"], "claim",
+                            p["source_hash"], p["journal_head"])
+        journal = Journal(self.root / "workspace/data/formal/journal.jsonl", FixedClock())
+        self.assertEqual([], journal.verify())
+        self.assertNotIn("context_snapshot", journal.entries()[0].data["provenance"])
 
     def test_stale_source_or_journal_prevents_writes(self):
         p = self.preview()

@@ -70,6 +70,12 @@ class EditorManualInterpretationTests(unittest.TestCase):
                          prov["human_statement_hash"])
         self.assertEqual(hashlib.sha256(self.source.encode()).hexdigest(), prov["document_sha"])
         self.assertEqual(self.fragment_id, prov["fragment_id"])
+        from ksys.source.context import compare_context
+        from ksys.source.markdown import parse_document
+        fragment = next(f for f in parse_document(self.path, self.source).fragments
+                        if f.id == self.fragment_id)
+        self.assertEqual("same_saved_context", compare_context(prov, fragment))
+        self.assertIn("context_snapshot", prov)
 
     def test_stale_source_manual_text_and_journal_are_rejected(self):
         p = self.preview()

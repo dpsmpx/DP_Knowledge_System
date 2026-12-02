@@ -21,6 +21,23 @@ def context_digest(source: dict, fragment) -> str:
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
 
+def snapshot_for_fragment(source: dict, fragment) -> dict | None:
+    """Snapshot an already parsed fragment of a caller-verified source revision.
+
+    The caller must bind the document hash to the exact parsed input. This
+    helper checks fragment identity, not filesystem or document freshness.
+    """
+    try:
+        if (fragment.doc != source["document"] or fragment.id != source["fragment_id"]
+                or list(fragment.span) != source["span"] or fragment.text != source["text"]
+                or fragment.text_hash != source["text_hash"]):
+            return None
+        return {"version": 1, "fragmenter": FRAGMENTER_VERSION,
+                "sha256": context_digest(source, fragment)}
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+
+
 def capture_context(vault: Path, source: dict) -> dict | None:
     """Capture only from the actual accepted bytes, not a mutable index row."""
     try:
@@ -53,8 +70,7 @@ def capture_context(vault: Path, source: dict) -> dict | None:
                    and f.text == source["text"] and f.text_hash == source["text_hash"]]
         if len(matches) != 1:
             return None
-        return {"version": 1, "fragmenter": FRAGMENTER_VERSION,
-                "sha256": context_digest(source, matches[0])}
+        return snapshot_for_fragment(source, matches[0])
     except (OSError, KeyError, TypeError, ValueError, RuntimeError, OverflowError):
         return None
 
