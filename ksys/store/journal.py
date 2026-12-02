@@ -32,7 +32,7 @@ class Entry:
     def to_dict(self) -> dict:
         d = {"seq": self.seq, "id": self.id, "prev": self.prev, "ts": self.ts, "actor": self.actor,
              "op": self.op, "data": self.data}
-        if self.note:
+        if self.note is not None:
             d["note"] = self.note
         return d
 
@@ -48,20 +48,43 @@ class Journal:
         self.clock = clock
         self.actor = actor
         self._entries: list[Entry] | None = None
+        self._stamp: tuple | None = None
+        self._terminated = True
+
+    def _file_stamp(self) -> tuple | None:
+        try:
+            s = self.path.stat()
+        except FileNotFoundError:
+            return None
+        return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
     def entries(self) -> list[Entry]:
         if self._entries is None:
-            self._entries = []
-            if self.path.exists():
-                for n, line in enumerate(self.path.read_text(encoding="utf-8").splitlines(), 1):
+            # Publish the cache only after the entire file was read and
+            # parsed. A failed read must never masquerade as a valid prefix.
+            entries = []
+            stamp = self._file_stamp()
+            terminated = True
+            if stamp is not None:
+                try:
+                    raw = self.path.read_text(encoding="utf-8")
+                except UnicodeError as exc:
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "invalid journal encoding") from exc
+                terminated = not raw or raw.endswith("\n")
+                for n, line in enumerate(raw.splitlines(), 1):
                     if not line.strip():
                         continue
                     try:
                         d = json.loads(line)
-                        self._entries.append(Entry(d["seq"], d["id"], d.get("prev"), d["ts"], d["actor"], d["op"],
-                                                   d["data"], d.get("note")))
-                    except (ValueError, KeyError) as exc:
-                        raise KSError(ErrorKind.JOURNAL_ERROR, f"malformed journal line {n}: {exc}") from exc
+                        entries.append(Entry(d["seq"], d["id"], d.get("prev"), d["ts"], d["actor"], d["op"],
+                                             d["data"], d.get("note")))
+                    except (ValueError, KeyError, TypeError, AttributeError) as exc:
+                        raise KSError(ErrorKind.JOURNAL_ERROR, f"malformed journal line {n}") from exc
+            if self._file_stamp() != stamp:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed during read; reopen")
+            self._entries = entries
+            self._stamp = stamp
+            self._terminated = terminated
         return self._entries
 
     @property
@@ -73,6 +96,12 @@ class Journal:
         if op not in OPS:
             raise KSError(ErrorKind.JOURNAL_ERROR, f"unknown journal op {op!r}")
         entries = self.entries()
+        # Detect already-completed external changes, including another
+        # instance's append. This is not an interprocess lock.
+        if self._file_stamp() != self._stamp:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed since read; reopen")
+        if not self._terminated:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "journal missing final newline; repair before append")
         seq = entries[-1].seq + 1 if entries else 1
         prev = entries[-1].id if entries else None
         ts = self.clock.now()
@@ -82,6 +111,7 @@ class Journal:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as fh:
             fh.write(canonical_json(e.to_dict()) + "\n")
+        self._stamp = self._file_stamp()
         entries.append(e)
         return e
 

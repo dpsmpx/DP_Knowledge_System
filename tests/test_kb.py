@@ -946,6 +946,65 @@ class VersioningTests(unittest.TestCase):
             past.accept_text("f(c).")
         t.close()
 
+    def test_empty_note_roundtrips_without_hash_mismatch(self):
+        t = TempKB()
+        self.addCleanup(t.close)
+        entry = t.kb.accept_text("f(a).", note="").entries[0]
+        self.assertEqual("", entry.note)
+        reopened = t.reopen()
+        self.assertEqual("", reopened.journal.entries()[0].note)
+        self.assertEqual([], reopened.journal.verify())
+
+    def test_malformed_journal_never_caches_partial_prefix(self):
+        from ksys.store.journal import Journal
+        t = TempKB()
+        self.addCleanup(t.close)
+        t.kb.accept_text("f(a).")
+        path = t.ws.journal_path
+        valid = path.read_bytes()
+        for suffix in (b"{broken\n", b"[]\n", b"null\n", b"\xff\n"):
+            with self.subTest(suffix=suffix):
+                path.write_bytes(valid + suffix)
+                journal = Journal(path, t.clock)
+                for attempt in (journal.entries, journal.entries,
+                                lambda: journal.append("label", {"key": "a", "label": "A"})):
+                    with self.assertRaises(KSError) as exc:
+                        attempt()
+                    self.assertEqual(ErrorKind.JOURNAL_ERROR, exc.exception.kind)
+                self.assertEqual(valid + suffix, path.read_bytes())
+                path.write_bytes(valid)
+                self.assertEqual(1, len(journal.entries()))
+                self.assertEqual([], journal.verify())
+
+    def test_stale_writer_rejected_without_appending(self):
+        t = TempKB()
+        self.addCleanup(t.close)
+        stale = t.reopen()
+        t.kb.accept_text("f(a).")
+        before = t.ws.journal_path.read_bytes()
+        with self.assertRaisesRegex(KSError, "journal changed since read"):
+            stale.accept_text("f(b).")
+        self.assertEqual({}, stale.state.records)
+        self.assertEqual(before, t.ws.journal_path.read_bytes())
+        fresh = t.reopen()
+        fresh.accept_text("f(b).")
+        self.assertEqual(2, len(fresh.journal.entries()))
+        self.assertEqual([], t.reopen().journal.verify())
+
+    def test_unterminated_valid_record_is_readable_but_not_appendable(self):
+        t = TempKB()
+        self.addCleanup(t.close)
+        t.kb.accept_text("f(a).")
+        path = t.ws.journal_path
+        before = path.read_bytes().rstrip(b"\n")
+        path.write_bytes(before)
+        reopened = t.reopen()
+        self.assertEqual([], reopened.journal.verify())
+        with self.assertRaisesRegex(KSError, "missing final newline"):
+            reopened.accept_text("f(b).")
+        self.assertEqual(before, path.read_bytes())
+        self.assertEqual(1, len(reopened.state.records))
+
     def test_tampering_is_detected(self):
         t = TempKB()
         t.kb.accept_text("f(a).")
