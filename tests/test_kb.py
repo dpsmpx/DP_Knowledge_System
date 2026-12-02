@@ -64,6 +64,43 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(kb.full.snapshot(), reopened.full.snapshot())
         self.assertEqual([], reopened.journal.verify())
 
+    def test_legacy_claim_batch_inference_and_schema_rejection_are_atomic(self):
+        kb = self.kb
+        kb.add_schema({"attributes": {"score": {"datatype": "number", "max": 100}}})
+        kb.accept([parse_one(src, ksf_symbol) for src in
+                   ("not f2(a)", "f2(X) :- f1(X)", "value(X,score,150) :- f3(X)")])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        def item(src):
+            return {"node": parse_one(src, ksf_symbol),
+                    "provenance": {"source_type": "synthetic"}}
+        for src, message in (("f2(a)", "conflicts with existing knowledge"),
+                             ("f1(a)", "contradiction in full"),
+                             ("f3(a)", "schema violation in full")):
+            for operation in (kb.prepare_claim_batch, kb.batch_accept_claims):
+                with self.subTest(src=src, operation=operation.__name__):
+                    with self.assertRaisesRegex(KSError, message):
+                        operation([item(src), item("f4(a)")])
+                    self.assertEqual(head, kb.journal.head)
+                    self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        result = kb.batch_accept_claims([item("f4(a)"), item("f5(a)")])
+        self.assertNotIn("version", result.entries[0].data)
+        self.assertEqual(before[0], kb.auth.snapshot())
+        self.assertEqual(kb.full.snapshot(), self.t.reopen().full.snapshot())
+
+    def test_legacy_claim_batch_inference_limit_is_checked_before_append(self):
+        kb = self.kb
+        kb.full.max_items = 1
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        items = [{"node": parse_one(src, ksf_symbol),
+                  "provenance": {"source_type": "synthetic"}}
+                 for src in ("f1(a)", "f2(a)")]
+        with self.assertRaisesRegex(KSError, "inference exceeded"):
+            kb.batch_accept_claims(items)
+        self.assertEqual([], kb.journal.entries())
+        self.assertEqual({}, kb.state.records)
+        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+
     def test_reviewed_batch_individual_roles_and_replay(self):
         kb = self.kb
         nodes = [parse_one(text, ksf_symbol) for text in ("f1(a)", "f1(b)", "f1(c)")]

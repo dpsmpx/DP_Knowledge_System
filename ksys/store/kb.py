@@ -310,12 +310,8 @@ class KnowledgeBase:
             res.full.merge(df)
         return res
 
-    def batch_accept_claims(self, items: list[dict], *, note: str | None = None) -> CommitResult:
-        """One journal event for 2–8 explicitly reviewed, distinct claims.
-
-        Caller validates live Markdown and selected readings. No individual
-        accept entries may be written before the entire batch is validated.
-        """
+    def prepare_claim_batch(self, items: list[dict]) -> list[dict]:
+        """Read-only preflight for the legacy claim-only journal format."""
         if not isinstance(items, list) or not 2 <= len(items) <= 8:
             raise KSError(ErrorKind.LOGIC_ERROR, "batch requires 2..8 claims")
         # Validate all inputs before the append-only journal is touched.
@@ -343,6 +339,14 @@ class KnowledgeBase:
              "confidence": None, "candidates": []}
             for node, item in zip(nodes, items)
         ]
+        if self.conflicts_for(nodes):
+            raise KSError(ErrorKind.LOGIC_ERROR, "claim batch conflicts with existing knowledge")
+        self._check_reviewed_batch_inference(nodes)
+        return payload
+
+    def batch_accept_claims(self, items: list[dict], *, note: str | None = None) -> CommitResult:
+        """One explicitly reviewed claim-only event, after a read-only dry-run."""
+        payload = self.prepare_claim_batch(items)
         e, da, df = self._commit("batch_accept", {"items": payload}, note)
         return CommitResult([e], da, df, self._decision_impact(da))
 

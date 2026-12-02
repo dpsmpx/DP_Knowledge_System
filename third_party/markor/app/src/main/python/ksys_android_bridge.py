@@ -2301,6 +2301,11 @@ def _prepare_claim_batch(kb: KnowledgeBase, selection_json: str, *, reviewed: bo
            for item in items
            for other in complement_support(batch_engine, item["node"].assertion)):
         raise ValueError("Opposing batch readings require separate human review")
+    # Keep the legacy preview and commit aligned with the same core dry-run.
+    try:
+        kb.prepare_claim_batch(items)
+    except KSError as exc:
+        raise ValueError(exc.message) from exc
     token = hashlib.sha256(json.dumps({"head": kb.journal.head, "items": summary},
                                    sort_keys=True, ensure_ascii=False,
                                    separators=(",", ":")).encode("utf-8")).hexdigest()
