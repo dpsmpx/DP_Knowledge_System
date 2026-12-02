@@ -299,7 +299,7 @@ def cmd_export(args) -> int:
     kb = open_kb(args)
     target = Path(args.out) if args.out else kb.ws.root / "data" / "formal" / "export" / args.format
     fn = {"jsonl": export_jsonl, "ttl": export_turtle, "obsidian": export_obsidian}[args.format]
-    m = fn(kb, target)
+    m = fn(kb, target, Path(args.vault) if args.vault else None)
     out(args, {k: v for k, v in m.items() if k != "basis"},
         f"exported {args.format} → {target}\nknowledge_commit {m['knowledge_commit']} basis_hash {m['basis_hash']}")
     return 0
@@ -308,9 +308,10 @@ def cmd_export(args) -> int:
 def cmd_stale(args) -> int:
     from ..export.canonical import stale
     kb = open_kb(args)
-    s = stale(kb, Path(args.manifest))
+    s = stale(kb, Path(args.manifest), Path(args.vault) if args.vault else None)
     out(args, s, ("STALE" if s["stale"] else "UP-TO-DATE") + f" (exported at {s['exported_at_commit']}, "
-                 f"now {s['current_commit']}); removed {len(s['removed_basis'])}, added {len(s['added_basis'])}")
+                 f"now {s['current_commit']}); removed {len(s['removed_basis'])}, added {len(s['added_basis'])}; "
+                 f"source snapshot changed={s['source_snapshot_changed']}; sources need review={s['sources_need_review']}")
     return 1 if s["stale"] else 0
 
 
@@ -544,10 +545,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_define)
     s = sub.add_parser("export", help="канонический экспорт")
     s.add_argument("--format", choices=["jsonl", "ttl", "obsidian"], default="jsonl")
+    s.add_argument("--vault", help="явный корень vault для проверки ревизий источников")
     s.add_argument("--out")
     s.set_defaults(fn=cmd_export)
     s = sub.add_parser("stale", help="устарел ли экспорт (по манифесту)")
     s.add_argument("manifest")
+    s.add_argument("--vault", help="тот же корень vault, что при export")
     s.set_defaults(fn=cmd_stale)
     sub.add_parser("reports", help="перегенерировать отчёты").set_defaults(fn=cmd_reports)
     sub.add_parser("history", help="журнал решений (knowledge commits)").set_defaults(fn=cmd_history)
