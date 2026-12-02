@@ -321,6 +321,12 @@ public final class KnowledgeLocalIndex {
                         db.execSQL("UPDATE notes SET generation=? WHERE id=?",
                                 new Object[]{generation, existingId});
                         reused++;
+                        // Coverage counts all current scan entries, not only
+                        // newly indexed rows. An unchanged title-only note
+                        // still has no indexed body after incremental sync.
+                        if (note.sizeBytes > MAX_INDEX_BYTES_PER_NOTE) {
+                            oversized++;
+                        }
                         continue;
                     }
                     // Schema v3 contains decoded FTS text but no original-byte seal.
