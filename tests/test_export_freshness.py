@@ -51,6 +51,23 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertEqual("missing", result.contradictions[0]["source_freshness"])
         self.assertEqual(head, self.kb.state.head)
 
+    def test_wh_query_marks_evidence_and_keeps_binding(self):
+        from ksys.query.answers import Answerer
+        from ksys.ir.terms import Atom, Literal, Var
+        node = self.kb.state.records[self.rid].node
+        atom = node.assertion.atom
+        lit = Literal(Atom(atom.predicate, (Var("WHO"),) + atom.args[1:]), node.assertion.negated)
+        answerer = Answerer(self.kb)
+        before = answerer.ask_literals("who", [lit])
+        self.assertEqual("PROVEN", before.status)
+        self.assertEqual("current", before.bindings[0]["evidence_freshness"][0]["source_freshness"])
+        self.note.write_bytes(b"edited")
+        after = answerer.ask_literals("who", [lit])
+        self.assertEqual(before.answer, after.answer)
+        self.assertEqual(before.bindings[0]["binding"], after.bindings[0]["binding"])
+        self.assertEqual("stale", after.bindings[0]["evidence_freshness"][0]["source_freshness"])
+        self.assertTrue(any("Актуальность" in note for note in after.notes))
+
     def test_scoped_freshness_only_reads_selected_records(self):
         from unittest.mock import patch
         other = self.vault / "other.md"

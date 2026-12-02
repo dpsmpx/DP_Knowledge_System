@@ -130,7 +130,7 @@ STATUS:    PROVEN
 ANSWER:    Да — доказано из принятого знания.
 
 EVIDENCE:
-  {"id": "D:6e0ea968bceae563", "ksf": "uses(алекс, python)", "kind": "DERIVED", "paraphrase": "Алекс использует Python.", "rules": ["R:50604b69803649dc"]}
+  {"id": "D:6e0ea968bceae563", "ksf": "uses(алекс, python)", "kind": "DERIVED", "paraphrase": "Алекс использует Python.", "rules": ["R:50604b69803649dc"], "source_freshness": "not_evaluated"}
 
 DERIVATION:
 D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=unrated]
@@ -139,6 +139,9 @@ D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=un
    │     ← F:7df073a6c23964d3 HUMAN_ACCEPTED решение J:8c6b184a5841aee8 human:me 2026-01-01T00:00:00Z; источник: human_input «Алекс является разработчиком.»
    └─ F:5b41e6de85db004a works_with(алекс, python)  [ASSERTED, уверенность=unrated]
          ← F:5b41e6de85db004a HUMAN_ACCEPTED решение J:4a94dc0e14f63d50 human:me 2026-01-01T00:00:01Z; источник: human_input «Алекс работает с Python.»
+
+NOTES:
+Актуальность источников выводимых утверждений пока не оценена.
 ```
 
 ## Сценарий 2. Противоречивые факты
@@ -1258,7 +1261,7 @@ STATUS:    PROVEN
 ANSWER:    WHO=алекс
 
 BINDINGS:
-  {"binding": {"WHO": "алекс"}, "evidence": ["F:6062fdea6d3fab7d"]}
+  {"binding": {"WHO": "алекс"}, "evidence": ["F:6062fdea6d3fab7d"], "evidence_freshness": [{"id": "F:6062fdea6d3fab7d", "source_freshness": "not_applicable", "source_freshness_by_record": {"F:6062fdea6d3fab7d": "not_applicable"}}]}
 ```
 
 ## Сценарий 8. Разные слова — одно знание
