@@ -316,8 +316,21 @@ class KnowledgeBase:
         Caller validates live Markdown and selected readings. No individual
         accept entries may be written before the entire batch is validated.
         """
-        if not 2 <= len(items) <= 8:
+        if not isinstance(items, list) or not 2 <= len(items) <= 8:
             raise KSError(ErrorKind.LOGIC_ERROR, "batch requires 2..8 claims")
+        # Validate all inputs before the append-only journal is touched.
+        # Non-statement nodes cannot be converted to claims; malformed
+        # provenance would otherwise raise in state._accept after append.
+        for item in items:
+            if (not isinstance(item, dict)
+                    or not isinstance(item.get("node"), (Fact, Claim, Hypothesis))
+                    or not isinstance(item.get("provenance"), dict)
+                    or not all(isinstance(k, str) for k in item["provenance"])):
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid claim batch item")
+            try:
+                canonical_json(item["provenance"])
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid claim batch provenance") from exc
         nodes = [convert_role(item["node"], "claim") for item in items]
         if len({node.id for node in nodes}) != len(nodes):
             raise KSError(ErrorKind.LOGIC_ERROR, "duplicate nodes in batch")

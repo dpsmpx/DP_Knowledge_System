@@ -35,6 +35,35 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.kb.state.authoritative(), [])
         self.assertEqual(Answerer(self.kb).ask_literals("?", [lit("is_a(python, язык)")]).status, "UNKNOWN")
 
+    def test_legacy_claim_batch_invalid_last_item_leaves_no_journal(self):
+        kb = self.kb
+        valid = {"node": parse_one("f1(a)", ksf_symbol),
+                 "provenance": {"source_type": "synthetic"}}
+        second = {"node": parse_one("f2(a)", ksf_symbol),
+                  "provenance": {"source_type": "synthetic"}}
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for invalid in (
+                {**second, "provenance": "not a mapping"},
+                {**second, "provenance": {"invalid": object()}},
+                {**second, "provenance": {1: "not a string key"}},
+                {"node": second["node"]},
+                {**second, "node": parse_one("f3(X) :- f2(X)", ksf_symbol)}):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(KSError) as exc:
+                    kb.batch_accept_claims([valid, invalid])
+                self.assertEqual(ErrorKind.QUERY_ERROR, exc.exception.kind)
+                self.assertEqual([], kb.journal.entries())
+                self.assertEqual({}, kb.state.records)
+                self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+        result = kb.batch_accept_claims([valid, second])
+        self.assertEqual(1, len(result.entries))
+        self.assertNotIn("version", result.entries[0].data)
+        self.assertEqual(2, len(kb.state.claims()))
+        reopened = self.t.reopen()
+        self.assertEqual(2, len(reopened.state.claims()))
+        self.assertEqual(kb.full.snapshot(), reopened.full.snapshot())
+        self.assertEqual([], reopened.journal.verify())
+
     def test_reviewed_batch_individual_roles_and_replay(self):
         kb = self.kb
         nodes = [parse_one(text, ksf_symbol) for text in ("f1(a)", "f1(b)", "f1(c)")]
@@ -191,16 +220,16 @@ class WorkflowTests(unittest.TestCase):
                     "provenance": {"source_type": "synthetic"}}
         old_errors = kb.validator.validate(kb.auth.items)
         self.assertEqual(1, len(old_errors))
-        head = kb.journal.head()
+        head = kb.journal.head
         result = kb.batch_accept_reviewed([item("is_a(a,animal)"), item("f1(a)")])
         self.assertEqual(1, len(result.entries))
-        self.assertNotEqual(head, kb.journal.head())
+        self.assertNotEqual(head, kb.journal.head)
         self.assertEqual(old_errors, kb.validator.validate(kb.auth.items))
-        head = kb.journal.head()
+        head = kb.journal.head
         before = (kb.auth.snapshot(), kb.full.snapshot())
         with self.assertRaisesRegex(KSError, "domain must be"):
             kb.batch_accept_reviewed([item("is_a(a,bird)"), item("f2(a)")])
-        self.assertEqual(head, kb.journal.head())
+        self.assertEqual(head, kb.journal.head)
         self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
         replayed = self.t.reopen()
         self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
@@ -211,7 +240,7 @@ class WorkflowTests(unittest.TestCase):
         kb.add_schema({"disjoint": [["cat", "dog"]]})
         kb.accept([parse_one(text, ksf_symbol) for text in
                    ("is_a(a,cat)", "is_a(X,dog) :- f1(X)")])
-        head = kb.journal.head()
+        head = kb.journal.head
         before = (kb.auth.snapshot(), kb.full.snapshot())
         for role in ("fact", "claim", "hypothesis"):
             for text in (("is_a(a,dog)", "f1(a)") if role != "hypothesis"
@@ -222,7 +251,7 @@ class WorkflowTests(unittest.TestCase):
                 with self.subTest(role=role, text=text):
                     with self.assertRaisesRegex(KSError, "disjoint classes"):
                         kb.batch_accept_reviewed(items)
-                    self.assertEqual(head, kb.journal.head())
+                    self.assertEqual(head, kb.journal.head)
                     self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
         replayed = self.t.reopen()
         self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
@@ -238,11 +267,11 @@ class WorkflowTests(unittest.TestCase):
                     "provenance": {"source_type": "synthetic"}}
         result = kb.batch_accept_reviewed([item("f1(a)", "work"), item("f2(a)", "home")])
         self.assertEqual(1, len(result.entries))
-        head = kb.journal.head()
+        head = kb.journal.head
         before = (kb.auth.snapshot(), kb.full.snapshot())
         with self.assertRaisesRegex(KSError, "scope ban"):
             kb.batch_accept_reviewed([item("f2(a)", "work"), item("f3(a)", "work")])
-        self.assertEqual(head, kb.journal.head())
+        self.assertEqual(head, kb.journal.head)
         self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
         replayed = self.t.reopen()
         self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
