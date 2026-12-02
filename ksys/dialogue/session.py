@@ -15,7 +15,7 @@ from ..core.enums import DialogueOp as Op
 from ..core.errors import ErrorKind, KSError
 from ..ir.nodes import Assertion, Fact, Question
 from ..ir.terms import NUM, Atom, Literal, num
-from ..provenance.proof import ProofBuilder, render, trace_sources
+from ..provenance.proof import ProofBuilder, render, trace_sources, trace_freshness
 from ..inference.engine import complement_support
 from ..query.answers import Answerer
 from ..query.hypothesis import HypothesisEngine
@@ -157,20 +157,30 @@ class Dialogue:
         self.last_ids = [e["id"] for e in h.supporting if "id" in e]
         return Response(op.value, intent.rule, h.status, h.answer, sec, committed)
 
+    def _proof_freshness(self, engine, aid):
+        trace = trace_sources(engine, self.kb.state, aid, include_coverage=True)
+        return trace_freshness(self.kb, trace, self.ans.vault)
+
     def _explain(self, intent, yes=False, at=None, reading=None) -> Response:
         ref = self._resolve_target(intent.args.get("target", ""))
         if ref and ref.startswith(("R:", "DEC:", "DEF:", "K:", "C:", "H:")) and ref in self.kb.state.records:
             rec = self.kb.state.records[ref]
+            from ..export.freshness import source_freshness
+            freshness = source_freshness(self.kb, self.ans.vault, record_ids=[ref])
             return Response(Op.EXPLAIN.value, intent.rule, rec.status.value,
                             f"{ref} — запись ({rec.role}); основание — решения человека и источники ниже.",
-                            {"record": rec.to_dict()})
+                            {"record": rec.to_dict(),
+                             "source_freshness": {"scope": "record",
+                                                  "records": {ref: freshness["records"][ref]["status"]},
+                                                  "needs_review": freshness["needs_review"]}})
         aid = self._aid(self.kb.resolve_id(ref) if ref.startswith("#") else ref)
         if aid not in self.kb.auth.items:
             neg = []
             if aid in self.kb.full.items:
                 return Response(Op.EXPLAIN.value, intent.rule, "NO_PROOF",
                                 "В авторитетном знании это не доказано; есть только заявления (см. ниже).",
-                                {"derivation": [render(ProofBuilder(self.kb.full, self.kb.state).build(aid))]})
+                                {"derivation": [render(ProofBuilder(self.kb.full, self.kb.state).build(aid))],
+                                 "source_freshness": self._proof_freshness(self.kb.full, aid)})
             return Response(Op.EXPLAIN.value, intent.rule, "NO_PROOF",
                             "Система не считает это истинным: доказательства нет (UNKNOWN). Объяснение не выдумывается.", {})
         tree = ProofBuilder(self.kb.auth, self.kb.state).build(aid)
@@ -179,17 +189,22 @@ class Dialogue:
         return Response(Op.EXPLAIN.value, intent.rule, "BOTH" if contra else "PROVEN",
                         f"{tree.id} {tree.ksf}: {'выведено' if tree.kind == 'DERIVED' else 'принято человеком'}; "
                         f"дерево доказательства ниже.",
-                        {"derivation": [render(tree)], "contradictions": contra, "proof_json": tree.to_dict()})
+                        {"derivation": [render(tree)], "contradictions": contra, "proof_json": tree.to_dict(),
+                         "source_freshness": self._proof_freshness(self.kb.auth, aid)})
 
     def _trace(self, intent, yes=False, at=None, reading=None) -> Response:
         ref = self._resolve_target(intent.args.get("target", ""))
         if not ref:
             raise KSError(ErrorKind.QUERY_ERROR, "не указан вывод для трассировки")
         aid = self._aid(ref)
-        t = trace_sources(self.kb.auth, self.kb.state, aid)
+        t = trace_sources(self.kb.auth, self.kb.state, aid, include_coverage=True)
+        freshness = trace_freshness(self.kb, t, self.ans.vault)
+        # Keep the existing trace payload compatible; coverage is in the new section.
+        t.pop("truncated")
         return Response(Op.TRACE.value, intent.rule, "TRACED",
                         f"{len(t['base_facts'])} принятых фактов, {len(t['rules'])} правил, "
-                        f"{len(t['sources'])} исходных записей provenance.", {"trace": t})
+                        f"{len(t['sources'])} исходных записей provenance.",
+                        {"trace": t, "source_freshness": freshness})
 
     def _retract(self, intent, yes=False, at=None, reading=None) -> Response:
         ref = self._resolve_target(intent.args["target"])

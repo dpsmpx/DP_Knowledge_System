@@ -184,7 +184,7 @@ def render(node: ProofNode, indent: str = "", last: bool = True, top: bool = Tru
     return "\n".join(lines)
 
 
-def trace_sources(engine, state, aid: str, limit: int = 10_000) -> dict:
+def trace_sources(engine, state, aid: str, limit: int = 10_000, *, include_coverage=False) -> dict:
     """Плоская трассировка: все базовые факты, правила и исходные фрагменты, на которых держится aid."""
     if aid not in engine.items:
         raise KSError(ErrorKind.QUERY_ERROR, f"{aid} is not known")
@@ -209,4 +209,20 @@ def trace_sources(engine, state, aid: str, limit: int = 10_000) -> dict:
                               "source_type": p.get("source_type"), "document": p.get("document"),
                               "locator": p.get("locator"), "fragment_id": p.get("fragment_id"),
                               "text": p.get("text"), "verifier": p.get("verifier")})
-    return {"conclusion": aid, "base_facts": sorted(base_facts), "rules": sorted(rules), "sources": fragments}
+    result = {"conclusion": aid, "base_facts": sorted(base_facts), "rules": sorted(rules), "sources": fragments}
+    if include_coverage:
+        result["truncated"] = any(x not in seen for x in stack)
+    return result
+
+
+def trace_freshness(kb, trace: dict, vault=None) -> dict:
+    """Live revision status of traced terminal bases and rules, not a proof verdict."""
+    from ..export.freshness import source_freshness
+    ids = sorted(set(trace["base_facts"]) | set(trace["rules"]))
+    report = source_freshness(kb, vault, record_ids=ids)
+    by_record = {rid: report["records"].get(rid, {}).get("status", "unverified") for rid in ids}
+    return {"scope": "traced_terminal_bases_and_rules",
+            "trace_truncated": trace.get("truncated", True),
+            "records": by_record,
+            "needs_review": trace.get("truncated", True) or
+            any(status in ("missing", "stale", "unverified") for status in by_record.values())}

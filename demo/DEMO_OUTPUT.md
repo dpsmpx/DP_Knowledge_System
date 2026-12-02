@@ -1462,6 +1462,18 @@ D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=un
    └─ F:5b41e6de85db004a works_with(алекс, python)  [ASSERTED, уверенность=high]
          ← F:5b41e6de85db004a HUMAN_ACCEPTED решение J:391f3617ff4c6a34 human:me 2026-01-01T00:00:02Z; источник: people/alex.md::b2.2 «Алекс работает с Python.»
 
+SOURCE_FRESHNESS:
+{
+  "scope": "traced_terminal_bases_and_rules",
+  "trace_truncated": false,
+  "records": {
+    "F:5b41e6de85db004a": "unverified",
+    "F:7df073a6c23964d3": "unverified",
+    "R:50604b69803649dc": "not_applicable"
+  },
+  "needs_review": true
+}
+
 > Откуда взялся этот вывод?
 OPERATION: TRACE (trace)
 STATUS:    TRACED
@@ -1509,6 +1521,18 @@ TRACE:
       "verifier": "human:me"
     }
   ]
+}
+
+SOURCE_FRESHNESS:
+{
+  "scope": "traced_terminal_bases_and_rules",
+  "trace_truncated": false,
+  "records": {
+    "F:5b41e6de85db004a": "unverified",
+    "F:7df073a6c23964d3": "unverified",
+    "R:50604b69803649dc": "not_applicable"
+  },
+  "needs_review": true
 }
 ```
 
