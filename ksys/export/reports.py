@@ -365,12 +365,19 @@ class Reporter:
         no_prov = [r.id for r in st.authoritative() if not r.provenance]
         no_just = [a for a in kb.auth.items if not kb.auth.is_base(a) and not kb.auth.by_concl.get(a)]
         chain = kb.journal.verify()
-        freshness = source_freshness(kb)
+        freshness = source_freshness(kb, include_spans=True)
         lines = ["# PROVENANCE_REPORT", ""] + self.header
         lines += ["## Актуальность живых источников", "",
                   "Проверка SHA-256 документа, независимо от индекса. "
                   "Статус принятия не меняется; свежесть выводов не проверена.", ""]
         lines += _table(["статус ревизии", "записей"], sorted(freshness["counts"].items()))
+        span_counts = Counter(check["span_status"]
+                              for record in freshness["records"].values()
+                              for check in record["sources"])
+        lines += ["", "## Живые координаты цитат", "",
+                  "same_span — дословный текст по прежним координатам; different_span — текст там изменён "
+                  "или смещён; unverified — нет надёжной сверки. Это не переоценка смысла или доказательства.", ""]
+        lines += _table(["статус координат", "источников"], sorted(span_counts.items()))
         lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
@@ -387,8 +394,10 @@ class Reporter:
         for rec in sorted(st.records.values(), key=lambda r: r.id):
             p = rec.provenance[-1] if rec.provenance else {}
             src = p.get("locator") or p.get("document") or p.get("source_type")
+            spans = ",".join(check["span_status"] for check in freshness["records"][rec.id]["sources"])
             lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
-                         f"[source_freshness={freshness['records'][rec.id]['status']}] {rec.node.ksf()} ← "
+                         f"[source_freshness={freshness['records'][rec.id]['status']}] "
+                         f"[source_spans={spans or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

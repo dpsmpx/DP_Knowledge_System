@@ -5,14 +5,33 @@ import hashlib
 import os
 from pathlib import Path, PurePosixPath
 
+from ..core.ids import digest, nfc
+
 MAX_SOURCE_BYTES = 8_000_000
 
 
-def source_freshness(kb, vault: Path | None = None, *, record_ids=None) -> dict:
+def _span_status(text: str, source: dict) -> str:
+    """Exact historical character coordinates, not semantic or fragment identity."""
+    span = source.get("span")
+    expected = source.get("text")
+    if (not isinstance(span, (list, tuple)) or len(span) != 2 or
+            any(type(n) is not int for n in span) or
+            not isinstance(expected, str) or not expected.strip() or
+            source.get("text_hash") != digest(nfc(expected).strip())):
+        return "unverified"
+    start, end = span
+    if start < 0 or end <= start or end - start != len(expected):
+        return "unverified"
+    return "same_span" if end <= len(text) and text[start:end] == expected else "different_span"
+
+
+def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_spans=False) -> dict:
     """Check original document bytes once per path, independently of the index.
 
     A changed document is stale even if its fragment might survive. No
     automatic relocation, no reacceptance, no freshness claim for inference.
+    Optional span checks compare exact UTF-8-decoded character coordinates;
+    they never upgrade document freshness or establish semantic identity.
     """
     if vault is None:
         configured = kb.ws.config().get("vault")
@@ -20,6 +39,27 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None) -> dict:
             vault = kb.ws.root / configured
     root = Path(vault).resolve() if vault is not None else None
     cache = {}
+    span_checks = {}
+    by_document = {}
+
+    def sources(provenance):
+        for item in provenance:
+            if not isinstance(item, dict):
+                continue
+            if item.get("source_type") in ("vault_note", "human_interpretation"):
+                yield item
+            merged = item.get("merged_sources")
+            if isinstance(merged, list):
+                yield from sources(merged)
+
+    selected = (kb.state.records if record_ids is None else
+                {rid: kb.state.records[rid] for rid in set(record_ids) if rid in kb.state.records})
+    if include_spans:
+        for record in selected.values():
+            for source in sources(record.provenance):
+                document = source.get("document")
+                if isinstance(document, str):
+                    by_document.setdefault(document, []).append(source)
 
     def live(document):
         if root is None:
@@ -48,25 +88,21 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None) -> dict:
                     value = ("unverified", None)
                 else:
                     value = ("read", hashlib.sha256(raw).hexdigest())
+                    if include_spans:
+                        try:
+                            text = raw.decode("utf-8")
+                        except UnicodeDecodeError:
+                            pass  # Document bytes can be checked; coordinates cannot.
+                        else:
+                            for source in by_document.get(document, ()):
+                                span_checks[id(source)] = _span_status(text, source)
         except (OSError, ValueError, RuntimeError):
             value = ("unverified", None)
         cache[document] = value
         return value
 
-    def sources(provenance):
-        for item in provenance:
-            if not isinstance(item, dict):
-                continue
-            if item.get("source_type") in ("vault_note", "human_interpretation"):
-                yield item
-            merged = item.get("merged_sources")
-            if isinstance(merged, list):
-                yield from sources(merged)
-
     records = {}
     counts = {"current": 0, "stale": 0, "missing": 0, "unverified": 0, "not_applicable": 0}
-    selected = (kb.state.records if record_ids is None else
-                {rid: kb.state.records[rid] for rid in set(record_ids) if rid in kb.state.records})
     for rid, record in sorted(selected.items()):
         checks = []
         for source in sources(record.provenance):
@@ -76,8 +112,11 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None) -> dict:
                 state = "unverified"
             elif state == "read":
                 state = "current" if actual == expected else "stale"
-            checks.append({"status": state, "expected_sha256": expected if isinstance(expected, str) else None,
-                           "actual_sha256": actual})
+            check = {"status": state, "expected_sha256": expected if isinstance(expected, str) else None,
+                     "actual_sha256": actual}
+            if include_spans:
+                check["span_status"] = span_checks.get(id(source), "unverified")
+            checks.append(check)
         statuses = {check["status"] for check in checks}
         status = next((s for s in ("missing", "stale", "unverified", "current") if s in statuses),
                       "not_applicable")

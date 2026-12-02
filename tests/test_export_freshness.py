@@ -177,6 +177,47 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertIn("source_freshness=missing", reporter.provenance_report())
         self.assertEqual(head, self.kb.state.head)
 
+    def test_live_span_is_independent_of_document_revision(self):
+        from ksys.core.ids import digest, nfc
+        from ksys.export.reports import Reporter
+        text = "Заголовок\nКофе полезен.\n"
+        quote = "Кофе полезен."
+        start = text.index(quote)
+        raw = text.encode("utf-8")
+        self.note.write_bytes(raw)
+        provenance = dict(self.prov, document_sha=hashlib.sha256(raw).hexdigest(),
+                          span=[start, start + len(quote)], text=quote,
+                          text_hash=digest(nfc(quote).strip()))
+        self.kb.accept([self.kb.state.records[self.rid].node], provenance=provenance)
+        head = self.kb.state.head
+        def status():
+            return source_freshness(self.kb, include_spans=True)["records"][self.rid]["sources"][-1]
+        self.assertEqual("same_span", status()["span_status"])
+        self.assertEqual("current", status()["status"])
+        self.note.write_bytes((text + "Дополнение.").encode("utf-8"))
+        self.assertEqual("stale", status()["status"])
+        self.assertEqual("same_span", status()["span_status"])
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        self.assertIn("same_span", reporter.provenance_report())
+        self.note.write_bytes(("X" + text).encode("utf-8"))
+        self.assertEqual("different_span", status()["span_status"])
+        self.note.write_bytes(b"\xff")
+        self.assertEqual("unverified", status()["span_status"])
+        self.note.unlink()
+        self.assertEqual("unverified", status()["span_status"])
+        self.assertEqual(head, self.kb.state.head)
+
+    def test_span_validation_rejects_bad_coordinates_and_hash(self):
+        from ksys.core.ids import digest
+        from ksys.export.freshness import _span_status
+        source = {"span": [0, 3], "text": "abc", "text_hash": digest("abc")}
+        self.assertEqual("same_span", _span_status("abc abc", source))
+        self.assertEqual("different_span", _span_status("xyz abc", source))
+        for bad in ([-1, 2], [False, 3], [0, 4], ["0", 3], None):
+            self.assertEqual("unverified", _span_status("abc", dict(source, span=bad)))
+        self.assertEqual("unverified", _span_status("abc", dict(source, text_hash="wrong")))
+
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"
         m = export_jsonl(self.kb, target)
