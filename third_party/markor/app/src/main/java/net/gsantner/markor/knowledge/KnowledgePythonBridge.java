@@ -250,6 +250,13 @@ public final class KnowledgePythonBridge {
         return invoke(context, "editor_record_evidence", workspace, recordId);
     }
 
+    /** Evidence diagnostics for an explicitly supplied saved editor snapshot only. */
+    public static JSONObject editorRecordEvidence(final Context context, final String workspace,
+                                                  final String recordId, final String relativePath,
+                                                  final String savedMarkdown) throws JSONException {
+        return invoke(context, "editor_record_evidence", workspace, recordId, relativePath, savedMarkdown);
+    }
+
     /** Synthetic Stage 22 self-test in app-private cache, never the selected vault. */
     public static JSONObject stage22EditorSelfTest(final Context context,
                                                   final String privateCacheDirectory)

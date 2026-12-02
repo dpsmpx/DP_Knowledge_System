@@ -1631,14 +1631,16 @@ def editor_source_records(workspace_dir: str, relative_path: str, markdown: str,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def editor_record_evidence(workspace_dir: str, record_id: str) -> str:
-    """Bounded, read-only evidence graph for one *journal* record.
+def editor_record_evidence(workspace_dir: str, record_id: str,
+                           relative_path: str | None = None,
+                           markdown: str | None = None) -> str:
+    """Bounded read-only evidence graph; optional caller-supplied saved note.
 
-    Provenance locations are intentionally **unverified** here: only the
-    Android editor may resolve a selected-vault note, re-read its current
-    saved bytes and check both the document and exact fragment hashes before
-    navigation. Never follow a stored provenance path inside this bridge.
+    Never open stored provenance paths. Diagnostics apply only to origins
+    matching the supplied path; navigation remains independently unverified.
     """
+    if relative_path is not None or markdown is not None:
+        _validate_note_input(relative_path, markdown)
     if not isinstance(record_id, str) or not record_id or len(record_id) > 160:
         raise ValueError("Invalid journal record ID")
     kb = _kb(workspace_dir)
@@ -1646,6 +1648,7 @@ def editor_record_evidence(workspace_dir: str, record_id: str) -> str:
     if rec is None:
         raise ValueError("Journal record not found")
     origins = []
+    diagnostic_sources = []
     for source in rec.provenance[-MAX_EDITOR_EVIDENCE_ORIGINS:]:
         if not isinstance(source, dict):
             continue
@@ -1665,6 +1668,27 @@ def editor_record_evidence(workspace_dir: str, record_id: str) -> str:
             "locator": str(source.get("locator") or "")[:150],
             "navigation_verified": False,
         })
+        if (relative_path is not None and source.get("document") == relative_path
+                and source.get("source_type") in ("vault_note", "human_interpretation")):
+            diagnostic_sources.append((origins[-1], source))
+
+    if diagnostic_sources:
+        sources = [source for _, source in diagnostic_sources]
+        checks = _citation_locations(markdown, sources)
+        _check_fragment_boundaries(relative_path, markdown, sources, checks)
+        source_sha = _source_hash(markdown)
+        for origin, source in diagnostic_sources:
+            check = checks[id(source)]
+            origin["citation_diagnostics"] = {
+                "location_status": check["location_status"],
+                "fragment_status": check["fragment_status"],
+                "saved_context_status": check["saved_context_status"],
+                "navigation_authorized": False,
+            }
+            origin["source_revision_status"] = (
+                "current" if source.get("document_sha") == source_sha else
+                "stale" if isinstance(source.get("document_sha"), str)
+                and len(source["document_sha"]) == 64 else "unverified")
 
     linked = {}
     def add_link(target_id, kind):

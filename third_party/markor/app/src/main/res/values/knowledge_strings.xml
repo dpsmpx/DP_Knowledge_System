@@ -1021,4 +1021,5 @@
     <string name="knowledge_citation_fragment_label">Fragment: %1$s</string>
     <string name="knowledge_citation_context_label">Context: %1$s</string>
     <string name="knowledge_citation_disclaimer">Diagnostics of the displayed saved note only. Neither truth nor navigation is confirmed by these results.</string>
+    <string name="knowledge_citation_revision_current">Saved note matches the accepted revision</string>
 </resources>

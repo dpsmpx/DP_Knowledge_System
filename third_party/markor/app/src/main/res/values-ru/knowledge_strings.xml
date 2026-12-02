@@ -1021,4 +1021,5 @@
     <string name="knowledge_citation_fragment_label">Фрагмент: %1$s</string>
     <string name="knowledge_citation_context_label">Контекст: %1$s</string>
     <string name="knowledge_citation_disclaimer">Диагностика только сохранённого снимка заметки. Результаты не подтверждают истинность и не разрешают переход к источнику.</string>
+    <string name="knowledge_citation_revision_current">Сохранённая заметка совпадает с принятой ревизией</string>
 </resources>

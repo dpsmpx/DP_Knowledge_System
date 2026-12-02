@@ -73,6 +73,36 @@ class EditorEvidenceTests(unittest.TestCase):
         self.assertEqual(before, journal.read_bytes())
         self.assertEqual([], Journal(journal, FixedClock()).verify())
 
+    def test_explicit_saved_snapshot_diagnostics_do_not_enable_navigation(self):
+        text = "Алекс является исследователем.\n"
+        rid = self.accept("a.md", text)
+        journal = self.workspace / "data/formal/journal.jsonl"
+        before = journal.read_bytes()
+        def origin(path, markdown):
+            result = json.loads(editor_record_evidence(str(self.workspace), rid, path, markdown))
+            self.assertFalse(result["navigation_verified"])
+            self.assertFalse(result["origins"][0]["navigation_verified"])
+            return result["origins"][0]
+        self.assertNotIn("citation_diagnostics", self.evidence(rid)["origins"][0])
+        self.assertNotIn("citation_diagnostics", origin("other.md", text))
+        current = origin("a.md", text)
+        self.assertEqual("current", current["source_revision_status"])
+        self.assertEqual("same_saved_context", current["citation_diagnostics"]["saved_context_status"])
+        changed = origin("a.md", "# Новая тема\n\n" + text)
+        self.assertEqual("stale", changed["source_revision_status"])
+        self.assertEqual("unique_elsewhere", changed["citation_diagnostics"]["location_status"])
+        self.assertEqual("changed_saved_context", changed["citation_diagnostics"]["saved_context_status"])
+        self.assertFalse(changed["citation_diagnostics"]["navigation_authorized"])
+        self.assertNotIn("candidate_span", changed["citation_diagnostics"])
+        duplicate = origin("a.md", text + text)
+        self.assertEqual("ambiguous", duplicate["citation_diagnostics"]["location_status"])
+        self.assertEqual("unverified", duplicate["citation_diagnostics"]["saved_context_status"])
+        for path, markdown in (("../secret.md", text), ("a.md", None), (None, text)):
+            with self.assertRaises(ValueError):
+                editor_record_evidence(str(self.workspace), rid, path, markdown)
+        self.assertEqual(before, journal.read_bytes())
+        self.assertFalse((self.root / "a.md").exists())
+
     def test_conflicts_are_possible_links_to_active_journal_record(self):
         affirmative = self.accept("a.md", "Алекс является разработчиком.\n")
         negative = self.accept("b.md", "Алекс не является разработчиком.\n")

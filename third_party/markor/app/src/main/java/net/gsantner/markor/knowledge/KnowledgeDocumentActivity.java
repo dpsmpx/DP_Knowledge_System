@@ -1290,13 +1290,38 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     /** Navigate only among human-approved journal records; never index candidates. */
     private void inspectRecordEvidence(final String recordId) {
         if (recordId == null || recordId.isEmpty()) return;
+        final DocumentEditAndViewFragment fragment = editor();
+        final File file = fragment == null ? null : fragment.getDocument().file;
         final int generation = operationGeneration.incrementAndGet();
         setKnowledgeStatus(R.string.knowledge_editor_working);
         knowledgeWorker.submit(() -> {
             try {
-                final JSONObject evidence = KnowledgePythonBridge.editorRecordEvidence(this,
-                        new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath(),
-                        recordId);
+                final String workspace = new File(getNoBackupFilesDir(),
+                        "knowledge_workspace_v1").getAbsolutePath();
+                JSONObject response = null;
+                if (file != null) {
+                    try {
+                        final File vault = _appSettings.getNotebookDirectory().getCanonicalFile();
+                        final File canonical = file.getCanonicalFile();
+                        final String path = relativePath(canonical);
+                        final String saved = readSavedNote(canonical);
+                        if (!path.equals(relativePath(file))
+                                || !vault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
+                            throw new IOException("Selected source changed");
+                        }
+                        response = KnowledgePythonBridge.editorRecordEvidence(this,
+                                workspace, recordId, path, saved);
+                        if (!path.equals(relativePath(file))
+                                || !vault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
+                            response = null;
+                        }
+                    } catch (Exception ignored) {
+                        // Evidence history is still available without a source snapshot.
+                        response = null;
+                    }
+                }
+                final JSONObject evidence = response != null ? response
+                        : KnowledgePythonBridge.editorRecordEvidence(this, workspace, recordId);
                 if (!recordId.equals(evidence.optString("id"))
                         || !evidence.optBoolean("only_journal_records")
                         || !evidence.optBoolean("read_only")) {
@@ -1333,6 +1358,15 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                         + "\n" + origin.optString("path") + " · " + origin.optString("locator")
                         + "\n" + origin.optString("source_excerpt");
                 addContextRow(body, label, view -> openEvidenceOrigin(origin));
+                final JSONObject diagnostics = origin.optJSONObject("citation_diagnostics");
+                if (diagnostics != null) {
+                    final String revision = origin.optString("source_revision_status");
+                    body.addView(contextDetailText(getString(
+                            "current".equals(revision) ? R.string.knowledge_citation_revision_current
+                            : "stale".equals(revision) ? R.string.knowledge_editor_context_record_stale
+                            : R.string.knowledge_citation_unverified)));
+                    renderCitationDiagnostics(body, diagnostics);
+                }
             }
         }
         if (origins == null || origins.length() == 0) {
