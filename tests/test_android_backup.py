@@ -78,6 +78,52 @@ class BackupTest(unittest.TestCase):
             journal_restore_commit(str(self.root / "other"), self.original, "wrong-hash")
         self.assertFalse((self.root / "other").exists())
 
+    def test_export_and_restore_reject_hash_valid_invalid_payload(self):
+        from ksys.store.journal import Journal
+        journal = Journal(self.source.journal_path, FixedClock())
+        journal.append("accept", {"invalid": "private payload"})
+        self.assertEqual([], journal.verify())
+        bad = self.source.journal_path.read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "complete replayable"):
+            journal_export_info(str(self.source.root))
+        import hashlib
+        target = self.root / "invalid"
+        with self.assertRaisesRegex(ValueError, "complete replayable"):
+            journal_restore_preview(str(target), bad)
+        with self.assertRaisesRegex(ValueError, "complete replayable"):
+            journal_restore_commit(str(target), bad, hashlib.sha256(bad.encode()).hexdigest())
+        self.assertFalse(target.exists())
+
+    def test_invalid_embedded_schema_refused_before_restore(self):
+        from ksys.store.journal import Journal
+        journal = Journal(self.source.journal_path, FixedClock())
+        journal.append("schema", {"schema": {"predicates": ["not a mapping"]}})
+        self.assertEqual([], journal.verify())
+        bad = self.source.journal_path.read_text(encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "complete replayable"):
+            journal_restore_preview(str(self.root / "bad-schema"), bad)
+        self.assertFalse((self.root / "bad-schema").exists())
+
+    def test_missing_lf_requires_recovery_not_normal_backup(self):
+        path = self.source.journal_path
+        raw = path.read_bytes().rstrip(b"\n")
+        path.write_bytes(raw)
+        with self.assertRaisesRegex(ValueError, "complete replayable"):
+            journal_export_info(str(self.source.root))
+        with self.assertRaisesRegex(ValueError, "complete replayable"):
+            journal_restore_preview(str(self.root / "missing-lf"), raw.decode())
+        report = json.loads(journal_recovery_inspect(str(self.source.root)))
+        self.assertEqual("missing_final_lf", report["status"])
+        self.assertEqual(raw, path.read_bytes())
+
+    def test_nonempty_whitespace_destination_is_not_empty(self):
+        target = Workspace(self.root / "whitespace")
+        target.init()
+        target.journal_path.write_bytes(b" \n")
+        with self.assertRaisesRegex(ValueError, "not empty"):
+            journal_restore_preview(str(target.root), self.original)
+        self.assertEqual(b" \n", target.journal_path.read_bytes())
+
     def test_rejects_tampered_backup(self):
         tampered = self.original.replace('"actor":"human:me"', '"actor":"intruder"')
         with self.assertRaises(ValueError):

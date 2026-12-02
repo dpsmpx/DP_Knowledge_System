@@ -2991,48 +2991,35 @@ def journal_recovery_candidate(workspace_dir: str, expected_sha256: str) -> str:
 
 
 def journal_export_info(workspace_dir: str) -> str:
-    """Verify the authoritative journal before a user-directed encrypted export."""
-    kb = _kb(workspace_dir)
-    path = kb.ws.journal_path
-    if not path.is_file() or path.stat().st_size > MAX_JOURNAL_BYTES:
+    """Verify one bounded snapshot before a user-directed encrypted export."""
+    from ksys.store.journal_recovery import inspect_complete_journal
+    root = Path(workspace_dir)
+    if not root.is_absolute():
+        raise ValueError("Knowledge workspace must be an absolute app-private path")
+    path = Workspace(root).journal_path
+    if not path.is_file() or path.stat().st_size == 0:
         raise ValueError("Journal is empty or too large for portable backup")
-    content = path.read_bytes()
-    if not content:
-        raise ValueError("No decisions to export")
-    return json.dumps({
-        "protocol": "dpksys.backup.v1",
-        "count": len(kb.journal.entries()),
-        "head": kb.journal.head,
-        "sha256": hashlib.sha256(content).hexdigest(),
-    }, ensure_ascii=False, sort_keys=True)
+    try:
+        info = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+    except KSError as exc:
+        raise ValueError("Journal is not a complete replayable backup") from exc
+    return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
 
 
 def _validate_journal_text(content: str) -> dict:
+    from ksys.store.journal_recovery import validate_complete_journal
     if not isinstance(content, str) or len(content.encode("utf-8")) > MAX_JOURNAL_BYTES:
         raise ValueError("Backup is too large")
-    prev = None
-    count = 0
-    for line in content.split("\n"):
-        if not line.strip():
-            continue
-        obj = json.loads(line)
-        e = Entry(obj["seq"], obj["id"], obj.get("prev"), obj["ts"], obj["actor"],
-                  obj["op"], obj["data"], obj.get("note"))
-        count += 1
-        if e.seq != count or e.prev != prev or e.id != entry_id(
-                e.prev, e.seq, e.ts, e.actor, e.op, e.data, e.note):
-            raise ValueError("Backup has a broken or modified hash chain")
-        prev = e.id
-    if count == 0:
-        raise ValueError("Backup has no decisions")
-    return {"count": count, "head": prev,
-            "sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+    try:
+        return validate_complete_journal(content.encode("utf-8"))
+    except KSError as exc:
+        raise ValueError("Backup is not a complete replayable journal") from exc
 
 
 def journal_restore_preview(workspace_dir: str, content: str) -> str:
     info = _validate_journal_text(content)
     kb = _kb(workspace_dir)
-    if kb.journal.entries():
+    if kb.journal.entries() or (kb.ws.journal_path.exists() and kb.ws.journal_path.stat().st_size != 0):
         raise ValueError("Current journal is not empty; refusing to overwrite decisions")
     return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
 
@@ -3043,7 +3030,7 @@ def journal_restore_commit(workspace_dir: str, content: str,
     if info["sha256"] != expected_sha256:
         raise ValueError("Backup contents changed after preview")
     kb = _kb(workspace_dir)
-    if kb.journal.entries():
+    if kb.journal.entries() or (kb.ws.journal_path.exists() and kb.ws.journal_path.stat().st_size != 0):
         raise ValueError("Existing decisions must never be overwritten")
     path = kb.ws.journal_path
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -3052,10 +3039,10 @@ def journal_restore_commit(workspace_dir: str, content: str,
     temporary = None
     try:
         with tempfile.NamedTemporaryFile(
-                mode="w", encoding="utf-8", dir=path.parent,
+                mode="wb", dir=path.parent,
                 prefix=".journal-import-", delete=False) as target:
             temporary = Path(target.name)
-            target.write(content)
+            target.write(content.encode("utf-8"))
             target.flush()
             os.fsync(target.fileno())
         # Use the same cross-process lock as Journal.append, not just the

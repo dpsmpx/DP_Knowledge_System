@@ -333,6 +333,17 @@ SAF export с readback verification. Лимит 8 MB применяется до
 Два bridge-теста и Java protocol regression; физическая UI-приёмка и
 проверка производительности/аварий остаются открытыми. CORE-08 частичный.
 
+**Stage 17 — аудит границ portable backup:** обычный export и restore
+используют тот же gate структуры/hash/replay/IR/inference, что recovery.
+Export метаданные получаются из одного ограниченного снимка, а не
+из двух чтений. Неполная последняя строка требует отдельного recovery.
+Journal-owned schema extensions проверяются через Schema.merge до записи;
+ошибка JSON parser resource limit не классифицируется как torn tail.
+Импорт сохраняет точные UTF-8 bytes; непустой whitespace-журнал не считается
+пустым в preview. Четыре bridge-регрессии. Это не проверка пользовательских
+схем, source lineage, power-loss или физического Android UI. Реестр
+TECHNICAL_DEBT обновлён; CORE-08 остаётся частичным.
+
 **Уточнение Stage 17 — проверка преемника revise:** новые ревизии
 отклоняют собственный ID, уже существующий (включая устаревший) узел,
 ранее отклонённый узел и недопустимую уверенность до добавления события.

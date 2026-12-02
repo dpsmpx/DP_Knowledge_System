@@ -66,6 +66,10 @@ def _analyze(raw: bytes | None) -> tuple[dict, bytes | None]:
                 return report, raw[:offset]
             report["status"] = "corrupt"
             return report, None
+        except (ValueError, RecursionError):
+            # Parser resource/size limits are not evidence of a torn tail.
+            report.update(status="corrupt", first_bad_line=index + 1)
+            return report, None
         try:
             seq = report["verified_entries"] + 1
             if (not isinstance(event, dict)
@@ -102,11 +106,13 @@ def _check_replay(raw: bytes) -> dict:
     from .state import KnowledgeState
     from ..inference.engine import Engine
     from ..ir.validate import check_node
+    from ..validation.schema import Schema
 
     result = {"replay_status": "ok", "replay_entries": 0,
               "replay_errors": 0, "replay_warnings": 0,
               "replay_failed_seq": None}
     state = KnowledgeState()
+    schema = Schema()
     applying_seq = None
     try:
         for line in raw.split(b"\n"):
@@ -118,6 +124,10 @@ def _check_replay(raw: bytes) -> dict:
             applying_seq = entry.seq
             before = len(state.diagnostics)
             state.apply(entry)
+            if entry.op == "schema":
+                # Exercise journal-owned schema extensions during replay.
+                # Workspace-specific schema files are deliberately not read.
+                schema.merge(entry.data["schema"])
             diagnostics = state.diagnostics[before:]
             errors = sum(x.severity == Severity.ERROR for x in diagnostics)
             result["replay_errors"] += errors
@@ -168,6 +178,26 @@ def inspect_journal(path: Path, max_bytes: int | None = None) -> dict:
     """Return counts/status/hash only; no note bodies, actors or paths."""
     report, _ = _inspect_snapshot(_snapshot(path, max_bytes))
     return report
+
+
+def validate_complete_journal(raw: bytes) -> dict:
+    """Shared gate for portable backup export/import of complete journals."""
+    report, _ = _inspect_snapshot(raw)
+    if report["status"] != "ok":
+        raise KSError(ErrorKind.JOURNAL_ERROR, "journal is not complete and replayable")
+    if report["verified_entries"] == 0:
+        raise KSError(ErrorKind.JOURNAL_ERROR, "journal has no decisions")
+    # The same immutable snapshot supplies both the hash and the last ID.
+    head = next(json.loads(line.decode("utf-8"))["id"]
+                for line in reversed(raw.split(b"\n")) if line.strip())
+    return {"count": report["verified_entries"], "head": head, "sha256": report["sha256"]}
+
+
+def inspect_complete_journal(path: Path, max_bytes: int | None = None) -> dict:
+    raw = _snapshot(path, max_bytes)
+    if not raw:
+        raise KSError(ErrorKind.JOURNAL_ERROR, "journal has no decisions")
+    return validate_complete_journal(raw)
 
 
 def recovery_candidate(path: Path, expected_sha256: str,
