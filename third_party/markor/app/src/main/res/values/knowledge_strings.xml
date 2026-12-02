@@ -1022,4 +1022,10 @@
     <string name="knowledge_citation_context_label">Context: %1$s</string>
     <string name="knowledge_citation_disclaimer">Diagnostics of the displayed saved note only. Neither truth nor navigation is confirmed by these results.</string>
     <string name="knowledge_citation_revision_current">Saved note matches the accepted revision</string>
+    <string name="knowledge_citation_cross_title">Matches in other indexed notes</string>
+    <string name="knowledge_citation_cross_count">Verified indexed matches: %1$d</string>
+    <string name="knowledge_citation_cross_unconfirmed">Indexed candidates could not be verified</string>
+    <string name="knowledge_citation_cross_no_match">No match in the inspected index bucket</string>
+    <string name="knowledge_citation_cross_limited">Check is incomplete or unavailable.</string>
+    <string name="knowledge_citation_cross_disclaimer">Index hints only. Global uniqueness, relocation and navigation are not established.</string>
 </resources>

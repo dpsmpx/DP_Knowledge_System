@@ -19,8 +19,10 @@ MAX_RELOCATION_BYTES = 128_000
 
 
 class IndexedRelocation:
-    def __init__(self, con, vault: Path | None):
+    def __init__(self, con, vault: Path | None, *, markdown_only=False, skip_hidden=False):
         self.con = con
+        self.extensions = (".md", ".markdown") if markdown_only else (".md", ".markdown", ".txt", ".org")
+        self.skip_hidden = skip_hidden
         self.root = None
         self.cache = {}
         self.queries = 0
@@ -42,7 +44,8 @@ class IndexedRelocation:
         try:
             rel = PurePosixPath(document)
             if (not document or "\\" in document or rel.is_absolute() or ".." in rel.parts
-                    or rel.suffix.lower() not in (".md", ".markdown", ".txt", ".org")):
+                    or rel.suffix.lower() not in self.extensions
+                    or (self.skip_hidden and any(part.startswith(".") for part in rel.parts))):
                 return None
             path = (self.root / document).resolve()
             if (not path.is_relative_to(self.root)

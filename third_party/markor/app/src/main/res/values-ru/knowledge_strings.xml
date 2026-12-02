@@ -1022,4 +1022,10 @@
     <string name="knowledge_citation_context_label">Контекст: %1$s</string>
     <string name="knowledge_citation_disclaimer">Диагностика только сохранённого снимка заметки. Результаты не подтверждают истинность и не разрешают переход к источнику.</string>
     <string name="knowledge_citation_revision_current">Сохранённая заметка совпадает с принятой ревизией</string>
+    <string name="knowledge_citation_cross_title">Совпадения в других индексированных заметках</string>
+    <string name="knowledge_citation_cross_count">Проверенных индексных совпадений: %1$d</string>
+    <string name="knowledge_citation_cross_unconfirmed">Кандидаты из индекса не подтверждены</string>
+    <string name="knowledge_citation_cross_no_match">В проверенной части индекса нет совпадений</string>
+    <string name="knowledge_citation_cross_limited">Проверка неполная или недоступна.</string>
+    <string name="knowledge_citation_cross_disclaimer">Только подсказки индекса. Глобальная уникальность и перенос не доказаны; переход недоступен.</string>
 </resources>

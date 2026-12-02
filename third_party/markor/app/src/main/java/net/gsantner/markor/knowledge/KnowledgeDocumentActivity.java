@@ -1150,6 +1150,37 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         body.addView(contextDetailText(getString(R.string.knowledge_citation_disclaimer)));
     }
 
+    /** Indexed hints are text only, not a trusted navigation destination. */
+    private void renderCrossDocumentHints(final LinearLayout body, final JSONObject hint) {
+        if (hint == null) return;
+        addEvidenceHeading(body, getString(R.string.knowledge_citation_cross_title));
+        final int count = Math.max(0, Math.min(16, hint.optInt("verified_count")));
+        final int label;
+        switch (hint.optString("status")) {
+            case "one_verified_indexed_span":
+            case "multiple_verified_indexed_spans":
+                label = R.string.knowledge_citation_cross_count; break;
+            case "no_verified_indexed_span":
+                label = R.string.knowledge_citation_cross_unconfirmed; break;
+            case "no_index_match":
+                label = R.string.knowledge_citation_cross_no_match; break;
+            default:
+                label = R.string.knowledge_citation_unverified;
+        }
+        body.addView(contextDetailText(label == R.string.knowledge_citation_cross_count
+                ? getString(label, count) : getString(label)));
+        final JSONArray paths = hint.optJSONArray("paths");
+        if (paths != null && label == R.string.knowledge_citation_cross_count) {
+            for (int i = 0; i < Math.min(paths.length(), 16); i++) {
+                body.addView(contextDetailText(paths.optString(i)));
+            }
+        }
+        if (hint.optBoolean("limited", true)) {
+            body.addView(contextDetailText(getString(R.string.knowledge_citation_cross_limited)));
+        }
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_cross_disclaimer)));
+    }
+
     /** Only literal differences between two verified representations, never a semantic proof. */
     private void showContextRecord(final JSONObject record, final String path,
                                    final String savedHash, final String savedMarkdown) {
@@ -1172,6 +1203,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 : R.string.knowledge_editor_text_diff_identical)));
         renderStructuralComparison(body, record.optJSONObject("structured_comparison"));
         renderCitationDiagnostics(body, record.optJSONObject("citation_diagnostics"));
+        renderCrossDocumentHints(body, record.optJSONObject("cross_document"));
         final StringBuilder detail = new StringBuilder(getString(
                 R.string.knowledge_editor_context_provenance,
                 record.optString("provenance_kind"), record.optString("locator")));

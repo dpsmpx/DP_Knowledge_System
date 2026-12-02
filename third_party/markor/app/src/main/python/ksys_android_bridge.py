@@ -19,6 +19,7 @@ from ksys.source.markdown import parse_document
 from ksys.source.coverage import check_coverage
 from ksys.source.context import MAX_CONTEXT_BYTES, snapshot_for_fragment
 from ksys.export.freshness import _citation_locations, _check_fragment_boundaries
+from ksys.export.relocation import IndexedRelocation
 from ksys.importer.classify import classify
 from ksys.importer.language_analyzer import LanguageAnalyzer
 from ksys.importer.vault import import_vault, MARKDOWN_EXT
@@ -1959,6 +1960,17 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
                 "navigation_authorized": False,
             }
 
+    # Cross-document hints are independent of the current note's index SHA.
+    # Only stale approved origins are eligible. No candidate spans, IDs or
+    # hashes are passed to UI, and paths are display-only.
+    relocation_targets = [(record, source) for record, source in zip(active, displayed_sources)
+                          if not record["source_current"]
+                          and source.get("source_type") in ("vault_note", "human_interpretation")]
+    for record, _ in relocation_targets:
+        record["cross_document"] = {"status": "unverified", "limited": True,
+                                    "verified_count": 0, "paths": [],
+                                    "navigation_authorized": False}
+
     relations, truncated, index_state = [], False, "absent"
     evidence_groups, evidence_limited = [], False
     evidence_checks_limited = True
@@ -1973,6 +1985,16 @@ def editor_note_context(workspace_dir: str, relative_path: str, markdown: str,
     con = _decision_index(Path(workspace_dir))
     if con is not None:
         try:
+            if relocation_targets and isinstance(vault_dir, str) and Path(vault_dir).is_absolute():
+                finder = IndexedRelocation(con, Path(vault_dir), markdown_only=True, skip_hidden=True)
+                for record, source in relocation_targets:
+                    hint = finder.find(source)
+                    record["cross_document"] = {
+                        "status": hint["status"], "limited": hint["limited"],
+                        "verified_count": hint["verified_count"],
+                        "paths": sorted({c["document"][:500] for c in hint["candidates"]}),
+                        "navigation_authorized": False,
+                    }
             row = con.execute("SELECT sha256, status FROM documents WHERE path=?",
                               (relative_path,)).fetchone()
             if row is None or row[1] != "PARSED" or row[0] != source_sha:

@@ -110,6 +110,45 @@ class EditorContextTests(unittest.TestCase):
         self.assertEqual([], Journal(self.workspace / "data/formal/journal.jsonl",
                                      FixedClock()).verify())
 
+    def test_cross_document_hints_for_stale_origin_are_display_only_and_read_only(self):
+        note = self.notes["a.md"]
+        frag = json.loads(inspect_note("a.md", note))["fragments"][1]["id"]
+        packet = json.loads(preview_fragment(str(self.workspace), "a.md", note, frag))
+        record_decision(str(self.workspace), "a.md", note, frag,
+                        packet["preview"]["options"][0]["reading_id"], "claim",
+                        packet["source_hash"], packet["journal_head"])
+        analyze_vault(str(self.workspace), str(self.vault))
+        ws = Workspace(self.workspace)
+        db_before = ws.db_path.read_bytes()
+        journal_before = ws.journal_path.read_bytes()
+        current = self.context(verify_files=True)["accepted_records"][0]
+        self.assertNotIn("cross_document", current)
+        changed = "# A\nДругой текст.\n"
+        (self.vault / "a.md").write_text(changed, encoding="utf-8")
+        state = self.context(changed, verify_files=True)
+        self.assertEqual("stale", state["relation_index_state"])
+        self.assertEqual([], state["candidate_relations"])
+        rec = state["accepted_records"][0]
+        self.assertEqual("stale_source", rec["source_span_state"])
+        self.assertNotIn("source_span", rec)
+        hint = rec["cross_document"]
+        self.assertEqual("one_verified_indexed_span", hint["status"])
+        self.assertEqual(1, hint["verified_count"])
+        self.assertEqual(["b.md"], hint["paths"])
+        self.assertFalse(hint["navigation_authorized"])
+        self.assertNotIn("candidates", hint)
+        self.assertEqual("unverified", self.context(changed)["accepted_records"][0]["cross_document"]["status"])
+        wrong_root = json.loads(editor_note_context(str(self.workspace), "a.md", changed,
+                                                   str(self.base)))
+        self.assertEqual("unverified", wrong_root["accepted_records"][0]["cross_document"]["status"])
+        (self.vault / "b.md").write_text("Changed.", encoding="utf-8")
+        hint = self.context(changed, verify_files=True)["accepted_records"][0]["cross_document"]
+        self.assertEqual("no_verified_indexed_span", hint["status"])
+        self.assertTrue(hint["limited"])
+        self.assertEqual([], hint["paths"])
+        self.assertEqual(db_before, ws.db_path.read_bytes())
+        self.assertEqual(journal_before, ws.journal_path.read_bytes())
+
     def test_relations_require_exact_current_source_index_and_are_read_only(self):
         analyze_vault(str(self.workspace), str(self.vault))
         db = Workspace(self.workspace).db_path
