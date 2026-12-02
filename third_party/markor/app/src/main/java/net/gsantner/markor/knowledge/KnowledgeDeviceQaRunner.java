@@ -1152,6 +1152,8 @@ public final class KnowledgeDeviceQaRunner {
             // The actual user index is never opened read/write by diagnostics.
             final KnowledgeLocalIndex.IndexHealth comparisonHealth =
                     testIndex.syntheticHealthOnReadWriteConnection();
+            ensureRunning();
+            final boolean ftsIntegrityOk = testIndex.syntheticFtsIntegrityCheck();
             final KnowledgeDeviceQaSqliteVerdict.Result verdict =
                     KnowledgeDeviceQaSqliteVerdict.assess(total, first.indexed, hits.size(),
                             readOnlyHealth.sources, readOnlyHealth.textRows,
@@ -1176,8 +1178,10 @@ public final class KnowledgeDeviceQaRunner {
                     + scopedQuickStatus(comparisonHealth.notesQuickCheck)
                     + ", quickCheckFtsReadWrite="
                     + scopedQuickStatus(comparisonHealth.ftsQuickCheck)
-                    + ", paging=true, verdict=" + verdict.code;
-            if (!verdict.passed) {
+                    + ", syntheticFtsIntegrity=" + (ftsIntegrityOk ? "ok" : "not-ok")
+                    + ", paging=true, verdict=" + (ftsIntegrityOk
+                            ? verdict.code : "FTS_INTEGRITY_CHECK_NOT_OK");
+            if (!ftsIntegrityOk || !verdict.passed) {
                 throw new SyntheticMismatch(counts);
             }
             if (verdict.readOnlyDiscrepancy) {

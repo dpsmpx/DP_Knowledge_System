@@ -1324,16 +1324,39 @@ public final class KnowledgeLocalIndex {
      * The real private index can NEVER be opened this way by diagnostics.
      */
     synchronized IndexHealth syntheticHealthOnReadWriteConnection() {
+        requireSyntheticQaDatabase();
+        final SQLiteDatabase db = SQLiteDatabase.openDatabase(databaseFile.getAbsolutePath(),
+                null, SQLiteDatabase.OPEN_READWRITE);
+        try {
+            return new IndexHealth(db);
+        } finally {
+            db.close();
+        }
+    }
+
+    private void requireSyntheticQaDatabase() {
         final File parent = databaseFile.getParentFile();
         if (!syntheticDatabase || parent == null
                 || !parent.getName().startsWith("dpks-device-qa-")
                 || !"qa-index.sqlite".equals(databaseFile.getName())) {
             throw new IllegalStateException("Read/write QA check requires synthetic database");
         }
+    }
+
+    /**
+     * FTS4's own inverted-index consistency probe, only on the disposable
+     * synthetic QA database. SQL uses a fixed control command, not user data.
+     * Failure is reported without exposing SQLite's exception text.
+     */
+    synchronized boolean syntheticFtsIntegrityCheck() {
+        requireSyntheticQaDatabase();
         final SQLiteDatabase db = SQLiteDatabase.openDatabase(databaseFile.getAbsolutePath(),
                 null, SQLiteDatabase.OPEN_READWRITE);
         try {
-            return new IndexHealth(db);
+            db.execSQL("INSERT INTO documents_fts(documents_fts) VALUES('integrity-check')");
+            return true;
+        } catch (SQLiteException failed) {
+            return false;
         } finally {
             db.close();
         }
