@@ -9,7 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party" / "markor" / "app" / "src" / "main" / "python"))
-from ksys_android_bridge import journal_export_info, journal_restore_preview, journal_restore_commit
+from ksys_android_bridge import (journal_export_info, journal_restore_preview, journal_restore_commit,
+                                 journal_recovery_inspect, journal_recovery_candidate)
 from ksys.core.clock import FixedClock
 from ksys.store.kb import KnowledgeBase
 from ksys.store.workspace import Workspace
@@ -26,6 +27,33 @@ class BackupTest(unittest.TestCase):
         kb.accept_text("Кофе полезен.")
         self.original = ws.journal_path.read_text(encoding="utf-8")
         self.source = ws
+
+    def test_recovery_bridge_works_without_opening_corrupt_kb(self):
+        path = self.source.journal_path
+        prefix = path.read_bytes()
+        path.write_bytes(prefix + b'{"partial":')
+        before = path.read_bytes()
+        report = json.loads(journal_recovery_inspect(str(self.source.root)))
+        self.assertEqual("dpksys.journal_recovery.v1", report["protocol"])
+        self.assertEqual("torn_tail", report["status"])
+        self.assertEqual("ok", report["replay_status"])
+        self.assertNotIn("text", report)
+        candidate = json.loads(journal_recovery_candidate(str(self.source.root), report["sha256"]))
+        self.assertEqual(prefix, candidate["text"].encode("utf-8"))
+        self.assertEqual(before, path.read_bytes())
+        target = self.root / "recovered"
+        preview = json.loads(journal_restore_preview(str(target), candidate["text"]))
+        journal_restore_commit(str(target), candidate["text"], preview["sha256"])
+        self.assertEqual(prefix, Workspace(target).journal_path.read_bytes())
+        path.write_bytes(before + b"1")
+        with self.assertRaises(Exception):
+            journal_recovery_candidate(str(self.source.root), report["sha256"])
+
+    def test_recovery_bridge_does_not_initialize_missing_workspace(self):
+        target = self.root / "missing"
+        report = json.loads(journal_recovery_inspect(str(target)))
+        self.assertEqual("missing", report["status"])
+        self.assertFalse(target.exists())
 
     def test_export_and_restore_keep_hash_chain(self):
         summary = json.loads(journal_export_info(str(self.source.root)))

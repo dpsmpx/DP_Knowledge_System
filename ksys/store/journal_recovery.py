@@ -15,11 +15,15 @@ from ..core.errors import ErrorKind, KSError, Severity
 from .journal import OPS, Entry, Journal, entry_id
 
 
-def _snapshot(path: Path) -> bytes | None:
+def _snapshot(path: Path, max_bytes: int | None = None) -> bytes | None:
     try:
         with path.open("rb") as source:
             stamp = Journal._stat_stamp(os.fstat(source.fileno()))
-            raw = source.read()
+            if max_bytes is not None and stamp[2] > max_bytes:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal exceeds recovery size limit")
+            raw = source.read() if max_bytes is None else source.read(max_bytes + 1)
+            if max_bytes is not None and len(raw) > max_bytes:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal exceeds recovery size limit")
             if (stamp != Journal._stat_stamp(os.fstat(source.fileno()))
                     or stamp != Journal._stat_stamp(path.stat())):
                 raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed during recovery scan; reopen")
@@ -160,10 +164,23 @@ def _inspect_snapshot(raw: bytes | None) -> tuple[dict, bytes | None]:
     return report, candidate
 
 
-def inspect_journal(path: Path) -> dict:
+def inspect_journal(path: Path, max_bytes: int | None = None) -> dict:
     """Return counts/status/hash only; no note bodies, actors or paths."""
-    report, _ = _inspect_snapshot(_snapshot(path))
+    report, _ = _inspect_snapshot(_snapshot(path, max_bytes))
     return report
+
+
+def recovery_candidate(path: Path, expected_sha256: str,
+                       max_bytes: int | None = None) -> tuple[dict, bytes]:
+    """Revalidate the selected snapshot; return a candidate without writing."""
+    report, candidate = _inspect_snapshot(_snapshot(path, max_bytes))
+    if report["sha256"] != expected_sha256:
+        raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed after recovery inspection")
+    if candidate is None:
+        raise KSError(ErrorKind.JOURNAL_ERROR, "no safe recovery candidate; manual review required")
+    if max_bytes is not None and len(candidate) > max_bytes:
+        raise KSError(ErrorKind.JOURNAL_ERROR, "candidate exceeds recovery size limit")
+    return report, candidate
 
 
 def export_recovery(path: Path, destination: Path, expected_sha256: str) -> dict:
@@ -173,11 +190,7 @@ def export_recovery(path: Path, destination: Path, expected_sha256: str) -> dict
     The destination is exclusively created; a failed write may leave an
     incomplete non-authoritative candidate, which must not be imported.
     """
-    report, candidate = _inspect_snapshot(_snapshot(path))
-    if report["sha256"] != expected_sha256:
-        raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed after recovery inspection")
-    if candidate is None:
-        raise KSError(ErrorKind.JOURNAL_ERROR, "no safe recovery candidate; manual review required")
+    report, candidate = recovery_candidate(path, expected_sha256)
     try:
         # O_EXCL also rejects an existing symlink or hard link to the source.
         with destination.open("xb") as target:

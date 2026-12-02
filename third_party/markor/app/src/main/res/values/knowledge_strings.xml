@@ -998,4 +998,12 @@
     <string name="knowledge_models_transfer_report_copied">Redacted transfer diagnostic copied to clipboard.</string>
     <string name="knowledge_models_transfer_report_title">Model transfer diagnostic (no private details)</string>
     <string name="knowledge_models_cancel_transfer">Cancel transfer</string>
+    <string name="knowledge_backup_recovery">Diagnose journal</string>
+    <string name="knowledge_recovery_ok">Journal is valid.</string>
+    <string name="knowledge_recovery_missing">No journal found.</string>
+    <string name="knowledge_recovery_tail">Incomplete final line. A recovery copy excludes this line.</string>
+    <string name="knowledge_recovery_lf">Final newline is missing. A recovery copy preserves all verified events.</string>
+    <string name="knowledge_recovery_unsafe">No safe recovery copy. Manual review required.</string>
+    <string name="knowledge_recovery_details">%1$s\nVerified events: %2$d\nThe original remains unchanged.</string>
+    <string name="knowledge_recovery_export">Export encrypted recovery copy</string>
 </resources>

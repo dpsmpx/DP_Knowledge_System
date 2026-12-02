@@ -2970,6 +2970,26 @@ def knowledge_diagnostics(workspace_dir: str) -> str:
 MAX_JOURNAL_BYTES = 8_000_000
 
 
+def journal_recovery_inspect(workspace_dir: str) -> str:
+    """Read-only diagnostic, including when opening KnowledgeBase fails."""
+    from ksys.store.journal_recovery import inspect_journal
+    report = inspect_journal(Workspace(Path(workspace_dir)).journal_path, MAX_JOURNAL_BYTES)
+    return json.dumps(dict(report, protocol="dpksys.journal_recovery.v1"), sort_keys=True)
+
+
+def journal_recovery_candidate(workspace_dir: str, expected_sha256: str) -> str:
+    """In-memory candidate for immediate encryption; no plaintext file."""
+    from ksys.store.journal_recovery import recovery_candidate
+    report, candidate = recovery_candidate(Workspace(Path(workspace_dir)).journal_path,
+                                           expected_sha256, MAX_JOURNAL_BYTES)
+    if report["verified_entries"] == 0:
+        raise ValueError("No verified decisions to export")
+    return json.dumps({"protocol": "dpksys.journal_recovery.v1",
+                       "count": report["verified_entries"],
+                       "sha256": hashlib.sha256(candidate).hexdigest(),
+                       "text": candidate.decode("utf-8")}, ensure_ascii=False, sort_keys=True)
+
+
 def journal_export_info(workspace_dir: str) -> str:
     """Verify the authoritative journal before a user-directed encrypted export."""
     kb = _kb(workspace_dir)
@@ -2992,7 +3012,7 @@ def _validate_journal_text(content: str) -> dict:
         raise ValueError("Backup is too large")
     prev = None
     count = 0
-    for line in content.splitlines():
+    for line in content.split("\n"):
         if not line.strip():
             continue
         obj = json.loads(line)

@@ -905,6 +905,12 @@
                                 android:layout_weight="1"
                                 android:text="@string/knowledge_backup_import" />
                         </LinearLayout>
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/knowledge_backup_recovery"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/knowledge_backup_recovery" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
