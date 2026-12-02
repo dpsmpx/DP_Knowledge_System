@@ -130,10 +130,15 @@ class EditorEvidenceTests(unittest.TestCase):
         hint = result["cross_document"]
         self.assertEqual("multiple_verified_indexed_spans", hint["status"])
         self.assertEqual(["b.md", "c.md"], hint["paths"])
+        self.assertEqual("filtered", hint["import_scope"])
+        self.assertEqual("unverified", hint["vault_coverage"])
         self.assertFalse(hint["navigation_authorized"])
         self.assertNotIn("candidates", hint)
         self.assertNotIn("cross_document", origin("a.md", text))
-        self.assertEqual("unverified", origin(root=self.root)["cross_document"]["status"])
+        wrong_root = origin(root=self.root)["cross_document"]
+        self.assertEqual("unverified", wrong_root["status"])
+        self.assertEqual("unknown", wrong_root["import_scope"])
+        self.assertEqual("unverified", wrong_root["vault_coverage"])
         (vault / "c.md").unlink()
         partial = origin()["cross_document"]
         self.assertEqual("one_verified_indexed_span", partial["status"])

@@ -1175,6 +1175,17 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 body.addView(contextDetailText(paths.optString(i)));
             }
         }
+        // Last import scope is historical metadata, not current vault coverage.
+        final int scope;
+        switch (hint.optString("import_scope")) {
+            case "full_walk": scope = R.string.knowledge_citation_scope_full; break;
+            case "filtered": scope = R.string.knowledge_citation_scope_filtered; break;
+            case "partial": scope = R.string.knowledge_citation_scope_partial; break;
+            default: scope = R.string.knowledge_citation_scope_unknown;
+        }
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_scope_label,
+                getString(scope))));
+        body.addView(contextDetailText(getString(R.string.knowledge_citation_coverage_unverified)));
         if (hint.optBoolean("limited", true)) {
             body.addView(contextDetailText(getString(R.string.knowledge_citation_cross_limited)));
         }

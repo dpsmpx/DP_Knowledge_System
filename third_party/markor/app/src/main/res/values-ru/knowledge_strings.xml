@@ -1028,4 +1028,10 @@
     <string name="knowledge_citation_cross_no_match">В проверенной части индекса нет совпадений</string>
     <string name="knowledge_citation_cross_limited">Проверка неполная или недоступна.</string>
     <string name="knowledge_citation_cross_disclaimer">Только подсказки индекса. Глобальная уникальность и перенос не доказаны; переход недоступен.</string>
+    <string name="knowledge_citation_scope_label">Область последнего импорта: %1$s</string>
+    <string name="knowledge_citation_scope_full">Полный обход</string>
+    <string name="knowledge_citation_scope_filtered">Обход с фильтрами</string>
+    <string name="knowledge_citation_scope_partial">Частичный импорт</string>
+    <string name="knowledge_citation_scope_unknown">Неизвестна</string>
+    <string name="knowledge_citation_coverage_unverified">Полнота текущего хранилища не подтверждена.</string>
 </resources>

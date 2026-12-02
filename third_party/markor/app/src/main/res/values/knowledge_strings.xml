@@ -1028,4 +1028,10 @@
     <string name="knowledge_citation_cross_no_match">No match in the inspected index bucket</string>
     <string name="knowledge_citation_cross_limited">Check is incomplete or unavailable.</string>
     <string name="knowledge_citation_cross_disclaimer">Index hints only. Global uniqueness, relocation and navigation are not established.</string>
+    <string name="knowledge_citation_scope_label">Last import scope: %1$s</string>
+    <string name="knowledge_citation_scope_full">Full walk</string>
+    <string name="knowledge_citation_scope_filtered">Filtered walk</string>
+    <string name="knowledge_citation_scope_partial">Partial import</string>
+    <string name="knowledge_citation_scope_unknown">Unknown</string>
+    <string name="knowledge_citation_coverage_unverified">Current vault coverage is not verified.</string>
 </resources>
