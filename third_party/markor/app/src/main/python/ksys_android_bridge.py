@@ -3038,11 +3038,14 @@ def journal_restore_commit(workspace_dir: str, content: str,
             target.write(content)
             target.flush()
             os.fsync(target.fileno())
-        # Native UI serializes these operations; refuse nonempty state again.
-        if path.exists() and path.stat().st_size != 0:
-            raise ValueError("Journal was modified during import")
-        temporary.replace(path)
-        temporary = None
+        # Use the same cross-process lock as Journal.append, not just the
+        # native UI's in-process serialization.
+        from ksys.store.journal import journal_write_lock
+        with journal_write_lock(path):
+            if path.exists() and path.stat().st_size != 0:
+                raise ValueError("Journal was modified during import")
+            temporary.replace(path)
+            temporary = None
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

@@ -7,7 +7,11 @@ id = J:hash(prev, seq, ts, actor, op, data, note) — цепочка хешей:
 """
 from __future__ import annotations
 
+import errno
 import json
+import os
+import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -40,6 +44,51 @@ class Entry:
 def entry_id(prev: str | None, seq: int, ts: str, actor: str, op: str, data: dict, note: str | None) -> str:
     return "J:" + digest(canonical_json({"prev": prev, "seq": seq, "ts": ts, "actor": actor, "op": op,
                                          "data": data, "note": note}))
+
+
+@contextmanager
+def journal_write_lock(path: Path, timeout: float = 5.0):
+    """Serialize cooperating writers via a stable, empty sidecar.
+
+    Never create the sidecar on reads or unlink it on release: another
+    writer may already hold an open descriptor to that same inode.
+    Lock release is automatic when the descriptor closes (also on exit).
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = path.with_name("." + path.name + ".lock").open("a+b")
+    except OSError as exc:
+        raise KSError(ErrorKind.JOURNAL_ERROR, "cannot open journal write lock") from exc
+    with handle:
+        if os.name == "nt":
+            import msvcrt
+
+            def acquire():
+                handle.seek(0)
+                # Windows permits locking a byte beyond EOF.
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            try:
+                import fcntl
+            except ImportError as exc:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal write locking unavailable") from exc
+
+            def acquire():
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                acquire()
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "cannot acquire journal write lock") from exc
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "journal write lock busy; retry") from exc
+                time.sleep(min(0.05, remaining))
+        yield
 
 
 class Journal:
@@ -96,31 +145,30 @@ class Journal:
         if op not in OPS:
             raise KSError(ErrorKind.JOURNAL_ERROR, f"unknown journal op {op!r}")
         entries = self.entries()
-        # Detect already-completed external changes, including another
-        # instance's append. This is not an interprocess lock.
-        current = self._file_stamp()
-        if current != self._stamp:
-            # Android confirmation initializes the workspace only after a
-            # read-only preview. Missing -> empty is the same journal head;
-            # no existing journal replacement or nonempty creation is allowed.
-            initialized_empty = (self._stamp is None and not entries
-                                 and current is not None and current[2] == 0)
-            if not initialized_empty:
-                raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed since read; reopen")
-        if not self._terminated:
-            raise KSError(ErrorKind.JOURNAL_ERROR, "journal missing final newline; repair before append")
-        seq = entries[-1].seq + 1 if entries else 1
-        prev = entries[-1].id if entries else None
-        ts = self.clock.now()
-        actor = actor or self.actor
-        data = json.loads(canonical_json(data))  # каноническая форма, без несериализуемого
-        e = Entry(seq, entry_id(prev, seq, ts, actor, op, data, note), prev, ts, actor, op, data, note)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as fh:
-            fh.write(canonical_json(e.to_dict()) + "\n")
-        self._stamp = self._file_stamp()
-        entries.append(e)
-        return e
+        with journal_write_lock(self.path):
+            # Recheck the snapshot only after obtaining the writer lock.
+            current = self._file_stamp()
+            if current != self._stamp:
+                # Android confirmation initializes the workspace only after a
+                # read-only preview. Missing -> empty is the same journal head;
+                # no existing journal replacement or nonempty creation is allowed.
+                initialized_empty = (self._stamp is None and not entries
+                                     and current is not None and current[2] == 0)
+                if not initialized_empty:
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed since read; reopen")
+            if not self._terminated:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal missing final newline; repair before append")
+            seq = entries[-1].seq + 1 if entries else 1
+            prev = entries[-1].id if entries else None
+            ts = self.clock.now()
+            actor = actor or self.actor
+            data = json.loads(canonical_json(data))  # каноническая форма, без несериализуемого
+            e = Entry(seq, entry_id(prev, seq, ts, actor, op, data, note), prev, ts, actor, op, data, note)
+            with self.path.open("a", encoding="utf-8") as fh:
+                fh.write(canonical_json(e.to_dict()) + "\n")
+            self._stamp = self._file_stamp()
+            entries.append(e)
+            return e
 
     def verify(self) -> list[Diagnostic]:
         out = []
