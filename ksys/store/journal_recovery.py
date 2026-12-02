@@ -11,8 +11,8 @@ import json
 import os
 from pathlib import Path
 
-from ..core.errors import ErrorKind, KSError
-from .journal import OPS, Journal, entry_id
+from ..core.errors import ErrorKind, KSError, Severity
+from .journal import OPS, Entry, Journal, entry_id
 
 
 def _snapshot(path: Path) -> bytes | None:
@@ -88,9 +88,81 @@ def _analyze(raw: bytes | None) -> tuple[dict, bytes | None]:
     return report, None
 
 
+def _check_replay(raw: bytes) -> dict:
+    """Replay verified bytes in memory, without workspace/cache/index writes.
+
+    A successful result is not proof of truth or a validation of custom
+    workspace schemas and source files. Provenance-only events are handled
+    as in KnowledgeState; their separate consumers are not exercised here.
+    """
+    from .state import KnowledgeState
+    from ..inference.engine import Engine
+    from ..ir.validate import check_node
+
+    result = {"replay_status": "ok", "replay_entries": 0,
+              "replay_errors": 0, "replay_warnings": 0,
+              "replay_failed_seq": None}
+    state = KnowledgeState()
+    applying_seq = None
+    try:
+        for line in raw.split(b"\n"):
+            if not line.strip():
+                continue
+            d = json.loads(line.decode("utf-8"))
+            entry = Entry(d["seq"], d["id"], d["prev"], d["ts"], d["actor"],
+                          d["op"], d["data"], d.get("note"))
+            applying_seq = entry.seq
+            before = len(state.diagnostics)
+            state.apply(entry)
+            diagnostics = state.diagnostics[before:]
+            errors = sum(x.severity == Severity.ERROR for x in diagnostics)
+            result["replay_errors"] += errors
+            result["replay_warnings"] += sum(x.severity == Severity.WARNING for x in diagnostics)
+            if errors:
+                result.update(replay_status="error", replay_failed_seq=entry.seq)
+                return result
+            result["replay_entries"] += 1
+            applying_seq = None
+        # Reject malformed IR even where historical replay accepts it.
+        for record in state.records.values():
+            diagnostics = check_node(record.node)
+            result["replay_errors"] += sum(x.severity == Severity.ERROR for x in diagnostics)
+            result["replay_warnings"] += sum(x.severity == Severity.WARNING for x in diagnostics)
+        if result["replay_errors"]:
+            result["replay_status"] = "error"
+            return result
+        rules = [(r.id, r.node) for r in state.authoritative("rule")]
+        facts = [(r.node.assertion, r.id) for r in state.authoritative("fact")]
+        auth = Engine()
+        auth.bulk_load(rules, facts)
+        del auth
+        claims = state.claims()
+        if claims:
+            full = Engine()
+            full.bulk_load(rules, facts + [(r.node.assertion, r.id) for r in claims])
+    except Exception:
+        # Fail closed at the diagnostic boundary; exception text may
+        # contain private note text, symbols or paths and must not escape.
+        result.update(replay_status="error", replay_errors=result["replay_errors"] + 1)
+        result["replay_failed_seq"] = applying_seq
+    return result
+
+
+def _inspect_snapshot(raw: bytes | None) -> tuple[dict, bytes | None]:
+    report, candidate = _analyze(raw)
+    report.update(replay_status="not_run", replay_entries=0, replay_errors=0,
+                  replay_warnings=0, replay_failed_seq=None)
+    if raw is not None and report["status"] in ("ok", "torn_tail", "missing_final_lf"):
+        report.update(_check_replay(raw if candidate is None else candidate))
+        if report["replay_status"] != "ok":
+            report.update(status="semantic_error", candidate_bytes=None)
+            candidate = None
+    return report, candidate
+
+
 def inspect_journal(path: Path) -> dict:
     """Return counts/status/hash only; no note bodies, actors or paths."""
-    report, _ = _analyze(_snapshot(path))
+    report, _ = _inspect_snapshot(_snapshot(path))
     return report
 
 
@@ -101,7 +173,7 @@ def export_recovery(path: Path, destination: Path, expected_sha256: str) -> dict
     The destination is exclusively created; a failed write may leave an
     incomplete non-authoritative candidate, which must not be imported.
     """
-    report, candidate = _analyze(_snapshot(path))
+    report, candidate = _inspect_snapshot(_snapshot(path))
     if report["sha256"] != expected_sha256:
         raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed after recovery inspection")
     if candidate is None:
