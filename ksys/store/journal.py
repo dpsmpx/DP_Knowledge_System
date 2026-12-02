@@ -101,15 +101,22 @@ class Journal:
         self._entries: list[Entry] | None = None
         self._stamp: tuple | None = None
         self._terminated = True
+        self._write_uncertain = False
+
+    @staticmethod
+    def _stat_stamp(s) -> tuple:
+        return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
 
     def _file_stamp(self) -> tuple | None:
         try:
             s = self.path.stat()
         except FileNotFoundError:
             return None
-        return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        return self._stat_stamp(s)
 
     def entries(self) -> list[Entry]:
+        if self._write_uncertain:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "journal write outcome uncertain; reopen and verify")
         if self._entries is None:
             # Publish the cache only after the entire file was read and
             # parsed. A failed read must never masquerade as a valid prefix.
@@ -192,11 +199,59 @@ class Journal:
             if len(pending) > 1:
                 self._publish_group(content, current)
             else:
-                with self.path.open("ab") as fh:
-                    fh.write(content)
+                self._append_synced(content, current)
             self._stamp = self._file_stamp()
             entries.extend(pending)
             return pending
+
+    def _append_synced(self, content: bytes, expected_stamp: tuple | None) -> None:
+        """Fast single-event append with sync and best-effort I/O rollback.
+
+        Only cooperating writers are serialized. A crash or failed rollback
+        can still leave an uncertain journal; never silently retry it.
+        """
+        try:
+            # Unbuffered I/O makes partial writes observable and avoids a
+            # pending Python buffer being flushed after a rollback.
+            with self.path.open("ab", buffering=0) as target:
+                fd = target.fileno()
+                opened = self._stat_stamp(os.fstat(fd))
+                if ((expected_stamp is not None and opened != expected_stamp)
+                        or (expected_stamp is None and opened[2] != 0)
+                        or self._file_stamp() != opened):
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed before append; reopen")
+                original_size = opened[2]
+                try:
+                    written = 0
+                    while written < len(content):
+                        count = os.write(fd, content[written:])
+                        if count <= 0:
+                            raise OSError("short journal write")
+                        written += count
+                    os.fsync(fd)
+                except OSError as exc:
+                    try:
+                        actual = self._stat_stamp(os.fstat(fd))
+                        # Never truncate a replaced pathname or unexpected
+                        # tail, even when reporting a failed append.
+                        if (self._file_stamp() != actual or actual[:2] != opened[:2]
+                                or not original_size <= actual[2] <= original_size + len(content)):
+                            raise OSError("journal changed during failed append")
+                        os.ftruncate(fd, original_size)
+                        os.fsync(fd)
+                        self._stamp = self._file_stamp()
+                    except OSError as rollback:
+                        self._write_uncertain = True
+                        raise KSError(ErrorKind.JOURNAL_ERROR,
+                                      "journal append rollback failed; reopen and verify") from rollback
+                    raise KSError(ErrorKind.JOURNAL_ERROR,
+                                  "journal append failed; original length restored") from exc
+        except OSError as exc:
+            # Opening or closing the descriptor may fail too. In that case
+            # we cannot safely claim that the durable state is unchanged.
+            self._write_uncertain = True
+            raise KSError(ErrorKind.JOURNAL_ERROR,
+                          "journal append I/O outcome uncertain; reopen and verify") from exc
 
     def _publish_group(self, content: bytes, expected_stamp: tuple | None) -> None:
         """Copy the exact historical bytes, sync, then atomically publish.
