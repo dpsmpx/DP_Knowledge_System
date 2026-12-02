@@ -7,6 +7,7 @@ import_id/knowledge commit), поэтому их diff в git показывае�
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections import Counter
 from pathlib import Path
 
@@ -342,6 +343,32 @@ class Reporter:
         return "\n".join(lines) + "\n"
 
     # ------------------------------------------------------------------ PROVENANCE
+    def _indexed_citation_context(self, source):
+        """Use only the retained index row for the exact accepted revision.
+
+        The index is disposable and not authenticated; a match is a diagnostic
+        hint, not proof of historical semantic context.
+        """
+        try:
+            row = self.con.execute(
+                "SELECT f.block_type, f.unit_role, f.depth, f.heading_path "
+                "FROM fragments f JOIN documents d ON d.path=f.doc "
+                "WHERE f.id=? AND f.doc=? AND d.sha256=? AND d.status='PARSED' "
+                "AND f.start=? AND f.end=? AND f.text=? AND f.text_hash=?",
+                (source["fragment_id"], source["document"], source["document_sha"],
+                 *source["span"], source["text"], source["text_hash"])).fetchone()
+            if row is None:
+                return None
+            block, role, depth, headings = row
+            headings = json.loads(headings)
+            if (not isinstance(block, str) or not isinstance(role, str) or
+                    type(depth) is not int or depth < 0 or not isinstance(headings, list)
+                    or not all(isinstance(h, str) for h in headings)):
+                return None
+            return block, role, depth, tuple(headings)
+        except (sqlite3.Error, KeyError, TypeError, ValueError, OverflowError):
+            return None
+
     def provenance_report(self) -> str:
         kb = self.kb
         st = kb.state
@@ -365,7 +392,8 @@ class Reporter:
         no_prov = [r.id for r in st.authoritative() if not r.provenance]
         no_just = [a for a in kb.auth.items if not kb.auth.is_base(a) and not kb.auth.by_concl.get(a)]
         chain = kb.journal.verify()
-        freshness = source_freshness(kb, include_spans=True)
+        freshness = source_freshness(kb, include_spans=True,
+                                     indexed_context=self._indexed_citation_context)
         lines = ["# PROVENANCE_REPORT", ""] + self.header
         lines += ["## Актуальность живых источников", "",
                   "Проверка SHA-256 документа, независимо от индекса. "
@@ -394,6 +422,14 @@ class Reporter:
                   "текущего парсера; not_exact_leaf — нет точного совпадения границ; "
                   "unverified — проверка недоступна. Даже прежний ID не подтверждает прежний контекст.", ""]
         lines += _table(["статус фрагмента", "источников"], sorted(fragment_counts.items()))
+        context_counts = Counter(check["indexed_context_status"]
+                                 for record in freshness["records"].values()
+                                 for check in record["sources"])
+        lines += ["", "## Структурный контекст относительно исторического индекса", "",
+                  "same_indexed_context / changed_indexed_context — сравнение типа блока, роли, "
+                  "глубины и пути заголовков с индексом принятой ревизии. Индекс не авторитетен; "
+                  "при отсутствии точной исторической строки — unverified. Смысл и соседние фразы не проверены.", ""]
+        lines += _table(["статус контекста", "источников"], sorted(context_counts.items()))
         lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
@@ -414,11 +450,13 @@ class Reporter:
             spans = ",".join(check["span_status"] for check in checks)
             locations = ",".join(check["location_status"] for check in checks)
             fragments = ",".join(check["fragment_status"] for check in checks)
+            contexts = ",".join(check["indexed_context_status"] for check in checks)
             lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
                          f"[source_freshness={freshness['records'][rec.id]['status']}] "
                          f"[source_spans={spans or 'not_applicable'}] "
                          f"[citation_locations={locations or 'not_applicable'}] "
-                         f"[citation_fragments={fragments or 'not_applicable'}] {rec.node.ksf()} ← "
+                         f"[citation_fragments={fragments or 'not_applicable'}] "
+                         f"[citation_contexts={contexts or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

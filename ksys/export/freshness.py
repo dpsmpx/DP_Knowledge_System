@@ -65,7 +65,8 @@ def _citation_locations(text: str, sources) -> dict:
     return checks
 
 
-def _check_fragment_boundaries(document: str, text: str, sources, checks: dict) -> None:
+def _check_fragment_boundaries(document: str, text: str, sources, checks: dict,
+                               indexed_context=None) -> None:
     """Compare unique literal matches with current importer leaf boundaries.
 
     A matching ID is a structural diagnostic, never evidence of unchanged context.
@@ -74,6 +75,7 @@ def _check_fragment_boundaries(document: str, text: str, sources, checks: dict) 
     for check in checks.values():
         check["fragment_status"] = "unverified"
         check["candidate_fragment_id"] = None
+        check["indexed_context_status"] = "unverified"
     if len(text) > MAX_FRAGMENT_PARSE_CHARS:
         return
     suffix = PurePosixPath(document).suffix.lower()
@@ -104,9 +106,17 @@ def _check_fragment_boundaries(document: str, text: str, sources, checks: dict) 
         check["candidate_fragment_id"] = fragment.id
         check["fragment_status"] = ("same_fragment_id" if fragment.id == source["fragment_id"]
                                     else "different_fragment_id")
+        if indexed_context is not None:
+            historical = indexed_context(source)
+            if historical is not None:
+                current = (fragment.block_type, fragment.unit_role, fragment.depth,
+                           tuple(fragment.heading_path))
+                check["indexed_context_status"] = ("same_indexed_context" if historical == current
+                                                   else "changed_indexed_context")
 
 
-def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_spans=False) -> dict:
+def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_spans=False,
+                     indexed_context=None) -> dict:
     """Check original document bytes once per path, independently of the index.
 
     A changed document is stale even if its fragment might survive. No
@@ -114,6 +124,8 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
     Optional span checks compare exact UTF-8-decoded character coordinates
     and look for a unique literal occurrence within a bounded search budget.
     They never upgrade document freshness or establish semantic identity.
+    An optional historical-index lookup supplies only a structural comparison,
+    not an authoritative historical record.
     """
     if vault is None:
         configured = kb.ws.config().get("vault")
@@ -178,7 +190,8 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
                         else:
                             sources_here = by_document.get(document, ())
                             checks = _citation_locations(text, sources_here)
-                            _check_fragment_boundaries(document, text, sources_here, checks)
+                            _check_fragment_boundaries(document, text, sources_here, checks,
+                                                       indexed_context=indexed_context)
                             span_checks.update(checks)
         except (OSError, ValueError, RuntimeError):
             value = ("unverified", None)
@@ -203,7 +216,8 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
                                                           "location_status": "unverified",
                                                           "candidate_span": None,
                                                           "fragment_status": "unverified",
-                                                          "candidate_fragment_id": None}))
+                                                          "candidate_fragment_id": None,
+                                                          "indexed_context_status": "unverified"}))
             checks.append(check)
         statuses = {check["status"] for check in checks}
         status = next((s for s in ("missing", "stale", "unverified", "current") if s in statuses),

@@ -296,6 +296,52 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertIsNone(checks[id(source)]["candidate_fragment_id"])
         self.assertEqual("unique_same_span", checks[id(source)]["location_status"])
 
+    def test_context_compares_only_index_of_accepted_document_revision(self):
+        from ksys.source.markdown import parse_document
+        from ksys.importer.vault import import_vault
+        from ksys.export.reports import Reporter
+        original = "# Преимущества\n\nКофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[-1]
+        self.note.write_bytes(original.encode("utf-8"))
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        self.kb.accept([self.kb.state.records[self.rid].node], provenance=dict(
+            self.prov, document_sha=hashlib.sha256(original.encode("utf-8")).hexdigest(),
+            fragment_id=leaf.id, span=list(leaf.span), text=leaf.text, text_hash=leaf.text_hash))
+        head = self.kb.state.head
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        def status():
+            return source_freshness(self.kb, include_spans=True,
+                                    indexed_context=reporter._indexed_citation_context)["records"][self.rid]["sources"][-1]
+        self.assertEqual("same_indexed_context", status()["indexed_context_status"])
+        self.note.write_bytes(original.replace("Преимущества", "Ошибки").encode("utf-8"))
+        self.assertEqual("same_fragment_id", status()["fragment_status"])
+        self.assertEqual("changed_indexed_context", status()["indexed_context_status"])
+        self.assertEqual("stale", status()["status"])
+        self.assertIn("changed_indexed_context", reporter.provenance_report())
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        self.assertEqual("unverified", status()["indexed_context_status"])
+        self.assertEqual("same_fragment_id", status()["fragment_status"])
+        self.assertEqual(head, self.kb.state.head)
+
+    def test_context_unverified_for_missing_or_malformed_index_metadata(self):
+        from ksys.export.reports import Reporter
+        from ksys.source.markdown import parse_document
+        from ksys.importer.vault import import_vault
+        original = "# Тема\n\nКофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[-1]
+        self.note.write_bytes(original.encode("utf-8"))
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        source = dict(self.prov, document_sha=hashlib.sha256(original.encode("utf-8")).hexdigest(),
+                      fragment_id=leaf.id, span=list(leaf.span), text=leaf.text, text_hash=leaf.text_hash)
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        self.assertIsNotNone(reporter._indexed_citation_context(source))
+        self.assertIsNone(reporter._indexed_citation_context(dict(source, text_hash="wrong")))
+        reporter.con.execute("UPDATE fragments SET heading_path='{}' WHERE id=?", (leaf.id,))
+        reporter.con.commit()
+        self.assertIsNone(reporter._indexed_citation_context(source))
+
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"
         m = export_jsonl(self.kb, target)
