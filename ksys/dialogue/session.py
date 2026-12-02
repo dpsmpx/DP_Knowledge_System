@@ -158,7 +158,8 @@ class Dialogue:
         return Response(op.value, intent.rule, h.status, h.answer, sec, committed)
 
     def _proof_freshness(self, engine, aid):
-        trace = trace_sources(engine, self.kb.state, aid, include_coverage=True)
+        trace = trace_sources(engine, self.kb.state, aid, include_coverage=True,
+                              include_base_alternatives=True)
         return trace_freshness(self.kb, trace, self.ans.vault)
 
     def _explain(self, intent, yes=False, at=None, reading=None) -> Response:
@@ -197,10 +198,10 @@ class Dialogue:
         if not ref:
             raise KSError(ErrorKind.QUERY_ERROR, "не указан вывод для трассировки")
         aid = self._aid(ref)
-        t = trace_sources(self.kb.auth, self.kb.state, aid, include_coverage=True)
-        freshness = trace_freshness(self.kb, t, self.ans.vault)
-        # Keep the existing trace payload compatible; coverage is in the new section.
-        t.pop("truncated")
+        t = trace_sources(self.kb.auth, self.kb.state, aid)
+        # Keep the terminal-base trace payload compatible; the separate diagnostic
+        # also inspects justifications reachable through directly accepted facts.
+        freshness = self._proof_freshness(self.kb.auth, aid)
         return Response(Op.TRACE.value, intent.rule, "TRACED",
                         f"{len(t['base_facts'])} принятых фактов, {len(t['rules'])} правил, "
                         f"{len(t['sources'])} исходных записей provenance.",

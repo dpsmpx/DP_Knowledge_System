@@ -1464,7 +1464,7 @@ D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=un
 
 SOURCE_FRESHNESS:
 {
-  "scope": "traced_terminal_bases_and_rules",
+  "scope": "reachable_bases_and_rules",
   "trace_truncated": false,
   "records": {
     "F:5b41e6de85db004a": "unverified",
@@ -1525,7 +1525,7 @@ TRACE:
 
 SOURCE_FRESHNESS:
 {
-  "scope": "traced_terminal_bases_and_rules",
+  "scope": "reachable_bases_and_rules",
   "trace_truncated": false,
   "records": {
     "F:5b41e6de85db004a": "unverified",

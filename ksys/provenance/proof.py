@@ -184,8 +184,13 @@ def render(node: ProofNode, indent: str = "", last: bool = True, top: bool = Tru
     return "\n".join(lines)
 
 
-def trace_sources(engine, state, aid: str, limit: int = 10_000, *, include_coverage=False) -> dict:
-    """Плоская трассировка: все базовые факты, правила и исходные фрагменты, на которых держится aid."""
+def trace_sources(engine, state, aid: str, limit: int = 10_000, *, include_coverage=False,
+                  include_base_alternatives=False) -> dict:
+    """Trace terminal bases by default; optionally traverse all reachable justifications.
+
+    Alternative mode includes cycles as reachable edges, not independent proofs.
+    The visited set bounds traversal of cyclic graphs.
+    """
     if aid not in engine.items:
         raise KSError(ErrorKind.QUERY_ERROR, f"{aid} is not known")
     base_facts, rules, seen = set(), set(), set()
@@ -197,7 +202,8 @@ def trace_sources(engine, state, aid: str, limit: int = 10_000, *, include_cover
         seen.add(x)
         if engine.is_base(x):
             base_facts |= engine.base[x]
-            continue
+            if not include_base_alternatives:
+                continue
         for j in engine.justifications(x):
             rules.add(j.rule)
             stack.extend(j.premises)
@@ -212,6 +218,8 @@ def trace_sources(engine, state, aid: str, limit: int = 10_000, *, include_cover
     result = {"conclusion": aid, "base_facts": sorted(base_facts), "rules": sorted(rules), "sources": fragments}
     if include_coverage:
         result["truncated"] = any(x not in seen for x in stack)
+    if include_base_alternatives:
+        result["includes_base_alternatives"] = True
     return result
 
 
@@ -221,7 +229,8 @@ def trace_freshness(kb, trace: dict, vault=None) -> dict:
     ids = sorted(set(trace["base_facts"]) | set(trace["rules"]))
     report = source_freshness(kb, vault, record_ids=ids)
     by_record = {rid: report["records"].get(rid, {}).get("status", "unverified") for rid in ids}
-    return {"scope": "traced_terminal_bases_and_rules",
+    return {"scope": ("reachable_bases_and_rules" if trace.get("includes_base_alternatives")
+                      else "traced_terminal_bases_and_rules"),
             "trace_truncated": trace.get("truncated", True),
             "records": by_record,
             "needs_review": trace.get("truncated", True) or

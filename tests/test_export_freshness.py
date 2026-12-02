@@ -105,6 +105,48 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertTrue(report["needs_review"])
         self.assertEqual({}, report["records"])
 
+    def test_freshness_includes_alternatives_of_directly_accepted_fact(self):
+        from ksys.dialogue.session import Dialogue
+        from ksys.ir.ksf import parse_one
+        from ksys.provenance.proof import trace_sources, trace_freshness
+        from ksys.semantics.normalize import ksf_symbol
+        fact = parse_one("f(a).", ksf_symbol)
+        other = parse_one("g(a).", ksf_symbol)
+        rule = parse_one("f(X) :- g(X).", ksf_symbol)
+        reverse = parse_one("g(X) :- f(X).", ksf_symbol)
+        alternative = self.vault / "alternative.md"
+        alternative.write_bytes(b"alternative")
+        self.kb.accept([fact], provenance=self.prov)
+        self.kb.accept([other], provenance=dict(self.prov, document="alternative.md",
+                                                document_sha=hashlib.sha256(b"alternative").hexdigest()))
+        self.kb.accept([rule, reverse], provenance=self.prov)
+        aid = fact.assertion.id
+        self.assertTrue(self.kb.auth.justifications(aid))
+        terminal = trace_sources(self.kb.auth, self.kb.state, aid)
+        self.assertEqual([fact.id], terminal["base_facts"])
+        self.assertEqual([], terminal["rules"])
+        dialogue = Dialogue(self.kb)
+        before = dialogue.handle("Почему " + aid + "?")
+        self.assertEqual("PROVEN", before.status)
+        report = before.sections["source_freshness"]
+        self.assertEqual("reachable_bases_and_rules", report["scope"])
+        self.assertEqual({rid: "current" for rid in (fact.id, other.id, rule.id, reverse.id)},
+                         report["records"])
+        self.assertFalse(report["trace_truncated"])
+        head = self.kb.state.head
+        alternative.write_bytes(b"edited")
+        after = dialogue.handle("Откуда взялся этот вывод?")
+        self.assertEqual("TRACED", after.status)
+        self.assertEqual(terminal, after.sections["trace"])
+        report = after.sections["source_freshness"]
+        self.assertEqual("stale", report["records"][other.id])
+        self.assertEqual("current", report["records"][fact.id])
+        self.assertTrue(report["needs_review"])
+        self.assertEqual(head, self.kb.state.head)
+        limited = trace_sources(self.kb.auth, self.kb.state, aid, limit=1,
+                                include_coverage=True, include_base_alternatives=True)
+        self.assertTrue(trace_freshness(self.kb, limited)["trace_truncated"])
+
     def test_scoped_freshness_only_reads_selected_records(self):
         from unittest.mock import patch
         other = self.vault / "other.md"
