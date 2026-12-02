@@ -30,6 +30,45 @@ class ExportFreshnessTests(unittest.TestCase):
         self.kb.accept(node, provenance=self.prov)
         self.rid = node[0].id
 
+    def test_query_checks_live_source_without_changing_verdict(self):
+        from ksys.query.answers import Answerer
+        node = self.kb.state.records[self.rid].node
+        from ksys.ir.terms import Literal
+        lit = Literal(node.assertion.atom, node.assertion.negated)
+        answerer = Answerer(self.kb)
+        head = self.kb.state.head
+        result = answerer.ask_literals("test", [lit])
+        self.assertEqual("PROVEN", result.status)
+        self.assertEqual("current", result.evidence[0]["source_freshness"])
+        self.note.write_bytes(b"modified")
+        result = answerer.ask_literals("test", [lit])
+        self.assertEqual("PROVEN", result.status)
+        self.assertEqual("stale", result.evidence[0]["source_freshness_by_record"][self.rid])
+        self.assertTrue(any("Актуальность" in note for note in result.notes))
+        self.note.unlink()
+        result = answerer.ask_literals("test", [lit.complement()])
+        self.assertEqual("DISPROVEN", result.status)
+        self.assertEqual("missing", result.contradictions[0]["source_freshness"])
+        self.assertEqual(head, self.kb.state.head)
+
+    def test_scoped_freshness_only_reads_selected_records(self):
+        from unittest.mock import patch
+        other = self.vault / "other.md"
+        other.write_bytes(b"other")
+        node = self.kb.preview("Чай полезен.").options[0]["nodes"]
+        self.kb.accept(node, provenance=dict(self.prov, document="other.md",
+                                              document_sha=hashlib.sha256(b"other").hexdigest()))
+        original_open = Path.open
+        opened = []
+        def observe(path, *args, **kwargs):
+            if path.suffix == ".md":
+                opened.append(path)
+            return original_open(path, *args, **kwargs)
+        with patch.object(Path, "open", observe):
+            report = source_freshness(self.kb, record_ids=[self.rid, self.rid])
+        self.assertEqual({self.rid}, set(report["records"]))
+        self.assertEqual([self.note], opened)
+
     def test_provenance_report_marks_live_revision_without_reindex(self):
         from ksys.export.reports import Reporter
         reporter = Reporter(self.kb, None)

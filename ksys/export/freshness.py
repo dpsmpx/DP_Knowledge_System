@@ -8,7 +8,7 @@ from pathlib import Path, PurePosixPath
 MAX_SOURCE_BYTES = 8_000_000
 
 
-def source_freshness(kb, vault: Path | None = None) -> dict:
+def source_freshness(kb, vault: Path | None = None, *, record_ids=None) -> dict:
     """Check original document bytes once per path, independently of the index.
 
     A changed document is stale even if its fragment might survive. No
@@ -65,7 +65,9 @@ def source_freshness(kb, vault: Path | None = None) -> dict:
 
     records = {}
     counts = {"current": 0, "stale": 0, "missing": 0, "unverified": 0, "not_applicable": 0}
-    for rid, record in sorted(kb.state.records.items()):
+    selected = (kb.state.records if record_ids is None else
+                {rid: kb.state.records[rid] for rid in set(record_ids) if rid in kb.state.records})
+    for rid, record in sorted(selected.items()):
         checks = []
         for source in sources(record.provenance):
             expected = source.get("document_sha")

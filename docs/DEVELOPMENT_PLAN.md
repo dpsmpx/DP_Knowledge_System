@@ -1220,3 +1220,5 @@ Markdown по SHA-256 (один bounded read на путь, без довери�
 проверки остальных UI/query/report surfaces впереди. CORE-09 частичный.
 
 **CORE-09 — provenance report:** живые ревизии проверяются при каждой генерации PROVENANCE_REPORT; отдельные счётчики и статус каждой записи, индексные locator-статусы явно обозначены как последний импорт. Регрессия edit/delete без переиндексации и изменения head. Query/UI и свежесть выводов остаются открытыми.
+
+**CORE-09 — ASK:** ground-запросы маркируют поддержку и опровержение по живой ревизии, WH bindings содержат evidence_freshness. Один scoped source scan на ответ, только участвующие base records; для derived явно not_evaluated. Вердикт Белнапа не меняется, предупреждения в notes. Две регрессии: edit/delete без изменения head, scoped reads. Android UI/explicit vault, TRACE/EXPLAIN и provenance выводов остаются открытыми.

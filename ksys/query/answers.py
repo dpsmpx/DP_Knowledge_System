@@ -79,8 +79,33 @@ def belnap_and(vs) -> Verdict:
 
 
 class Answerer:
-    def __init__(self, kb):
+    def __init__(self, kb, vault=None):
         self.kb = kb
+        self.vault = vault
+
+    def _annotate_freshness(self, rows, result: QueryResult) -> None:
+        """One scoped live check per response; never alter a logical verdict."""
+        from ..export.freshness import source_freshness
+        rows = list(rows)
+        ids = {rid for row in rows for rid in row.get("records", ())}
+        checked = source_freshness(self.kb, self.vault, record_ids=ids)["records"]
+        statuses = set()
+        for row in rows:
+            if row["kind"] == "DERIVED":
+                row["source_freshness"] = "not_evaluated"
+            else:
+                by_record = {rid: checked.get(rid, {}).get("status", "unverified")
+                             for rid in row.get("records", ())}
+                row["source_freshness_by_record"] = by_record
+                row["source_freshness"] = next(
+                    (s for s in ("missing", "stale", "unverified", "current")
+                     if s in by_record.values()), "not_applicable" if by_record else "unverified")
+            statuses.add(row["source_freshness"])
+        if statuses.intersection({"missing", "stale", "unverified"}):
+            result.notes.append("Актуальность части исходных документов не подтверждена; "
+                                "требуется проверка источников. Логический статус не изменён.")
+        if "not_evaluated" in statuses:
+            result.notes.append("Актуальность источников выводимых утверждений пока не оценена.")
 
     # ------------------------------------------------------------ literal status
     def literal_status(self, lit: Literal, at=None, context=None, layer: str = "auth") -> dict:
@@ -134,6 +159,7 @@ class Answerer:
             if qualified:
                 res.notes.append("часть свидетельств ограничена во времени — см. interval; "
                                  "для оценки на дату используйте --at")
+        self._annotate_freshness(res.evidence + res.contradictions, res)
         res.answer = self._verdict_text(verdict, res)
         return res
 
@@ -153,8 +179,16 @@ class Answerer:
             key = tuple(sorted((k, v.key()) for k, v in binding.items()))
             rows.setdefault(key, set()).update(prem)
         res = QueryResult(question, "PROVEN" if rows else "UNKNOWN", "")
+        evidence = {p: self.evidence_entry(p, eng) for p in sorted({p for prem in rows.values() for p in prem})}
+        self._annotate_freshness(evidence.values(), res)
         for key, prem in sorted(rows.items()):
-            res.bindings.append({"binding": dict(key), "evidence": [short(p, eng.is_base(p)) for p in sorted(prem)]})
+            res.bindings.append({"binding": dict(key), "evidence": [short(p, eng.is_base(p)) for p in sorted(prem)],
+                                 "evidence_freshness": [
+                                     {"id": evidence[p]["id"],
+                                      "source_freshness": evidence[p]["source_freshness"],
+                                      **({"source_freshness_by_record": evidence[p]["source_freshness_by_record"]}
+                                         if "source_freshness_by_record" in evidence[p] else {})}
+                                     for p in sorted(prem)]})
         res.answer = ("; ".join(", ".join(f"{k}={v}" for k, v in b["binding"].items()) for b in res.bindings)
                       if rows else "Неизвестно: в базе нет подходящих утверждений (это не значит «нет»).")
         return res
