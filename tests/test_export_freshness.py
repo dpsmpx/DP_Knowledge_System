@@ -467,6 +467,67 @@ class ExportFreshnessTests(unittest.TestCase):
         reporter.con.commit()
         self.assertEqual("unknown", IndexedRelocation(reporter.con, self.vault).find(source)["import_scope"])
 
+    def test_cross_document_scope_survives_cancelled_import_and_root_switch(self):
+        from contextlib import closing
+        import sqlite3
+        from ksys.core.ids import digest, nfc
+        from ksys.importer.vault import import_vault
+        from ksys.export.relocation import IndexedRelocation
+
+        text = "Кофе полезен."
+        self.note.write_text(text, encoding="utf-8")
+        (self.vault / "b.md").write_text(text, encoding="utf-8")
+        ws = self.kb.ws
+        clock = FixedClock()
+        source = dict(document="historical.md", text=text, span=[0, len(text)],
+                      text_hash=digest(nfc(text).strip()))
+        journal = ws.journal_path.read_bytes()
+        import_vault(ws, self.vault, clock)
+
+        def snapshot():
+            with closing(sqlite3.connect(ws.db_path.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+                return (
+                    con.execute("SELECT key,value FROM meta WHERE key IN "
+                                "('vault_root','citation_import_scope_v1') ORDER BY key").fetchall(),
+                    con.execute("SELECT path,sha256,status FROM documents ORDER BY path").fetchall(),
+                    con.execute("SELECT id,doc,text_hash,start,end FROM fragments ORDER BY id").fetchall(),
+                )
+
+        def hint(vault):
+            with closing(sqlite3.connect(ws.db_path.resolve().as_uri() + "?mode=ro", uri=True)) as con:
+                return IndexedRelocation(con, vault).find(source)
+
+        baseline = snapshot()
+        self.assertEqual("full_walk", hint(self.vault)["import_scope"])
+        self.assertEqual(2, hint(self.vault)["verified_count"])
+        other = self.root / "other"
+        other.mkdir()
+        (other / "x.md").write_text(text, encoding="utf-8")
+        (other / "y.md").write_text(text, encoding="utf-8")
+
+        # Cancellation at the second check follows a real first-file import.
+        # Test both an incremental write and the transaction's root reset.
+        for root in (self.vault, other):
+            calls = iter((False, True))
+            with self.assertRaises(InterruptedError):
+                import_vault(ws, root, clock, force=True, cancelled=lambda: next(calls))
+            self.assertEqual(baseline, snapshot())
+            self.assertEqual("full_walk", hint(self.vault)["import_scope"])
+            self.assertEqual(2, hint(self.vault)["verified_count"])
+            self.assertEqual("unverified", hint(other)["status"])
+
+        result = import_vault(ws, self.vault, clock, max_files=1)
+        self.assertTrue(result.manifest["truncated"])
+        partial = hint(self.vault)
+        self.assertEqual("partial", partial["import_scope"])
+        self.assertEqual("unverified", partial["vault_coverage"])
+        self.assertEqual(2, partial["verified_count"])
+        import_vault(ws, other, clock)
+        self.assertEqual("unverified", hint(self.vault)["status"])
+        self.assertEqual("full_walk", hint(other)["import_scope"])
+        self.assertEqual({"x.md", "y.md"}, {c["document"] for c in hint(other)["candidates"]})
+        self.assertEqual(journal, ws.journal_path.read_bytes())
+
     def test_cross_document_utf8_cache_preserves_literal_and_rejects_oversize_early(self):
         from unittest.mock import patch
         from ksys.core.ids import digest, nfc
