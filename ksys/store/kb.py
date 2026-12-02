@@ -213,11 +213,14 @@ class KnowledgeBase:
         if self.readonly:
             raise KSError(ErrorKind.JOURNAL_ERROR, "historical snapshot is read-only")
         e = self.journal.append(op, data, note)
-        ch = self.state.apply(e)
-        if op == "schema":
-            self._load_schema()
-        da, df = self._apply_change(ch)
+        da, df = self._apply_entry(e)
         return e, da, df
+
+    def _apply_entry(self, e: Entry) -> tuple[Delta, Delta]:
+        ch = self.state.apply(e)
+        if e.op == "schema":
+            self._load_schema()
+        return self._apply_change(ch)
 
     # ------------------------------------------------------------------ language
     def formalizer(self, mode: str = "assert") -> Formalizer:
@@ -330,8 +333,14 @@ class KnowledgeBase:
         # activate in the same order as the real accept events.
         self._preflight_transition([], [n for n in nodes if not self.state.active(n.id)])
         res = CommitResult([], Delta(), Delta())
-        for data in payloads:
-            e, da, df = self._commit("accept", data, note)
+        if not payloads:
+            return res
+        if self.readonly:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "historical snapshot is read-only")
+        # Keep the historical per-node accept format, but never release
+        # the writer lock between members of a single human decision.
+        for e in self.journal.append_many("accept", payloads, note):
+            da, df = self._apply_entry(e)
             res.entries.append(e)
             res.auth.merge(da)
             res.full.merge(df)

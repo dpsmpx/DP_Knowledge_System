@@ -17,7 +17,9 @@ def _writer(path, ready, start, outcomes, key):
         outcomes.put("start-timeout")
         return
     try:
-        journal.append("label", {"key": key, "label": key})
+        journal.append_many("label", [
+            {"key": key + suffix, "label": key} for suffix in ("1", "2", "3")
+        ])
     except KSError as exc:
         outcomes.put((exc.kind.value, exc.message))
     else:
@@ -47,6 +49,24 @@ class JournalLockTests(unittest.TestCase):
             self.assertEqual(1, journal.append("label", {"key": "a", "label": "A"}).seq)
             self.assertEqual([], journal.verify())
 
+    def test_append_many_encodes_every_event_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.jsonl"
+            journal = Journal(path, FixedClock())
+            journal.append("label", {"key": "a", "label": "A"})
+            before = path.read_bytes()
+            head = journal.head
+            for invalid in (object(), "\ud800"):
+                with self.subTest(invalid=type(invalid)):
+                    with self.assertRaises((TypeError, UnicodeError)):
+                        journal.append_many("label", [
+                            {"key": "b", "label": "B"},
+                            {"key": "c", "label": invalid},
+                        ])
+                    self.assertEqual(before, path.read_bytes())
+                    self.assertEqual(head, journal.head)
+                    self.assertEqual([], journal.verify())
+
     def test_two_processes_with_same_snapshot_cannot_fork_chain(self):
         # Spawn exercises independently opened lock descriptors on all OSes.
         ctx = multiprocessing.get_context("spawn")
@@ -69,7 +89,13 @@ class JournalLockTests(unittest.TestCase):
                     process.join(10)
                     self.assertEqual(0, process.exitcode)
                 journal = Journal(path, FixedClock())
-                self.assertEqual(1, len(journal.entries()))
+                entries = journal.entries()
+                self.assertEqual(3, len(entries))
+                winner = entries[0].data["label"]
+                self.assertIn(winner, ("a", "b"))
+                self.assertEqual([winner + str(i) for i in (1, 2, 3)],
+                                 [entry.data["key"] for entry in entries])
+                self.assertEqual([1, 2, 3], [entry.seq for entry in entries])
                 self.assertEqual([], journal.verify())
             finally:
                 start.set()

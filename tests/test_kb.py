@@ -76,6 +76,24 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
         self.assertEqual([], replayed.journal.verify())
 
+    def test_multi_accept_preserves_individual_history_and_replay(self):
+        kb = self.kb
+        nodes = [parse_one(src, ksf_symbol) for src in ("f1(a)", "f2(a)", "f3(a)")]
+        result = kb.accept(nodes, note="one decision")
+        self.assertEqual([1, 2, 3], [event.seq for event in result.entries])
+        self.assertEqual(["accept"] * 3, [event.op for event in result.entries])
+        self.assertEqual(["one decision"] * 3, [event.note for event in result.entries])
+        self.assertEqual([None] + [event.id for event in result.entries[:-1]],
+                         [event.prev for event in result.entries])
+        historical = self.t.reopen(at=result.entries[0].id)
+        self.assertEqual({nodes[0].id}, set(historical.state.records))
+        with self.assertRaises(KSError):
+            historical.accept(nodes[1:])
+        fresh = self.t.reopen()
+        self.assertEqual(kb.auth.snapshot(), fresh.auth.snapshot())
+        self.assertEqual(set(kb.state.records), set(fresh.state.records))
+        self.assertEqual([], fresh.journal.verify())
+
     def test_accept_candidate_iterator_is_reused_and_format_preserved(self):
         kb = self.kb
         nodes = [parse_one(src, ksf_symbol) for src in ("f1(a)", "f2(a)")]

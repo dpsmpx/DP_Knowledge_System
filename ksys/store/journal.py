@@ -142,8 +142,20 @@ class Journal:
         return e[-1].id if e else None
 
     def append(self, op: str, data: dict, note: str | None = None, actor: str | None = None) -> Entry:
+        return self.append_many(op, [data], note, actor)[0]
+
+    def append_many(self, op: str, payloads, note: str | None = None,
+                    actor: str | None = None) -> list[Entry]:
+        """Append a sequence under one writer lock, preserving JSONL history.
+
+        Validate/encode every event before writing the first byte. This
+        serializes cooperating writers, not a power-loss-safe transaction.
+        """
         if op not in OPS:
             raise KSError(ErrorKind.JOURNAL_ERROR, f"unknown journal op {op!r}")
+        payloads = list(payloads)
+        if not payloads:
+            return []
         entries = self.entries()
         with journal_write_lock(self.path):
             # Recheck the snapshot only after obtaining the writer lock.
@@ -160,15 +172,25 @@ class Journal:
                 raise KSError(ErrorKind.JOURNAL_ERROR, "journal missing final newline; repair before append")
             seq = entries[-1].seq + 1 if entries else 1
             prev = entries[-1].id if entries else None
-            ts = self.clock.now()
             actor = actor or self.actor
-            data = json.loads(canonical_json(data))  # каноническая форма, без несериализуемого
-            e = Entry(seq, entry_id(prev, seq, ts, actor, op, data, note), prev, ts, actor, op, data, note)
-            with self.path.open("a", encoding="utf-8") as fh:
-                fh.write(canonical_json(e.to_dict()) + "\n")
+            pending = []
+            lines = []
+            for payload in payloads:
+                ts = self.clock.now()
+                data = json.loads(canonical_json(payload))
+                e = Entry(seq, entry_id(prev, seq, ts, actor, op, data, note),
+                          prev, ts, actor, op, data, note)
+                lines.append((canonical_json(e.to_dict()) + "\n").encode("utf-8"))
+                pending.append(e)
+                seq += 1
+                prev = e.id
+            # No further serialization can fail after the first write.
+            content = b"".join(lines)
+            with self.path.open("ab") as fh:
+                fh.write(content)
             self._stamp = self._file_stamp()
-            entries.append(e)
-            return e
+            entries.extend(pending)
+            return pending
 
     def verify(self) -> list[Diagnostic]:
         out = []
