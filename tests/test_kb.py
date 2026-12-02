@@ -35,6 +35,61 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(self.kb.state.authoritative(), [])
         self.assertEqual(Answerer(self.kb).ask_literals("?", [lit("is_a(python, язык)")]).status, "UNKNOWN")
 
+    def test_accept_metadata_validation_precedes_all_events(self):
+        kb = self.kb
+        nodes = [parse_one(src, ksf_symbol) for src in ("f1(a)", "f2(a)")]
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for kwargs in ({"provenance": "not a mapping"},
+                       {"provenance": {"bad": object()}},
+                       {"surface": {"a": object()}},
+                       {"candidates": [["unhashable"]]},
+                       {"reading_choice": 1},
+                       {"note": object()}):
+            with self.subTest(kwargs=kwargs):
+                with self.assertRaises(KSError) as exc:
+                    kb.accept(nodes, **kwargs)
+                self.assertEqual(ErrorKind.QUERY_ERROR, exc.exception.kind)
+                self.assertEqual([], kb.journal.entries())
+                self.assertEqual({}, kb.state.records)
+                self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+
+    def test_accept_ordered_inference_failure_precedes_first_event(self):
+        kb = self.kb
+        rule = parse_one("f3(X) :- f2(X)", ksf_symbol)
+        nodes = [parse_one(src, ksf_symbol) for src in ("f1(a)", "f2(a)")]
+        kb.accept([rule])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for layer in (kb.auth, kb.full):
+            original = layer.max_items
+            layer.max_items = 2
+            try:
+                with self.assertRaisesRegex(KSError, "inference exceeded"):
+                    kb.accept(nodes, reading_choice=("synthetic-origin", "synthetic-reading"))
+                self.assertEqual(head, kb.journal.head)
+                self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+                self.assertEqual({rule.id}, set(kb.state.records))
+                self.assertIsNone(kb.state.reading_choice("synthetic-origin"))
+            finally:
+                layer.max_items = original
+        replayed = self.t.reopen()
+        self.assertEqual(before, (replayed.auth.snapshot(), replayed.full.snapshot()))
+        self.assertEqual([], replayed.journal.verify())
+
+    def test_accept_candidate_iterator_is_reused_and_format_preserved(self):
+        kb = self.kb
+        nodes = [parse_one(src, ksf_symbol) for src in ("f1(a)", "f2(a)")]
+        result = kb.accept(nodes, candidates=iter(["synthetic-candidate"]))
+        self.assertEqual(["accept", "accept"], [e.op for e in result.entries])
+        self.assertTrue(all(e.data["candidates"] == ["synthetic-candidate"]
+                            for e in result.entries))
+        self.assertEqual([n.id for n in nodes],
+                         kb.state.accepted_candidates["synthetic-candidate"])
+        replayed = self.t.reopen()
+        self.assertEqual(kb.state.accepted_candidates, replayed.state.accepted_candidates)
+        self.assertEqual(kb.auth.snapshot(), replayed.auth.snapshot())
+        self.assertEqual([], replayed.journal.verify())
+
     def test_legacy_claim_batch_invalid_last_item_leaves_no_journal(self):
         kb = self.kb
         valid = {"node": parse_one("f1(a)", ksf_symbol),

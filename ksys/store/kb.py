@@ -278,9 +278,24 @@ class KnowledgeBase:
         except (ValueError, TypeError) as exc:
             raise KSError(ErrorKind.QUERY_ERROR, "invalid confidence") from exc
         if reading_choice is not None:
-            if (not nodes or len(reading_choice) != 2
+            if (not nodes or not isinstance(reading_choice, (tuple, list))
+                    or len(reading_choice) != 2
                     or not all(isinstance(part, str) and part for part in reading_choice)):
                 raise KSError(ErrorKind.QUERY_ERROR, "invalid reading choice")
+        if provenance is not None and (not isinstance(provenance, dict)
+                                       or not all(isinstance(k, str) for k in provenance)):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept provenance")
+        if surface is not None and (not isinstance(surface, dict)
+                                    or not all(isinstance(k, str) and isinstance(v, str)
+                                               for k, v in surface.items())):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept surface")
+        try:
+            candidate_ids = list(candidates)
+        except TypeError as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept candidates") from exc
+        if isinstance(candidates, (str, bytes, dict)) or not all(
+                isinstance(cid, str) and cid for cid in candidate_ids):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept candidates")
         for n in nodes:
             errs = [d for d in check_node(n) if d.severity == Severity.ERROR]
             if errs:
@@ -289,10 +304,10 @@ class KnowledgeBase:
                 raise KSError(ErrorKind.LOGIC_ERROR,
                               f"{n.id} was rejected by human decision {self.state.rejected[n.id]}; "
                               "a new explicit decision (override_rejection) is required")
-        res = CommitResult([], Delta(), Delta())
+        payloads = []
         for index, n in enumerate(nodes):
             data = {"node": n.to_dict(), "role": n.TYPE, "provenance": provenance or {"source_type": "human_input"},
-                    "confidence": confidence, "candidates": list(candidates)}
+                    "confidence": confidence, "candidates": candidate_ids}
             if index == 0 and reading_choice is not None:
                 # The choice becomes visible only if this accept event replays.
                 # A rejected/invalid acceptance must not leave an orphan resolve.
@@ -304,6 +319,18 @@ class KnowledgeBase:
                 data["surface"] = dict(sorted(surface.items()))
             if override_rejection:
                 data["override_rejection"] = True
+            try:
+                # Match the journal's canonical JSON representation before
+                # any event can be appended, including the last node.
+                canonical_json({"data": data, "note": note})
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid accept metadata") from exc
+            payloads.append(data)
+        # Existing active nodes only gain provenance; inactive/new nodes
+        # activate in the same order as the real accept events.
+        self._preflight_transition([], [n for n in nodes if not self.state.active(n.id)])
+        res = CommitResult([], Delta(), Delta())
+        for data in payloads:
             e, da, df = self._commit("accept", data, note)
             res.entries.append(e)
             res.auth.merge(da)
@@ -564,9 +591,14 @@ class KnowledgeBase:
         except (TypeError, ValueError, RecursionError) as exc:
             raise KSError(ErrorKind.QUERY_ERROR, "invalid replacement provenance") from exc
 
+        self._preflight_transition(targets, nodes)
+        return prov
+
+    def _preflight_transition(self, targets: list[str], nodes: list[Node]) -> None:
+        """Simulate removals and ordered activations without changing live engines."""
         old = [self.state.records[target].node for target in targets]
         if not any(isinstance(node, (Rule, Fact, Claim)) for node in old + nodes):
-            return prov
+            return
         # A lazy full layer must be checked too, but do not materialize it
         # permanently just because a replacement was attempted.
         previous_full = self._full
@@ -589,7 +621,6 @@ class KnowledgeBase:
                 del trial
         finally:
             self._full = previous_full
-        return prov
 
     def revise(self, target: str, new_node: Node, reason: str | None = None, provenance: dict | None = None,
                confidence: str | None = None) -> CommitResult:
