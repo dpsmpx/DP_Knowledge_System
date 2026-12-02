@@ -320,6 +320,13 @@ def import_vault(ws: Workspace, vault: Path, clock: Clock, analyzer: Analyzer | 
         con.rollback()
         con.close()
         raise InterruptedError("Vault import cancelled")
+    # Last successful import scope, not a claim that the live vault is complete.
+    # Commit atomically with the disposable index; cancellation keeps prior scope.
+    scope = ("partial" if truncated or unreadable_directories or include is not None
+             or any(e["status"] != "PARSED" or e.get("errors") for e in entries)
+             else "filtered" if only_extensions is not None or skip_hidden
+             or max_bytes is not None or not reconcile_missing else "full_walk")
+    set_meta(con, "citation_import_scope_v1", scope)
     con.execute("COMMIT")
     manifest = build_manifest(entries, versions, clock.now())
     manifest["truncated"] = truncated

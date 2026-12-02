@@ -25,13 +25,19 @@ class IndexedRelocation:
         self.skip_hidden = skip_hidden
         self.root = None
         self.cache = {}
+        self.buckets = {}
         self.queries = 0
+        self.import_scope = "unknown"
         try:
             if vault is not None:
                 root = vault.resolve()
                 row = con.execute("SELECT value FROM meta WHERE key='vault_root'").fetchone()
                 if root.is_dir() and row and row[0] == str(root):
                     self.root = root
+                    scope = con.execute(
+                        "SELECT value FROM meta WHERE key='citation_import_scope_v1'").fetchone()
+                    if scope and scope[0] in ("partial", "filtered", "full_walk"):
+                        self.import_scope = scope[0]
         except (OSError, ValueError, RuntimeError, sqlite3.Error):
             pass
 
@@ -70,23 +76,30 @@ class IndexedRelocation:
     def find(self, source: dict) -> dict:
         result = {"status": "unverified", "scope": "indexed_other_documents",
                   "limited": True, "verified_count": 0, "candidates": [],
-                  "navigation_authorized": False}
-        if self.root is None or self.queries >= MAX_RELOCATION_QUERIES:
+                  "navigation_authorized": False,
+                  "import_scope": self.import_scope, "vault_coverage": "unverified"}
+        if self.root is None:
             return result
         try:
             if (_span_status("", source) == "unverified"
                     or not isinstance(source.get("document"), str)
                     or len(source["text"].encode("utf-8")) > MAX_RELOCATION_BYTES):
                 return result
-            self.queries += 1
-            # Bound the raw hash bucket before filtering (even collisions or
-            # huge duplicate groups cannot cause an unbounded result scan).
-            rows = self.con.execute(
-                "SELECT f.doc, f.id, f.start, f.end, d.sha256, d.status, f.text=? "
-                "FROM fragments f INDEXED BY fragments_text_hash "
-                "LEFT JOIN documents d ON d.path=f.doc WHERE f.text_hash=? "
-                "ORDER BY f.rowid LIMIT ?",
-                (source["text"], source["text_hash"], MAX_RELOCATION_ROWS + 1)).fetchall()
+            # Cache by both hash and literal text: distinct historical paths
+            # still exclude their own document independently.
+            bucket = (source["text_hash"], source["text"])
+            if bucket not in self.buckets:
+                if self.queries >= MAX_RELOCATION_QUERIES:
+                    return result
+                self.queries += 1
+                # Bound raw rows before filtering even large duplicate groups.
+                self.buckets[bucket] = self.con.execute(
+                    "SELECT f.doc, f.id, f.start, f.end, d.sha256, d.status, f.text=? "
+                    "FROM fragments f INDEXED BY fragments_text_hash "
+                    "LEFT JOIN documents d ON d.path=f.doc WHERE f.text_hash=? "
+                    "ORDER BY f.rowid LIMIT ?",
+                    (source["text"], source["text_hash"], MAX_RELOCATION_ROWS + 1)).fetchall()
+            rows = self.buckets[bucket]
         except (sqlite3.Error, TypeError, ValueError, OverflowError):
             return result
         limited = len(rows) > MAX_RELOCATION_ROWS

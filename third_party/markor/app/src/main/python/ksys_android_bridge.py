@@ -1635,7 +1635,8 @@ def editor_source_records(workspace_dir: str, relative_path: str, markdown: str,
 def _mobile_relocation_hint(finder, source):
     """Only display metadata; never expose candidate navigation coordinates."""
     result = {"status": "unverified", "limited": True, "verified_count": 0,
-              "paths": [], "navigation_authorized": False}
+              "paths": [], "navigation_authorized": False,
+              "import_scope": "unknown", "vault_coverage": "unverified"}
     try:
         _validate_note_input(source.get("document"), "")
     except ValueError:
@@ -1644,6 +1645,7 @@ def _mobile_relocation_hint(finder, source):
         hint = finder.find(source)
         result.update(status=hint["status"], limited=hint["limited"],
                       verified_count=hint["verified_count"],
+                      import_scope=hint["import_scope"],
                       paths=sorted({c["document"][:500] for c in hint["candidates"]}))
     return result
 

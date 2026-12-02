@@ -434,6 +434,39 @@ class ExportFreshnessTests(unittest.TestCase):
         self.assertEqual("unverified", IndexedRelocation(reporter.con, self.root).find(provenance)["status"])
         self.assertEqual(head, self.kb.state.head)
 
+    def test_cross_document_bucket_cache_and_last_import_scope(self):
+        from unittest.mock import patch
+        from ksys.source.markdown import parse_document
+        from ksys.importer.vault import import_vault
+        from ksys.export.reports import Reporter
+        from ksys.export.relocation import IndexedRelocation
+        original = "Кофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[0]
+        source = dict(self.prov, fragment_id=leaf.id, span=list(leaf.span),
+                      text=leaf.text, text_hash=leaf.text_hash)
+        self.note.write_bytes(original.encode())
+        (self.vault / "b.md").write_bytes(original.encode())
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        with patch("ksys.export.relocation.MAX_RELOCATION_QUERIES", 1):
+            finder = IndexedRelocation(reporter.con, self.vault)
+            first = finder.find(source)
+            second = finder.find(dict(source, document="b.md"))
+            self.assertEqual(["b.md"], [c["document"] for c in first["candidates"]])
+            self.assertEqual(["a.md"], [c["document"] for c in second["candidates"]])
+            self.assertEqual(1, finder.queries)
+            self.assertEqual("full_walk", first["import_scope"])
+            self.assertEqual("unverified", first["vault_coverage"])
+        import_vault(self.kb.ws, self.vault, FixedClock(), include={"a.md"})
+        self.assertEqual("partial", IndexedRelocation(reporter.con, self.vault).find(source)["import_scope"])
+        import_vault(self.kb.ws, self.vault, FixedClock(), only_extensions={".md"},
+                     skip_hidden=True, reconcile_missing=False)
+        self.assertEqual("filtered", IndexedRelocation(reporter.con, self.vault).find(source)["import_scope"])
+        reporter.con.execute("DELETE FROM meta WHERE key='citation_import_scope_v1'")
+        reporter.con.commit()
+        self.assertEqual("unknown", IndexedRelocation(reporter.con, self.vault).find(source)["import_scope"])
+
     def test_cross_document_search_limits_and_external_symlinks(self):
         from unittest.mock import patch
         from ksys.source.markdown import parse_document
