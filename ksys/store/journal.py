@@ -98,8 +98,15 @@ class Journal:
         entries = self.entries()
         # Detect already-completed external changes, including another
         # instance's append. This is not an interprocess lock.
-        if self._file_stamp() != self._stamp:
-            raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed since read; reopen")
+        current = self._file_stamp()
+        if current != self._stamp:
+            # Android confirmation initializes the workspace only after a
+            # read-only preview. Missing -> empty is the same journal head;
+            # no existing journal replacement or nonempty creation is allowed.
+            initialized_empty = (self._stamp is None and not entries
+                                 and current is not None and current[2] == 0)
+            if not initialized_empty:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed since read; reopen")
         if not self._terminated:
             raise KSError(ErrorKind.JOURNAL_ERROR, "journal missing final newline; repair before append")
         seq = entries[-1].seq + 1 if entries else 1

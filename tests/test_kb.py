@@ -976,6 +976,54 @@ class VersioningTests(unittest.TestCase):
                 self.assertEqual(1, len(journal.entries()))
                 self.assertEqual([], journal.verify())
 
+    def test_read_only_missing_journal_can_be_initialized_before_append(self):
+        from ksys.store.journal import Journal
+        t = TempKB()
+        self.addCleanup(t.close)
+        path = t.ws.journal_path
+        path.unlink()
+        journal = Journal(path, t.clock)
+        self.assertIsNone(journal.head)
+        self.assertFalse(path.exists())
+        t.ws.init()
+        self.assertEqual(b"", path.read_bytes())
+        event = journal.append("label", {"key": "a", "label": "A"})
+        self.assertEqual(1, event.seq)
+        self.assertIsNone(event.prev)
+        t.ws.init()
+        fresh = Journal(path, t.clock)
+        self.assertEqual([event], fresh.entries())
+        self.assertEqual([], fresh.verify())
+
+    def test_missing_journal_snapshot_rejects_nonempty_creation(self):
+        from ksys.store.journal import Journal
+        t = TempKB()
+        self.addCleanup(t.close)
+        path = t.ws.journal_path
+        path.unlink()
+        stale = Journal(path, t.clock)
+        self.assertIsNone(stale.head)
+        writer = Journal(path, t.clock)
+        writer.append("label", {"key": "a", "label": "A"})
+        before = path.read_bytes()
+        with self.assertRaisesRegex(KSError, "journal changed since read"):
+            stale.append("label", {"key": "b", "label": "B"})
+        self.assertEqual(before, path.read_bytes())
+
+    def test_existing_empty_journal_snapshot_rejects_replacement(self):
+        from ksys.store.journal import Journal
+        t = TempKB()
+        self.addCleanup(t.close)
+        path = t.ws.journal_path
+        journal = Journal(path, t.clock)
+        self.assertIsNone(journal.head)
+        replacement = path.with_name("replacement.jsonl")
+        replacement.write_bytes(b"")
+        replacement.replace(path)
+        with self.assertRaisesRegex(KSError, "journal changed since read"):
+            journal.append("label", {"key": "a", "label": "A"})
+        self.assertEqual(b"", path.read_bytes())
+
     def test_stale_writer_rejected_without_appending(self):
         t = TempKB()
         self.addCleanup(t.close)
