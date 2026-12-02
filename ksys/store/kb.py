@@ -547,6 +547,50 @@ class KnowledgeBase:
         e, da, df = self._commit("retract", {"target": target, "reason": reason})
         return CommitResult([e], da, df, self._decision_impact(da))
 
+    def _prepare_replacement(self, targets: list[str], nodes: list[Node],
+                             provenance: dict | None) -> dict:
+        """Check replacement metadata and inference execution before append.
+
+        Preserve the existing human conflict policy: revision may explicitly
+        correct an old assertion. Remove old supports before adding successors,
+        in the same order as _apply_change, on isolated engines only.
+        """
+        if provenance is not None and (not isinstance(provenance, dict)
+                                       or not all(isinstance(k, str) for k in provenance)):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid replacement provenance")
+        prov = provenance or {"source_type": "human_input"}
+        try:
+            canonical_json(prov)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid replacement provenance") from exc
+
+        old = [self.state.records[target].node for target in targets]
+        if not any(isinstance(node, (Rule, Fact, Claim)) for node in old + nodes):
+            return prov
+        # A lazy full layer must be checked too, but do not materialize it
+        # permanently just because a replacement was attempted.
+        previous_full = self._full
+        try:
+            for current, eligible in ((self.auth, (Rule, Fact)),
+                                      (self.full, (Rule, Fact, Claim))):
+                if not any(isinstance(node, eligible) for node in old + nodes):
+                    continue
+                trial = current.fork()
+                for target, node in zip(targets, old):
+                    if isinstance(node, Rule):
+                        trial.remove_rule(target)
+                    elif isinstance(node, eligible):
+                        trial.remove_base(node.assertion.id, target)
+                for node in nodes:
+                    if isinstance(node, Rule):
+                        trial.add_rule(node.id, node)
+                    elif isinstance(node, eligible):
+                        trial.add_base(node.assertion, node.id)
+                del trial
+        finally:
+            self._full = previous_full
+        return prov
+
     def revise(self, target: str, new_node: Node, reason: str | None = None, provenance: dict | None = None,
                confidence: str | None = None) -> CommitResult:
         target = self.resolve_id(target)
@@ -563,9 +607,9 @@ class KnowledgeBase:
         errs = [d for d in check_node(new_node) if d.severity == Severity.ERROR]
         if errs:
             raise KSError(errs[0].kind, errs[0].message)
+        prov = self._prepare_replacement([target], [new_node], provenance)
         e, da, df = self._commit("revise", {"target": target, "node": new_node.to_dict(), "reason": reason,
-                                            "provenance": provenance or {"source_type": "human_input"},
-                                            "confidence": confidence})
+                                            "provenance": prov, "confidence": confidence})
         return CommitResult([e], da, df, self._decision_impact(da))
 
     def split(self, target: str, new_nodes: list[Node], reason: str | None = None,
@@ -583,9 +627,10 @@ class KnowledgeBase:
             errors = [d for d in check_node(node) if d.severity == Severity.ERROR]
             if errors:
                 raise KSError(errors[0].kind, errors[0].message)
+        prov = self._prepare_replacement([target], new_nodes, provenance)
         e, da, df = self._commit("split", {
             "target": target, "nodes": [node.to_dict() for node in new_nodes],
-            "reason": reason, "provenance": provenance or {"source_type": "human_input"},
+            "reason": reason, "provenance": prov,
         })
         return CommitResult([e], da, df, self._decision_impact(da))
 
@@ -606,9 +651,10 @@ class KnowledgeBase:
         errors = [d for d in check_node(new_node) if d.severity == Severity.ERROR]
         if errors:
             raise KSError(errors[0].kind, errors[0].message)
+        prov = self._prepare_replacement(targets, [new_node], provenance)
         e, da, df = self._commit("merge", {
             "targets": targets, "node": new_node.to_dict(), "reason": reason,
-            "provenance": provenance or {"source_type": "human_input"},
+            "provenance": prov,
         })
         return CommitResult([e], da, df, self._decision_impact(da))
 

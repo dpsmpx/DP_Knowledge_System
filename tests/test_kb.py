@@ -570,6 +570,72 @@ class ReasoningScenarioTests(unittest.TestCase):
         self.assertEqual(old.id, reopened.state.records[fresh.id].supersedes[0])
         self.assertEqual([], reopened.journal.verify())
 
+    def test_replacement_provenance_failure_does_not_append(self):
+        kb = self.kb
+        old, second, fresh, other = [parse_one(src, ksf_symbol) for src in
+                                     ("f1(a)", "f1(b)", "f2(a)", "f2(b)")]
+        kb.accept([old, second])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for op, args in ((kb.revise, (old.id, fresh)),
+                         (kb.split, (old.id, [fresh, other])),
+                         (kb.merge_records, ([old.id, second.id], fresh))):
+            for provenance in ("invalid", {"bad": object()}, {1: "not a string key"}):
+                with self.subTest(op=op.__name__, provenance=provenance):
+                    with self.assertRaisesRegex(KSError, "invalid replacement provenance"):
+                        op(*args, provenance=provenance)
+                    self.assertEqual(head, kb.journal.head)
+                    self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+                    self.assertTrue(kb.state.active(old.id))
+                    self.assertTrue(kb.state.active(second.id))
+                    self.assertNotIn(fresh.id, kb.state.records)
+        self.assertEqual([], kb.journal.verify())
+
+    def test_replacement_inference_failure_keeps_original_records(self):
+        kb = self.kb
+        old, second, fresh, other = [parse_one(src, ksf_symbol) for src in
+                                     ("f1(a)", "f1(b)", "f2(a)", "f2(b)")]
+        kb.accept([old, second] + [parse_one(src, ksf_symbol) for src in
+                                  ("f3(X) :- f2(X)", "f4(X) :- f2(X)")])
+        head = kb.journal.head
+        before = (kb.auth.snapshot(), kb.full.snapshot())
+        for layer in (kb.auth, kb.full):
+            previous_limit = layer.max_items
+            layer.max_items = 2
+            try:
+                for op, args in ((kb.revise, (old.id, fresh)),
+                                 (kb.split, (old.id, [fresh, other])),
+                                 (kb.merge_records, ([old.id, second.id], fresh))):
+                    with self.subTest(op=op.__name__, layer=layer):
+                        with self.assertRaisesRegex(KSError, "inference exceeded"):
+                            op(*args)
+                        self.assertEqual(head, kb.journal.head)
+                        self.assertEqual(before, (kb.auth.snapshot(), kb.full.snapshot()))
+                        self.assertTrue(kb.state.active(old.id))
+                        self.assertTrue(kb.state.active(second.id))
+                        self.assertNotIn(fresh.id, kb.state.records)
+            finally:
+                layer.max_items = previous_limit
+        reopened = self.t.reopen()
+        self.assertEqual(before, (reopened.auth.snapshot(), reopened.full.snapshot()))
+        self.assertEqual([], reopened.journal.verify())
+
+    def test_replacement_removes_old_support_before_adding_successor(self):
+        kb = self.kb
+        old = parse_one("f1(a)", ksf_symbol)
+        fresh = parse_one("not f1(a)", ksf_symbol)
+        kb.accept([old])
+        kb.auth.max_items = 1
+        self.assertIsNone(kb._full)
+        result = kb.revise(old.id, fresh)
+        self.assertEqual(1, len(result.entries))
+        self.assertIsNone(kb._full)
+        self.assertFalse(kb.state.active(old.id))
+        self.assertTrue(kb.state.active(fresh.id))
+        self.assertNotIn(old.assertion.id, kb.auth.items)
+        self.assertIn(fresh.assertion.id, kb.auth.items)
+        self.assertEqual(kb.auth.snapshot(), self.t.reopen().auth.snapshot())
+
     def test_revision_cannot_reactivate_an_obsolete_predecessor(self):
         kb = self.kb
         first = parse_one("f1(a)", ksf_symbol)
