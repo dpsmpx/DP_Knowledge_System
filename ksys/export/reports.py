@@ -21,6 +21,7 @@ from ..query.answers import Answerer
 from ..query.hypothesis import HypothesisEngine
 from ..store.db import connect
 from .freshness import source_freshness
+from .relocation import IndexedRelocation
 
 REVIEW_KINDS = {K.CLAIM.value, K.RULE.value, K.DEFINITION.value, K.HYPOTHESIS.value, K.OPINION.value,
                 K.PREFERENCE.value, K.DECISION.value, K.EVENT.value, K.PLAN.value, K.PROCEDURE.value,
@@ -392,8 +393,12 @@ class Reporter:
         no_prov = [r.id for r in st.authoritative() if not r.provenance]
         no_just = [a for a in kb.auth.items if not kb.auth.is_base(a) and not kb.auth.by_concl.get(a)]
         chain = kb.journal.verify()
+        configured = kb.ws.config().get("vault")
+        vault = kb.ws.root / configured if isinstance(configured, str) and configured else None
+        relocation = IndexedRelocation(self.con, vault)
         freshness = source_freshness(kb, include_spans=True,
-                                     indexed_context=self._indexed_citation_context)
+                                     indexed_context=self._indexed_citation_context,
+                                     indexed_relocation=relocation.find)
         lines = ["# PROVENANCE_REPORT", ""] + self.header
         lines += ["## Актуальность живых источников", "",
                   "Проверка SHA-256 документа, независимо от индекса. "
@@ -438,6 +443,18 @@ class Reporter:
                   "с сохранённым при рассмотрении кандидата; unverified — нет совместимого отпечатка. "
                   "Не является проверкой смысла или соседнего текста.", ""]
         lines += _table(["статус сохранённого контекста", "источников"], sorted(saved_counts.items()))
+        cross_counts = Counter(check["cross_document"]["status"]
+                               for record in freshness["records"].values()
+                               for check in record["sources"])
+        limited = sum(bool(check["cross_document"].get("limited"))
+                      for record in freshness["records"].values()
+                      for check in record["sources"])
+        lines += ["", "## Междокументные кандидаты из индекса", "",
+                  "Для stale/missing: дословный span в другом индексированном документе "
+                  "с совпадающим живым SHA-256. Это ограниченный поиск, не глобальная уникальность, "
+                  "не подтверждение переноса и не разрешение навигации.",
+                  f"Неполных или недоступных проверок: {limited}.", ""]
+        lines += _table(["статус поиска в индексе", "источников"], sorted(cross_counts.items()))
         lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
@@ -460,13 +477,15 @@ class Reporter:
             fragments = ",".join(check["fragment_status"] for check in checks)
             contexts = ",".join(check["indexed_context_status"] for check in checks)
             saved = ",".join(check["saved_context_status"] for check in checks)
+            cross = ",".join(check["cross_document"]["status"] for check in checks)
             lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
                          f"[source_freshness={freshness['records'][rec.id]['status']}] "
                          f"[source_spans={spans or 'not_applicable'}] "
                          f"[citation_locations={locations or 'not_applicable'}] "
                          f"[citation_fragments={fragments or 'not_applicable'}] "
                          f"[citation_contexts={contexts or 'not_applicable'}] "
-                         f"[saved_contexts={saved or 'not_applicable'}] {rec.node.ksf()} ← "
+                         f"[saved_contexts={saved or 'not_applicable'}] "
+                         f"[cross_document={cross or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

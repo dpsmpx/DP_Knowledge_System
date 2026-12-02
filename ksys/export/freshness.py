@@ -119,7 +119,7 @@ def _check_fragment_boundaries(document: str, text: str, sources, checks: dict,
 
 
 def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_spans=False,
-                     indexed_context=None) -> dict:
+                     indexed_context=None, indexed_relocation=None) -> dict:
     """Check original document bytes once per path, independently of the index.
 
     A changed document is stale even if its fragment might survive. No
@@ -222,6 +222,9 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
                                                           "candidate_fragment_id": None,
                                                           "indexed_context_status": "unverified",
                                                           "saved_context_status": "unverified"}))
+            if indexed_relocation is not None:
+                check["cross_document"] = (indexed_relocation(source) if state in ("stale", "missing")
+                                           else {"status": "not_requested"})
             checks.append(check)
         statuses = {check["status"] for check in checks}
         status = next((s for s in ("missing", "stale", "unverified", "current") if s in statuses),

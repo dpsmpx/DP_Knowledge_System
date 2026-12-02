@@ -396,6 +396,76 @@ class ExportFreshnessTests(unittest.TestCase):
         self.note.write_bytes((original + "Дополнение.").encode("utf-8"))
         self.assertIsNone(capture_context(self.vault, source))
 
+    def test_cross_document_hints_verify_live_indexed_spans_and_never_relocate(self):
+        from ksys.source.markdown import parse_document
+        from ksys.importer.vault import import_vault
+        from ksys.export.reports import Reporter
+        from ksys.export.relocation import IndexedRelocation
+        original = "Кофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[0]
+        self.note.write_bytes(original.encode())
+        provenance = dict(self.prov, document_sha=hashlib.sha256(original.encode()).hexdigest(),
+                          fragment_id=leaf.id, span=list(leaf.span), text=leaf.text,
+                          text_hash=leaf.text_hash)
+        self.kb.accept([self.kb.state.records[self.rid].node], provenance=provenance)
+        head = self.kb.state.head
+        self.note.unlink()
+        (self.vault / "b.md").write_bytes(original.encode())
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        def search():
+            finder = IndexedRelocation(reporter.con, self.vault)
+            return finder.find(provenance)
+        found = search()
+        self.assertEqual("one_verified_indexed_span", found["status"])
+        self.assertEqual("b.md", found["candidates"][0]["document"])
+        self.assertFalse(found["navigation_authorized"])
+        self.assertIn("one_verified_indexed_span", reporter.provenance_report())
+        (self.vault / "c.md").write_bytes(original.encode())
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        self.assertEqual("multiple_verified_indexed_spans", search()["status"])
+        (self.vault / "b.md").write_bytes(b"changed")
+        (self.vault / "c.md").unlink()
+        result = search()
+        self.assertEqual("no_verified_indexed_span", result["status"])
+        self.assertTrue(result["limited"])
+        self.assertEqual([], result["candidates"])
+        self.assertEqual("unverified", IndexedRelocation(reporter.con, self.root).find(provenance)["status"])
+        self.assertEqual(head, self.kb.state.head)
+
+    def test_cross_document_search_limits_and_external_symlinks(self):
+        from unittest.mock import patch
+        from ksys.source.markdown import parse_document
+        from ksys.importer.vault import import_vault
+        from ksys.export.reports import Reporter
+        from ksys.export.relocation import IndexedRelocation
+        original = "Кофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[0]
+        source = dict(self.prov, fragment_id=leaf.id, span=list(leaf.span),
+                      text=leaf.text, text_hash=leaf.text_hash)
+        for name in ("b.md", "c.md", "d.md"):
+            (self.vault / name).write_bytes(original.encode())
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        reporter = Reporter(self.kb, None)
+        self.addCleanup(reporter.con.close)
+        with patch("ksys.export.relocation.MAX_RELOCATION_ROWS", 1):
+            result = IndexedRelocation(reporter.con, self.vault).find(source)
+            self.assertTrue(result["limited"])
+            self.assertEqual(1, result["verified_count"])
+        with patch("ksys.export.relocation.MAX_RELOCATION_FILES", 0):
+            self.assertEqual(0, IndexedRelocation(reporter.con, self.vault).find(source)["verified_count"])
+        with patch("ksys.export.relocation.MAX_RELOCATION_QUERIES", 0):
+            self.assertEqual("unverified", IndexedRelocation(reporter.con, self.vault).find(source)["status"])
+        external = self.root / "private.md"
+        external.write_bytes(original.encode())
+        path = self.vault / "b.md"
+        path.unlink()
+        path.symlink_to(external)
+        result = IndexedRelocation(reporter.con, self.vault).find(source)
+        self.assertTrue(result["limited"])
+        self.assertEqual({"c.md", "d.md"}, {c["document"] for c in result["candidates"]})
+
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"
         m = export_jsonl(self.kb, target)
