@@ -533,13 +533,19 @@ class KnowledgeBase:
             surface = self.formalizer("import").formalize(text.strip(), origin).interpretations[0].surface
         except (KSError, IndexError):
             surface = {}
+        provenance = {
+            "source_type": "vault_note", "document": doc, "document_sha": sha, "fragment_id": origin,
+            "locator": loc, "span": [s, e], "text": text, "text_hash": th,
+            "extraction": {"method": "cnl", "grammar_version": GRAMMAR_VERSION,
+                           "parser_version": PARSER_VERSION, "reading_id": rid}}
+        configured = self.ws.config().get("vault")
+        if isinstance(configured, str) and configured:
+            from ..source.context import capture_context
+            snapshot = capture_context(self.ws.root / configured, provenance)
+            if snapshot is not None:
+                provenance["context_snapshot"] = snapshot
         return {"id": cid, "origin": origin, "reading_id": rid, "nodes": [node_from_dict(n) for n in json.loads(nodes)],
-                "surface": surface,
-                "paraphrase": para, "provenance": {
-                    "source_type": "vault_note", "document": doc, "document_sha": sha, "fragment_id": origin,
-                    "locator": loc, "span": [s, e], "text": text, "text_hash": th,
-                    "extraction": {"method": "cnl", "grammar_version": GRAMMAR_VERSION,
-                                   "parser_version": PARSER_VERSION, "reading_id": rid}}}
+                "surface": surface, "paraphrase": para, "provenance": provenance}
 
     def accept_candidate(self, cand_id: str, *, role: str | None = None, confidence: str | None = None,
                          edited: list | None = None, note: str | None = None, select=None) -> CommitResult:

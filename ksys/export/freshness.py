@@ -76,6 +76,7 @@ def _check_fragment_boundaries(document: str, text: str, sources, checks: dict,
         check["fragment_status"] = "unverified"
         check["candidate_fragment_id"] = None
         check["indexed_context_status"] = "unverified"
+        check["saved_context_status"] = "unverified"
     if len(text) > MAX_FRAGMENT_PARSE_CHARS:
         return
     suffix = PurePosixPath(document).suffix.lower()
@@ -106,6 +107,8 @@ def _check_fragment_boundaries(document: str, text: str, sources, checks: dict,
         check["candidate_fragment_id"] = fragment.id
         check["fragment_status"] = ("same_fragment_id" if fragment.id == source["fragment_id"]
                                     else "different_fragment_id")
+        from ..source.context import compare_context
+        check["saved_context_status"] = compare_context(source, fragment)
         if indexed_context is not None:
             historical = indexed_context(source)
             if historical is not None:
@@ -217,7 +220,8 @@ def source_freshness(kb, vault: Path | None = None, *, record_ids=None, include_
                                                           "candidate_span": None,
                                                           "fragment_status": "unverified",
                                                           "candidate_fragment_id": None,
-                                                          "indexed_context_status": "unverified"}))
+                                                          "indexed_context_status": "unverified",
+                                                          "saved_context_status": "unverified"}))
             checks.append(check)
         statuses = {check["status"] for check in checks}
         status = next((s for s in ("missing", "stale", "unverified", "current") if s in statuses),

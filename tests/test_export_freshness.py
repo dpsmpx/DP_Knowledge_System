@@ -342,6 +342,60 @@ class ExportFreshnessTests(unittest.TestCase):
         reporter.con.commit()
         self.assertIsNone(reporter._indexed_citation_context(source))
 
+    def test_saved_context_survives_reindex_and_journal_replay(self):
+        from ksys.importer.vault import import_vault
+        from ksys.importer.language_analyzer import LanguageAnalyzer
+        from ksys.store.db import connect
+        from ksys.export.reports import Reporter
+        original = "# Преимущества\n\nКофе полезен.\n"
+        self.note.write_bytes(original.encode("utf-8"))
+        import_vault(self.kb.ws, self.vault, FixedClock(),
+                     LanguageAnalyzer(self.kb.lexicon, self.kb.state))
+        con = connect(self.kb.ws.db_path)
+        try:
+            cid = con.execute("SELECT id FROM candidates ORDER BY id LIMIT 1").fetchone()[0]
+        finally:
+            con.close()
+        preview = self.kb.candidate(cid)
+        self.assertIn("context_snapshot", preview["provenance"])
+        self.assertNotIn("Преимущества", json.dumps(preview["provenance"]["context_snapshot"],
+                                                     ensure_ascii=False))
+        self.kb.accept_candidate(cid, role="fact")
+        rid = preview["nodes"][0].id
+        # The preview may be a Claim; find the accepted record by candidate origin.
+        rec = next(r for r in self.kb.state.records.values()
+                   if any(p.get("context_snapshot") for p in r.provenance))
+        rid = rec.id
+        head = self.kb.state.head
+        self.note.write_bytes(original.replace("Преимущества", "Ошибки").encode("utf-8"))
+        import_vault(self.kb.ws, self.vault, FixedClock())
+        reopened = KnowledgeBase(self.kb.ws, FixedClock(), use_cache=False)
+        result = source_freshness(reopened, include_spans=True)["records"][rid]["sources"][-1]
+        self.assertEqual("changed_saved_context", result["saved_context_status"])
+        self.assertEqual("unverified", result["indexed_context_status"])
+        self.assertEqual("stale", result["status"])
+        self.assertEqual(head, reopened.state.head)
+        self.assertEqual([], reopened.journal.verify())
+        reporter = Reporter(reopened, None)
+        self.addCleanup(reporter.con.close)
+        self.assertIn("changed_saved_context", reporter.provenance_report())
+
+    def test_capture_requires_exact_live_revision_and_supported_version(self):
+        from ksys.source.context import capture_context, compare_context
+        from ksys.source.markdown import parse_document
+        original = "# Тема\n\nКофе полезен.\n"
+        leaf = parse_document("a.md", original).fragments[-1]
+        self.note.write_bytes(original.encode("utf-8"))
+        source = dict(self.prov, document_sha=hashlib.sha256(original.encode("utf-8")).hexdigest(),
+                      fragment_id=leaf.id, span=list(leaf.span), text=leaf.text, text_hash=leaf.text_hash)
+        snapshot = capture_context(self.vault, source)
+        self.assertIsNotNone(snapshot)
+        self.assertEqual("same_saved_context", compare_context(dict(source, context_snapshot=snapshot), leaf))
+        self.assertEqual("unverified", compare_context(dict(source, context_snapshot=dict(snapshot, version=2)), leaf))
+        self.assertIsNone(capture_context(self.vault, dict(source, span=[0, len(leaf.text)])))
+        self.note.write_bytes((original + "Дополнение.").encode("utf-8"))
+        self.assertIsNone(capture_context(self.vault, source))
+
     def test_edit_and_delete_without_index_rebuild(self):
         target = self.root / "export"
         m = export_jsonl(self.kb, target)

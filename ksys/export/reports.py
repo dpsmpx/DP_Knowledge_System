@@ -430,6 +430,14 @@ class Reporter:
                   "глубины и пути заголовков с индексом принятой ревизии. Индекс не авторитетен; "
                   "при отсутствии точной исторической строки — unverified. Смысл и соседние фразы не проверены.", ""]
         lines += _table(["статус контекста", "источников"], sorted(context_counts.items()))
+        saved_counts = Counter(check["saved_context_status"]
+                               for record in freshness["records"].values()
+                               for check in record["sources"])
+        lines += ["", "## Контекст, сохранённый в provenance решения", "",
+                  "same_saved_context / changed_saved_context — сравнение структурного отпечатка "
+                  "с сохранённым при рассмотрении кандидата; unverified — нет совместимого отпечатка. "
+                  "Не является проверкой смысла или соседнего текста.", ""]
+        lines += _table(["статус сохранённого контекста", "источников"], sorted(saved_counts.items()))
         lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
@@ -451,12 +459,14 @@ class Reporter:
             locations = ",".join(check["location_status"] for check in checks)
             fragments = ",".join(check["fragment_status"] for check in checks)
             contexts = ",".join(check["indexed_context_status"] for check in checks)
+            saved = ",".join(check["saved_context_status"] for check in checks)
             lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
                          f"[source_freshness={freshness['records'][rec.id]['status']}] "
                          f"[source_spans={spans or 'not_applicable'}] "
                          f"[citation_locations={locations or 'not_applicable'}] "
                          f"[citation_fragments={fragments or 'not_applicable'}] "
-                         f"[citation_contexts={contexts or 'not_applicable'}] {rec.node.ksf()} ← "
+                         f"[citation_contexts={contexts or 'not_applicable'}] "
+                         f"[saved_contexts={saved or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 
