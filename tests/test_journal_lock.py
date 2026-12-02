@@ -3,6 +3,7 @@ import multiprocessing
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ksys.core.clock import FixedClock
 from ksys.core.errors import ErrorKind, KSError
@@ -66,6 +67,56 @@ class JournalLockTests(unittest.TestCase):
                     self.assertEqual(before, path.read_bytes())
                     self.assertEqual(head, journal.head)
                     self.assertEqual([], journal.verify())
+
+    def test_group_preserves_exact_prefix_and_publishes_full_chain(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.jsonl"
+            journal = Journal(path, FixedClock())
+            first = journal.append("label", {"key": "a", "label": "A"})
+            # Legacy blank lines/CRLF must not be canonicalized during copy.
+            path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n") + b"\r\n")
+            prefix = path.read_bytes()
+            journal = Journal(path, FixedClock())
+            group = journal.append_many("label", [
+                {"key": "b", "label": "B"}, {"key": "c", "label": "C"}
+            ])
+            self.assertTrue(path.read_bytes().startswith(prefix))
+            self.assertEqual(first.id, group[0].prev)
+            fresh = Journal(path, FixedClock())
+            self.assertEqual([first, *group], fresh.entries())
+            self.assertEqual([], fresh.verify())
+            self.assertEqual([], list(path.parent.glob(".journal-group-*")))
+
+    def test_group_publication_failure_keeps_original_bytes_and_cache(self):
+        for operation in ("shutil.copyfileobj", "os.fsync", "os.replace"):
+            with self.subTest(operation=operation), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "journal.jsonl"
+                journal = Journal(path, FixedClock())
+                first = journal.append("label", {"key": "a", "label": "A"})
+                before = path.read_bytes()
+                with patch("ksys.store.journal." + operation, side_effect=OSError("synthetic I/O")):
+                    with self.assertRaisesRegex(KSError, "group publication failed"):
+                        journal.append_many("label", [
+                            {"key": "b", "label": "B"}, {"key": "c", "label": "C"}
+                        ])
+                self.assertEqual(before, path.read_bytes())
+                self.assertEqual([first], journal.entries())
+                self.assertEqual([], journal.verify())
+                self.assertEqual([], list(path.parent.glob(".journal-group-*")))
+                self.assertEqual([first], Journal(path, FixedClock()).entries())
+
+    def test_group_from_missing_journal_does_not_publish_on_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "journal.jsonl"
+            journal = Journal(path, FixedClock())
+            with patch("ksys.store.journal.os.replace", side_effect=OSError("synthetic I/O")):
+                with self.assertRaises(KSError):
+                    journal.append_many("label", [
+                        {"key": "a", "label": "A"}, {"key": "b", "label": "B"}
+                    ])
+            self.assertFalse(path.exists())
+            self.assertEqual([], journal.entries())
+            self.assertEqual([], list(path.parent.glob(".journal-group-*")))
 
     def test_two_processes_with_same_snapshot_cannot_fork_chain(self):
         # Spawn exercises independently opened lock descriptors on all OSes.

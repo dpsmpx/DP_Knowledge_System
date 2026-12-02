@@ -10,6 +10,8 @@ from __future__ import annotations
 import errno
 import json
 import os
+import shutil
+import tempfile
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -148,8 +150,9 @@ class Journal:
                     actor: str | None = None) -> list[Entry]:
         """Append a sequence under one writer lock, preserving JSONL history.
 
-        Validate/encode every event before writing the first byte. This
-        serializes cooperating writers, not a power-loss-safe transaction.
+        Validate/encode every event before writing the first byte. Groups
+        publish a complete new file by atomic replacement; single events
+        retain the inexpensive append path.
         """
         if op not in OPS:
             raise KSError(ErrorKind.JOURNAL_ERROR, f"unknown journal op {op!r}")
@@ -186,11 +189,51 @@ class Journal:
                 prev = e.id
             # No further serialization can fail after the first write.
             content = b"".join(lines)
-            with self.path.open("ab") as fh:
-                fh.write(content)
+            if len(pending) > 1:
+                self._publish_group(content, current)
+            else:
+                with self.path.open("ab") as fh:
+                    fh.write(content)
             self._stamp = self._file_stamp()
             entries.extend(pending)
             return pending
+
+    def _publish_group(self, content: bytes, expected_stamp: tuple | None) -> None:
+        """Copy the exact historical bytes, sync, then atomically publish.
+
+        Called only with the stable writer sidecar locked. An interrupted
+        preparation may leave an orphan temporary file but not a partial
+        group in the authoritative journal. Do not auto-promote such files.
+        """
+        temporary = None
+        try:
+            # Replacing a symlink would change its meaning rather than
+            # appending to its target. Refuse instead of silently doing so.
+            if self.path.is_symlink():
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal group cannot replace symlink")
+            with tempfile.NamedTemporaryFile(
+                    mode="wb", dir=self.path.parent, prefix=".journal-group-",
+                    delete=False) as target:
+                temporary = Path(target.name)
+                if expected_stamp is not None:
+                    with self.path.open("rb") as source:
+                        shutil.copyfileobj(source, target, length=1024 * 1024)
+                target.write(content)
+                target.flush()
+                os.fsync(target.fileno())
+            if self._file_stamp() != expected_stamp:
+                raise KSError(ErrorKind.JOURNAL_ERROR, "journal changed during group preparation; reopen")
+            os.replace(temporary, self.path)
+            temporary = None
+        except OSError as exc:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "journal group publication failed; reopen") from exc
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink(missing_ok=True)
+                except OSError:
+                    # Never mask the original publication error.
+                    pass
 
     def verify(self) -> list[Diagnostic]:
         out = []
