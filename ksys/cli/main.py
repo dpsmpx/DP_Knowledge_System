@@ -190,6 +190,21 @@ def cmd_validate(args) -> int:
     return 1 if errors else 0
 
 
+def cmd_journal_recovery(args) -> int:
+    from ..store.journal_recovery import inspect_journal, export_recovery
+    path = workspace(args).journal_path
+    if args.export is not None:
+        if not args.expected_sha256:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "recovery export requires --expected-sha256")
+        report = export_recovery(path, Path(args.export), args.expected_sha256)
+    else:
+        if args.expected_sha256 is not None:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "--expected-sha256 requires --export")
+        report = inspect_journal(path)
+    out(args, report)
+    return 0 if report["status"] in ("missing", "ok") or report.get("exported") else 1
+
+
 def cmd_stats(args) -> int:
     kb = open_kb(args)
     from ..export.reports import Reporter
@@ -484,6 +499,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fragment")
     s.set_defaults(fn=cmd_formalize)
     sub.add_parser("validate", help="журнал, схема, ограничения").set_defaults(fn=cmd_validate)
+    s = sub.add_parser("journal-recovery", help="диагностика журнала без изменения оригинала")
+    s.add_argument("--export", help="новый файл с проверенным префиксом (явное восстановление)")
+    s.add_argument("--expected-sha256", help="SHA-256 исходного журнала из отчёта")
+    s.set_defaults(fn=cmd_journal_recovery)
     sub.add_parser("stats", help="статистика знания").set_defaults(fn=cmd_stats)
     s = sub.add_parser("query", help="вопрос на естественном языке")
     s.add_argument("question")

@@ -125,11 +125,11 @@ class Journal:
             terminated = True
             if stamp is not None:
                 try:
-                    raw = self.path.read_text(encoding="utf-8")
+                    raw = self.path.read_bytes().decode("utf-8")
                 except UnicodeError as exc:
                     raise KSError(ErrorKind.JOURNAL_ERROR, "invalid journal encoding") from exc
                 terminated = not raw or raw.endswith("\n")
-                for n, line in enumerate(raw.splitlines(), 1):
+                for n, line in enumerate(raw.split("\n"), 1):
                     if not line.strip():
                         continue
                     try:

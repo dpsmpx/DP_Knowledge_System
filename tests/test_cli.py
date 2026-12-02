@@ -30,6 +30,29 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, expect, (argv, buf.getvalue()[-500:], err.getvalue()[-500:]))
         return buf.getvalue()
 
+    def test_recovery_cli_is_read_only_until_explicit_copy(self):
+        path = self.home / "data" / "formal" / "journal.jsonl"
+        report = json.loads(self.run_cli("--json", "journal-recovery"))
+        self.assertEqual("missing", report["status"])
+        self.assertFalse(self.home.exists())
+        self.run_cli("init")
+        self.run_cli("assert", "f(a).", "--yes")
+        prefix = path.read_bytes()
+        path.write_bytes(prefix + b'{"unfinished":')
+        before = path.read_bytes()
+        report = json.loads(self.run_cli("--json", "journal-recovery", expect=1))
+        self.assertEqual("torn_tail", report["status"])
+        self.assertEqual(1, report["verified_entries"])
+        self.assertEqual(before, path.read_bytes())
+        dest = self.home / "recovered.jsonl"
+        self.run_cli("journal-recovery", "--export", str(dest), expect=2)
+        self.assertFalse(dest.exists())
+        exported = json.loads(self.run_cli("--json", "journal-recovery", "--export",
+                                          str(dest), "--expected-sha256", report["sha256"]))
+        self.assertTrue(exported["exported"])
+        self.assertEqual(prefix, dest.read_bytes())
+        self.assertEqual(before, path.read_bytes())
+
     def test_end_to_end(self):
         self.run_cli("init")
         out = self.run_cli("import", str(DEMO_VAULT))
