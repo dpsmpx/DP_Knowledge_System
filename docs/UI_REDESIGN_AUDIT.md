@@ -153,3 +153,19 @@ Static regression covers route parity and lifecycle. Android CI and physical
 screen/font-scale/TalkBack checks are separate. Existing Russian book strings
 remain; full EN/RU resource migration, shared styling, collection result actions,
 private notes and explicit alternatives to long-press actions remain open.
+
+
+## Slice 3b — Collection results (2026-12-03)
+
+The collection result screen now exposes one contextual actions menu instead of
+three independent buttons. Literal-search mode retains the per-book summary
+and enables comparison only when enough books have verified matching passages.
+Question mode exposes the worksheet only with sufficient hits and a still-current
+question. Availability is recalculated when results are installed or cleared,
+including background cleanup. Existing explicit selection, source verification,
+export and worksheet guards remain unchanged. The three historical static
+assertions that still expected separate reader buttons were migrated to their
+new menu routes after PR #300 Python CI identified them; source/provenance
+assertions were retained. Added mode and reset regression checks. CI/device
+acceptance remains separate. Private notes, full styling/localization and
+accessible alternatives to long-press actions remain subsequent slices.
