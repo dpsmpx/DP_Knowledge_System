@@ -37,6 +37,7 @@ public final class KnowledgeLocalIndex {
     public static final int MAX_INDEX_BYTES_PER_NOTE = 2_000_000;
     private static final String DB_NAME = "knowledge_index_v1.sqlite";
     private static final int SCHEMA_VERSION = 5;
+    private static final int RECONCILE_PAGE_SIZE = 256;
     private static final int MAX_SEMANTIC_CANDIDATES = 45_000;
 
     public interface Progress {
@@ -462,26 +463,7 @@ public final class KnowledgeLocalIndex {
             // were deleted. Only reconcile removals after a complete traversal.
             final boolean incomplete = snapshot.truncated || snapshot.unreadableDirectories > 0;
             if (!incomplete) {
-                final List<Long> ids = new ArrayList<>();
-                final List<String> paths = new ArrayList<>();
-                try (Cursor c = db.rawQuery("SELECT id, path FROM notes WHERE generation<>?",
-                        new String[]{generation})) {
-                    while (c.moveToNext()) {
-                        ids.add(c.getLong(0));
-                        paths.add(c.getString(1));
-                    }
-                }
-                for (int i = 0; i < ids.size(); i++) {
-                    checkCancelled(cancellation);
-                    db.execSQL("DELETE FROM documents_fts WHERE docid=?",
-                            new Object[]{ids.get(i)});
-                    db.delete("links", "source_path=?", new String[]{paths.get(i)});
-                    db.delete("embedding_lsh", "path=?", new String[]{paths.get(i)});
-                    db.delete("embedding_chunks", "path=?", new String[]{paths.get(i)});
-                    db.delete("embedding_notes", "path=?", new String[]{paths.get(i)});
-                    db.delete("notes", "id=?", new String[]{Long.toString(ids.get(i))});
-                    removed++;
-                }
+                removed = removeStaleRows(db, generation, cancellation);
             } else {
                 // Retain unseen rows for eventual recovery, but never promote
                 // them as freshly confirmed sources or backlinks/evidence.
@@ -505,6 +487,46 @@ public final class KnowledgeLocalIndex {
         } finally {
             db.endTransaction();
             db.close();
+        }
+    }
+
+    /** Keyset pages bound Java-side memory. The caller owns the one sync transaction. */
+    private static int removeStaleRows(final SQLiteDatabase db, final String generation,
+                                       final KnowledgeVaultScanner.Cancellation cancellation)
+            throws InterruptedIOException {
+        final long[] ids = new long[RECONCILE_PAGE_SIZE];
+        final String[] paths = new String[RECONCILE_PAGE_SIZE];
+        // notes.id is an AUTOINCREMENT primary key; generated IDs are positive.
+        long lastId = 0;
+        int removed = 0;
+        while (true) {
+            checkCancelled(cancellation);
+            int size = 0;
+            try (Cursor c = db.rawQuery(
+                    "SELECT id, path FROM notes WHERE generation<>? AND id>? ORDER BY id LIMIT ?",
+                    new String[]{generation, Long.toString(lastId),
+                            Integer.toString(RECONCILE_PAGE_SIZE)})) {
+                while (c.moveToNext()) {
+                    ids[size] = c.getLong(0);
+                    paths[size] = c.getString(1);
+                    size++;
+                }
+            }
+            if (size == 0) return removed;
+            // Do not mutate tables while the selection cursor is open.
+            for (int i = 0; i < size; i++) {
+                checkCancelled(cancellation);
+                db.execSQL("DELETE FROM documents_fts WHERE docid=?", new Object[]{ids[i]});
+                final String[] path = {paths[i]};
+                db.delete("links", "source_path=?", path);
+                db.delete("embedding_lsh", "path=?", path);
+                db.delete("embedding_chunks", "path=?", path);
+                db.delete("embedding_notes", "path=?", path);
+                db.delete("notes", "id=?", new String[]{Long.toString(ids[i])});
+                lastId = ids[i];
+                paths[i] = null;
+                removed++;
+            }
         }
     }
 

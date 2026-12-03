@@ -9,6 +9,7 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InterruptedIOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -84,6 +85,81 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             SQLiteDatabase.deleteDatabase(database);
             large.delete();
             small.delete();
+            vault.delete();
+            sandbox.delete();
+        }
+    }
+
+    @Test public void pagedReconciliationRollsBackAcrossPageBoundary() throws Exception {
+        final Context context = getInstrumentation().getTargetContext();
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        assertTrue(sandbox.mkdir());
+        final File vault = new File(sandbox, "vault");
+        final File database = new File(sandbox, "qa-index.sqlite");
+        final File retained = new File(vault, "retained.md");
+        final int staleCount = 520;
+        final File[] stale = new File[staleCount];
+        final String staleText = "# Synthetic\nobsoleteword [[retained]]";
+        final String retainedText = "# Retained\nkeepword";
+        try {
+            assertTrue(vault.mkdir());
+            write(retained, retainedText);
+            for (int i = 0; i < staleCount; i++) {
+                stale[i] = new File(vault, "stale-" + i + ".md");
+                write(stale[i], staleText);
+            }
+            final KnowledgeLocalIndex index = new KnowledgeLocalIndex(database);
+            assertEquals(staleCount + 1, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, staleCount + 2, null), null).indexed);
+            final File embeddingSource = stale[0];
+            final byte[] seal = KnowledgeLlmEvidence.rawSha256(
+                    staleText.getBytes(StandardCharsets.UTF_8));
+            index.beginEmbedding(embeddingSource.getName(), embeddingSource.lastModified(),
+                    embeddingSource.length(), "synthetic-model", 1, false, seal);
+            final KnowledgeLocalIndex.IndexHealth before = index.healthReport();
+            assertEquals(staleCount, before.links);
+            assertEquals(1, before.embeddedNotes);
+
+            // Delete only synthetic source fixtures, then reconcile their projections.
+            for (final File f : stale) assertTrue(f.delete());
+            final KnowledgeVaultScanner.Snapshot snapshot =
+                    KnowledgeVaultScanner.scan(vault, 10, null);
+            final int[] checks = {0};
+            try {
+                index.synchronize(vault, snapshot, () -> ++checks[0] == 300);
+                fail("Expected reconciliation cancellation");
+            } catch (InterruptedIOException expected) {
+                assertEquals(300, checks[0]);
+            }
+            final KnowledgeLocalIndex.IndexHealth rolledBack = index.healthReport();
+            assertEquals(before.sources, rolledBack.sources);
+            assertEquals(before.textRows, rolledBack.textRows);
+            assertEquals(before.links, rolledBack.links);
+            assertEquals(before.embeddedNotes, rolledBack.embeddedNotes);
+            assertEquals(before.lastScanMillis, rolledBack.lastScanMillis);
+            assertEquals(before.lastScanCount, rolledBack.lastScanCount);
+            assertEquals(0, rolledBack.unverifiedSources);
+            assertEquals(staleCount, index.search("obsoleteword", staleCount + 1).size());
+
+            final KnowledgeLocalIndex.SyncResult result = index.synchronize(vault, snapshot, null);
+            assertEquals(staleCount, result.removed);
+            assertEquals(1, result.reused);
+            final KnowledgeLocalIndex.IndexHealth after = index.healthReport();
+            assertEquals(1, after.sources);
+            assertEquals(1, after.textRows);
+            assertEquals(0, after.links);
+            assertEquals(0, after.embeddedNotes);
+            assertTrue(after.isStructurallyHealthy());
+            assertTrue(index.search("obsoleteword", 8).isEmpty());
+            assertEquals(1, index.search("keepword", 8).size());
+            assertEquals(0, index.synchronize(vault, snapshot, null).removed);
+            assertTrue(index.matchesIndexedEvidenceSource(retained.getName(),
+                    retained.lastModified(), retained.length(),
+                    retainedText.getBytes(StandardCharsets.UTF_8)));
+        } finally {
+            SQLiteDatabase.deleteDatabase(database);
+            for (final File f : stale) if (f != null) f.delete();
+            retained.delete();
             vault.delete();
             sandbox.delete();
         }
