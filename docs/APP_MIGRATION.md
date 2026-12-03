@@ -176,3 +176,15 @@ SHA/length, без overwrite/rename fallback; частичные файлы не
 обязательных файлов, DB payloads и все настройки отложены. Маркер не
 снимается, UI не подключён, restart recovery и power-loss durability не
 реализованы; прямые внешние writers не координируются. Device QA требуется.
+
+Срез 6c.3b.2b.4c.4c: worker-only restart resume для случая уже полностью
+опубликованного журнала. После повторной аутентификации того же manifest
+и выбора SAF root новый pending preview проверяет exact package/journal
+marker, installed SHA/length, replay staged journal, source report и все
+назначения. Fresh prepare отклоняет pending preview. Новый root/epoch и
+явное подтверждение обязательны, resume повторяет preview и использует
+exclusive file phase. Совпадающие файлы сохраняются; partial/conflict,
+missing/changed journal или неверный marker остаются заблокированы.
+История первоначального in-memory preview после restart не сохраняется:
+новая проверка и подтверждение текущего плана обязательны. UI не подключён,
+repair journal до публикации и mixed activation остаются, DB/settings deferred.

@@ -26,11 +26,16 @@ final class KnowledgePortableRestorePreview {
     final KnowledgePortableSourceReport sources;
     final String workspace;
     final long selectionEpoch;
+    final boolean pending;
+    final String packageSha;
 
     private KnowledgePortableRestorePreview(final String rootKey,
             final KnowledgePortableWorkspacePlan plan, final String head, final int count,
             final long selectionEpoch, final KnowledgePortableNotebookPlan notebook,
-            final KnowledgePortablePrivatePlan privateData, final KnowledgePortableSourceReport sources) {
+            final KnowledgePortablePrivatePlan privateData, final KnowledgePortableSourceReport sources,
+            final boolean pending) {
+        this.pending = pending;
+        this.packageSha = plan.packageSha;
         this.selectionEpoch = selectionEpoch;
         this.rootKey = rootKey;
         this.journalSha256 = plan.journalSha256;
@@ -46,18 +51,29 @@ final class KnowledgePortableRestorePreview {
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
             final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
-            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch);
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, false);
+        }
+    }
+
+    static KnowledgePortableRestorePreview inspectPending(final Context context,
+            final KnowledgeMigrationPackage.Verified verified, final Uri destination,
+            final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, true);
         }
     }
 
     private static KnowledgePortableRestorePreview inspectLocked(final Context context,
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
-            final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
+            final String confirmedRootKey, final long expectedEpoch, final boolean pending) throws IOException, JSONException {
         requireAccess(context, expectedEpoch);
         final File root = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
-        final KnowledgePortableWorkspacePlan plan = KnowledgePortableWorkspacePlan.inspect(
-                verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch);
+        final KnowledgePortableWorkspacePlan plan = pending
+                ? KnowledgePortableWorkspacePlan.inspectPending(
+                        verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch)
+                : KnowledgePortableWorkspacePlan.inspect(
+                        verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch);
         final String text = KnowledgePortableJournalText.read(verified, plan.journalSha256);
         requireAccess(context, expectedEpoch);
         final JSONObject result = KnowledgePythonBridge.portableJournalValidate(context,
@@ -80,7 +96,7 @@ final class KnowledgePortableRestorePreview {
                 AppSettings.get(context).getNotebookDirectory());
         plan.recheck(verified, context.getNoBackupFilesDir(), current);
         requireAccess(context, expectedEpoch);
-        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook, privateData, sources);
+        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook, privateData, sources, pending);
     }
 
     private static void requireAccess(final Context context, final long expectedEpoch) throws IOException {
@@ -90,10 +106,12 @@ final class KnowledgePortableRestorePreview {
 
     void recheck(final Context context, final KnowledgeMigrationPackage.Verified verified,
             final Uri destination) throws IOException, JSONException {
-        final KnowledgePortableRestorePreview current = inspect(context, verified,
-                destination, rootKey, selectionEpoch);
+        final KnowledgePortableRestorePreview current = pending
+                ? inspectPending(context, verified, destination, rootKey, selectionEpoch)
+                : inspect(context, verified, destination, rootKey, selectionEpoch);
         if (!workspace.equals(current.workspace) || !head.equals(current.head)
-                || count != current.count || !journalSha256.equals(current.journalSha256)) {
+                || count != current.count || !journalSha256.equals(current.journalSha256)
+                || pending != current.pending || !packageSha.equals(current.packageSha)) {
             throw new IOException("Portable restore preview changed");
         }
         notebook.requireUnchanged(current.notebook);

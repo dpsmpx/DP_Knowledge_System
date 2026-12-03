@@ -12,8 +12,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /** Internal mixed restore file phase. Never activates the workspace, applies
- * preferences or installs deferred database files. Same-session retries only:
- * complete exact files can be retained; partial/conflicting files block retry. */
+ * preferences or installs deferred database files. Confirmed pending previews
+ * can be reconstructed after restart; partial/conflicting files block retry. */
 final class KnowledgePortableRestoreFiles {
     static final class Result {
         final int written, retained, deferredDatabaseFiles, deferredSettingsEntries;
@@ -32,6 +32,7 @@ final class KnowledgePortableRestoreFiles {
             final String confirmedPackageSha, final boolean confirmed,
             final KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
         if (!confirmed || preview == null || confirmedPackageSha == null
+                || !confirmedPackageSha.equals(preview.packageSha)
                 || !confirmedPackageSha.equals(KnowledgePortablePackageBinding.digest(verified))) {
             throw new IOException("Confirmed restore package required");
         }

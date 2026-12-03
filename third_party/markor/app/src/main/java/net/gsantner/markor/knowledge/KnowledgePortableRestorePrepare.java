@@ -19,7 +19,8 @@ final class KnowledgePortableRestorePrepare {
             final Uri destination, final KnowledgePortableRestorePreview preview,
             final String confirmedPackageSha, final boolean confirmed,
             final KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
-        if (!confirmed || preview == null || confirmedPackageSha == null
+        if (!confirmed || preview == null || preview.pending || confirmedPackageSha == null
+                || !confirmedPackageSha.equals(preview.packageSha)
                 || !confirmedPackageSha.matches("[0-9a-f]{64}")) {
             throw new IOException("Explicit coordinated restore confirmation required");
         }

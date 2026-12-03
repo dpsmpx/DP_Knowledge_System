@@ -16,9 +16,13 @@ final class KnowledgePortableWorkspacePlan {
     final String journalSha256;
     private final String rootKey;
     private final long selectionEpoch;
+    private final boolean pending;
+    final String packageSha;
 
     private KnowledgePortableWorkspacePlan(final String workspace, final String hash,
-            final String rootKey, final long selectionEpoch) {
+            final String rootKey, final long selectionEpoch, final boolean pending, final String packageSha) {
+        this.pending = pending;
+        this.packageSha = packageSha;
         this.selectionEpoch = selectionEpoch;
         this.workspace = workspace;
         this.journalSha256 = hash;
@@ -28,16 +32,34 @@ final class KnowledgePortableWorkspacePlan {
     static KnowledgePortableWorkspacePlan inspect(
             final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey, final long expectedEpoch) throws IOException {
+        return inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, false);
+    }
+
+    /** Reconstruct only from a freshly authenticated package and a matching
+     * blocked destination. A missing or corrupt installed journal is refused. */
+    static KnowledgePortableWorkspacePlan inspectPending(
+            final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
+            final File selectedRoot, final String confirmedRootKey, final long expectedEpoch) throws IOException {
+        return inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, true);
+    }
+
+    private static KnowledgePortableWorkspacePlan inspectMode(
+            final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
+            final File selectedRoot, final String confirmedRootKey, final long expectedEpoch,
+            final boolean pending) throws IOException {
         requireEpoch(expectedEpoch);
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)
                 || !KnowledgeWorkspaceRoute.rootKey(selectedRoot).equals(confirmedRootKey)) {
             throw new IOException("Portable workspace requires exact root confirmation");
         }
-        final KnowledgeWorkspaceSession session =
+        final String packageSha = KnowledgePortablePackageBinding.digest(verified);
+        final KnowledgeWorkspaceSession session = pending ? null :
                 KnowledgeWorkspaceSession.open(privateDirectory, selectedRoot);
-        final String workspace = session.requirePath(selectedRoot);
+        final String workspace = pending
+                ? KnowledgeWorkspaceRoute.pendingRecoveryPath(privateDirectory, selectedRoot).getAbsolutePath()
+                : session.requirePath(selectedRoot);
         // Never merge into a live workspace, even if its journal happens to be empty.
-        if (new File(workspace).exists()) {
+        if (!pending && new File(workspace).exists()) {
             throw new IOException("Portable journal requires a fresh workspace");
         }
         KnowledgeMigrationPackage.Entry journal = null;
@@ -54,18 +76,30 @@ final class KnowledgePortableWorkspacePlan {
         final File source = verified.stagedFile(journal);
         final String hash = checkHash(source, journal.bytes);
         if (!hash.equals(journal.sha256)) throw new IOException("Staged journal changed");
-        if (!workspace.equals(session.requirePath(selectedRoot)) || new File(workspace).exists()) {
+        if (pending) {
+            final File scoped = KnowledgeWorkspaceRoute.pendingRecoveryPath(privateDirectory, selectedRoot);
+            if (!workspace.equals(scoped.getAbsolutePath())) throw new IOException("Pending route changed");
+            final File marker = new File(scoped.getParentFile(),
+                    scoped.getName() + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+            KnowledgePortableRestoreFiles.requireMarker(marker, hash, packageSha);
+            if (!KnowledgePortableNotebookPlan.matches(new File(scoped, "data/formal/journal.jsonl"),
+                    journal, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch))) {
+                throw new IOException("Installed pending journal missing or changed");
+            }
+            KnowledgePortableRestoreFiles.requireMarker(marker, hash, packageSha);
+        } else if (!workspace.equals(session.requirePath(selectedRoot)) || new File(workspace).exists()) {
             throw new IOException("Destination changed during inspection");
         }
         requireEpoch(expectedEpoch);
-        return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey, expectedEpoch);
+        return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey, expectedEpoch, pending, packageSha);
     }
 
     void recheck(final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot) throws IOException {
         final KnowledgePortableWorkspacePlan current =
-                inspect(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch);
-        if (!workspace.equals(current.workspace) || !journalSha256.equals(current.journalSha256)) {
+                inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending);
+        if (!workspace.equals(current.workspace) || !journalSha256.equals(current.journalSha256)
+                || !packageSha.equals(current.packageSha)) {
             throw new IOException("Portable workspace preview changed");
         }
     }
