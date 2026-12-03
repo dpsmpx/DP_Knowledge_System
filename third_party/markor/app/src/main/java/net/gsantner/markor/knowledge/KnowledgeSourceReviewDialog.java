@@ -216,6 +216,10 @@ final class KnowledgeSourceReviewDialog {
                         this::showActive, this::showHistoryEvent));
     }
 
+    private String pair(final JSONArray paths) {
+        return paths == null ? "?" : paths.optString(0) + " ↔ " + paths.optString(1);
+    }
+
     private void showHistoryEvent(final JSONObject record) {
         session.builder()
                 .setTitle(R.string.knowledge_source_lineage_history)
@@ -269,7 +273,7 @@ final class KnowledgeSourceReviewDialog {
                         new KnowledgeDecisionReviewDialog.Evidence(0, pair(preview.optJSONArray("paths"))),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
                                 preview.optString("decision_id"))))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> history())
                 .setPositiveButton(R.string.knowledge_source_lineage_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.confirmSourceUnlink(activity,
                                         workspace, preview.getString("decision_id"),

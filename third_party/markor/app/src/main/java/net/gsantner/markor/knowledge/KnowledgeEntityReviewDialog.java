@@ -319,7 +319,7 @@ final class KnowledgeEntityReviewDialog {
                                 preview.optString("alias") + " → " + preview.optString("canonical")),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
                                 preview.optString("journal_id"))))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> activeDecisions())
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.confirmEntityUnalias(
                                         activity, workspace, preview.getString("alias"),

@@ -287,7 +287,7 @@ final class KnowledgeSourceAssessmentDialog {
                         new KnowledgeDecisionReviewDialog.Evidence(0, preview.optString("path")),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
                                 preview.optString("decision_id"))))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> history())
                 .setPositiveButton(R.string.knowledge_source_assessment_revoke,
                         (d, w) -> async(() -> KnowledgePythonBridge.confirmSourceUnassessment(
                                         activity, workspace, preview.getString("decision_id"),

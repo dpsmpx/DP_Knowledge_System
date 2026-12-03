@@ -437,3 +437,16 @@ No bridge mutation, token or authority changes. System Back still dismisses
 the modal; revocation confirmation retains Cancel. Next: return behavior
 of confirmation/error flows and legacy UI retirement. CI and device QA
 pending.
+
+## Slice 5b.3b.2a — Revocation cancellation and lineage compile regression (2026-12-03)
+
+PR #310 Android CI failed because the shared history-list refactor
+accidentally removed the existing source-lineage pair(JSONArray) formatter.
+Restored the original method exactly and added a regression check.
+Explicit Cancel on entity, lineage, source assessment and policy
+revocation previews returns to a freshly read journal/registry; version
+review preserves the caller-specific return route (direct entry closes).
+No automatic retry of any mutation; existing positive callbacks, tokens,
+journal heads and source checks remain unchanged. The system Back button
+and error handling retain their prior behavior for now. CI and device QA
+pending.

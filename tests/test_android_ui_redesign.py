@@ -550,7 +550,7 @@ class RedesignTests(unittest.TestCase):
                 "\n    private ", 1)[0]
             for marker in ("KnowledgeDecisionReviewDialog.structuredPreview(activity,",
                            "R.string.knowledge_review_event_id", "R.string." + warning,
-                           identity, "setNegativeButton(android.R.string.cancel, null)",
+                           identity, "setNegativeButton(android.R.string.cancel,",
                            "setPositiveButton(", "KnowledgePythonBridge." + operation):
                 self.assertIn(marker, block)
             self.assertLess(block.index(warning), block.index("knowledge_review_event_id"))
@@ -660,3 +660,23 @@ class RedesignTests(unittest.TestCase):
             self.assertIn("back == null ? android.R.string.cancel", source)
         policy = (java / "KnowledgePolicyRegistryDialog.java").read_text()
         self.assertIn("knowledge_editor_dock_back, (d, w) -> show()", policy)
+
+    def test_lineage_pair_formatter_is_retained_and_revocation_cancel_reloads(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        lineage = (java / "KnowledgeSourceReviewDialog.java").read_text()
+        self.assertIn("private String pair(final JSONArray paths)", lineage)
+        self.assertIn('paths.optString(0) + " ↔ " + paths.optString(1)', lineage)
+        for name, method, route in (
+                ("KnowledgeEntityReviewDialog", "confirmRevocation", "activeDecisions"),
+                ("KnowledgeSourceReviewDialog", "confirmRevocation", "history"),
+                ("KnowledgeSourceAssessmentDialog", "confirmRevocation", "history"),
+                ("KnowledgePolicyRegistryDialog", "previewRevoke", "show")):
+            source = (java / (name + ".java")).read_text()
+            block = source.split("private void " + method + "(", 1)[1].split(
+                "\n    private ", 1)[0]
+            self.assertIn("setNegativeButton(android.R.string.cancel, (d, w) -> "
+                          + route + "())", block)
+        version = (java / "KnowledgeVersionReviewDialog.java").read_text()
+        self.assertIn("preview -> revoke(preview, decision, back)", version)
+        self.assertIn("setNegativeButton(android.R.string.cancel, "
+                      "back == null ? null : (d, w) -> back.run())", version)

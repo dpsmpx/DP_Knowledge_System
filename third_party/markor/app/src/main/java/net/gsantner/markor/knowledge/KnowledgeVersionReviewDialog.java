@@ -251,20 +251,20 @@ final class KnowledgeVersionReviewDialog {
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.previewVersionUnreview(
                                         activity, workspace, decision),
-                                preview -> revoke(preview, decision))).show();
+                                preview -> revoke(preview, decision, back))).show();
     }
 
     private void showActive(final JSONObject record) {
         showActive(record, null);
     }
 
-    private void revoke(final JSONObject preview, final String decision) {
+    private void revoke(final JSONObject preview, final String decision, final Runnable back) {
         session.builder()
                 .setTitle(R.string.knowledge_version_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, activity.getString(R.string.knowledge_version_revoke_warning)),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, decision)))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, back == null ? null : (d, w) -> back.run())
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.confirmVersionUnreview(activity,
                                         workspace, decision, preview.optString("preview_token"),

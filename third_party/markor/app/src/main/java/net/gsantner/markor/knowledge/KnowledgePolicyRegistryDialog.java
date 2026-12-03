@@ -242,7 +242,7 @@ final class KnowledgePolicyRegistryDialog {
                                     new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_revoke_warning)),
                                     new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, grant),
                                     new KnowledgeDecisionReviewDialog.Evidence(0, details(record))))
-                            .setNegativeButton(android.R.string.cancel, null)
+                            .setNegativeButton(android.R.string.cancel, (d, w) -> show())
                             .setPositiveButton(R.string.knowledge_policy_revoke, (d, w) ->
                                     async(() -> KnowledgePythonBridge.confirmPolicyRevoke(activity,
                                             workspace, id, grant, preview.getString("preview_sha256")),
