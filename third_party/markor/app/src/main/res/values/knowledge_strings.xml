@@ -1120,5 +1120,8 @@
     <string name="knowledge_editor_export_html">HTML (formatted)</string>
     <string name="knowledge_editor_export_html_source">HTML source (text)</string>
     <string name="knowledge_app_editor_settings">Application &amp; editor</string>
-    <string name="knowledge_editor_preferences">Editor &amp; appearance</string>
+    <string name="knowledge_editor_preferences">Editor, appearance &amp; language</string>
+    <string name="knowledge_editor_advanced_behavior">Advanced editor behavior</string>
+    <string name="knowledge_editor_advanced_behavior_summary">Multiple windows and optional experimental features.</string>
+    <string name="knowledge_editor_language_restart">Language saved. Restart the app after finishing active tasks to apply it to all screens.</string>
 </resources>

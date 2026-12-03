@@ -21,7 +21,8 @@
         android:summary="@string/files_and_folders"
         android:title="@string/general">
 
-        <PreferenceCategory android:title="@string/save_location">
+        <PreferenceCategory android:key="dpks_section_storage_paths" android:persistent="false"
+            android:title="@string/save_location">
             <Preference
                 android:icon="@drawable/ic_save_black_24dp"
                 android:key="@string/pref_key__notebook_directory"
@@ -38,7 +39,8 @@
                 android:title="@string/todo" />
         </PreferenceCategory>
 
-        <PreferenceCategory android:title="@string/miscellaneous">
+        <PreferenceCategory android:key="dpks_section_legacy_general" android:persistent="false"
+            android:title="@string/miscellaneous">
             <Preference
                 android:icon="@drawable/ic_lock_outline_black_24dp"
                 android:key="@string/pref_key__dpks_app_setup"
@@ -77,7 +79,8 @@
         </PreferenceCategory>
 
 
-        <PreferenceCategory android:title="@string/search">
+        <PreferenceCategory android:key="dpks_section_legacy_search" android:persistent="false"
+            android:title="@string/search">
             <ListPreference
                 android:defaultValue="0"
                 android:dialogTitle="@string/max_search_depth"

@@ -823,7 +823,8 @@ class RedesignTests(unittest.TestCase):
                   (e.get(A + "key") or "").startswith("dpks_section_")}
         self.assertEqual({"dpks_section_general", "dpks_section_other",
                           "dpks_section_legacy_main", "dpks_section_legacy_browser",
-                          "dpks_section_essential"}, set(groups))
+                          "dpks_section_essential", "dpks_section_storage_paths",
+                          "dpks_section_legacy_general", "dpks_section_legacy_search"}, set(groups))
         for key, group in groups.items():
             self.assertIn('"' + key + '"', scope)
             self.assertEqual("false", group.get(A + "persistent"))
@@ -839,3 +840,40 @@ class RedesignTests(unittest.TestCase):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             self.assertTrue(strings["knowledge_app_editor_settings"])
             self.assertTrue(strings["knowledge_editor_preferences"])
+
+    def test_scoped_editor_preferences_keep_language_and_experimental_dependency(self):
+        prefs = xml("res/xml/preferences_master.xml")
+        general = next(e for e in prefs.iter("PreferenceScreen")
+                       if e.get(A + "key") == "dpks_section_general")
+        groups = {e.get(A + "key"): e for e in general.iter("PreferenceCategory")}
+        hidden = {"dpks_section_storage_paths", "dpks_section_legacy_general",
+                  "dpks_section_legacy_search"}
+        self.assertTrue(hidden.issubset(groups))
+        features = next(e for e in general.iter("PreferenceCategory")
+                        if e.get(A + "title") == "@string/features")
+        self.assertEqual({"@string/pref_key__is_launcher_for_special_files_enabled",
+                          "@string/pref_key__is_multi_window_enabled",
+                          "@string/pref_key__is_enable_experimental_features"},
+                         {e.get(A + "key") for e in features})
+        language = next(e for e in prefs.iter() if e.get(A + "key") == "@string/pref_key__language")
+        self.assertTrue(language.tag.endswith("GsLanguagePreferenceCompat"))
+        settings = (ROOT / "java/net/gsantner/markor/activity/SettingsActivity.java").read_text()
+        scope = settings.split("private void applyEditorSettingsScope()", 1)[1].split(
+            '@SuppressLint("ApplySharedPref")', 1)[0]
+        hidden_groups = scope.split("new String[]{", 1)[1].split("}", 1)[0]
+        for key in hidden:
+            self.assertIn('"' + key + '"', hidden_groups)
+        for key in ("dpks_section_general", "dpks_section_essential"):
+            self.assertNotIn('"' + key + '"', hidden_groups)
+        self.assertIn("essential.setVisible(true)", scope)
+        self.assertIn("setPreferenceVisible(R.string.pref_key__is_launcher_for_special_files_enabled, false)", scope)
+        change = settings.split("if (eq(key, R.string.pref_key__language))", 1)[1].split(
+            "} else if", 1)[0]
+        self.assertIn("activityRetVal = RESULT.RESTART_REQ", change)
+        self.assertIn("_appSettings.setRecreateMainRequired(true)", change)
+        self.assertIn("R.string.knowledge_editor_language_restart", change)
+        self.assertNotIn("recreate()", change)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for key in ("advanced_behavior", "advanced_behavior_summary", "language_restart"):
+                self.assertTrue(strings["knowledge_editor_" + key])
