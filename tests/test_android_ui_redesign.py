@@ -372,3 +372,57 @@ class RedesignTests(unittest.TestCase):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             for name in ("title", "unsupported", "missing", "when", "saved", "not_saved", "open"):
                 self.assertTrue(strings["knowledge_models_measurement_" + name])
+
+
+    def test_model_operation_progress_uses_existing_generation_and_cancel(self):
+        hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        block = hub.split("private boolean canShowModelProgress()", 1)[1].split(
+            "private void restoreModelButton()", 1)[0]
+        self.assertIn("modelImportActive && modelManagerForeground && !isAppAccessLocked()", block)
+        self.assertIn("modelProgressOfferedGeneration != modelGeneration.get()", block)
+        self.assertIn("modelProgressOfferedGeneration = operation;", block)
+        self.assertIn("modelProgressText.setText(modelStatus.getText())", block)
+        self.assertIn("operation == modelGeneration.get()) cancelModelImport()", block)
+        self.assertIn("knowledge_models_progress_hide, null", block)
+        self.assertIn("setIndeterminate(true)", block)
+        self.assertLess(block.index("FLAG_SECURE"), block.index("progress.show();"))
+        self.assertIn("modelStatus.addTextChangedListener(new TextWatcher()", hub)
+        self.assertIn("if (modelImportActive) {\n                showModelOperationProgress();", hub)
+        self.assertIn("private void restoreModelButton() {\n        dismissModelOperationProgress();", hub)
+        for lifecycle in ("onPause()", "onDestroy()"):
+            self.assertIn(lifecycle + " {\n        modelManagerForeground = false;\n"
+                          "        if (modelManager != null) modelManager.close();\n"
+                          "        dismissModelOperationProgress();", hub)
+
+    def test_external_model_api_configuration_is_metadata_only_and_reuses_preferences(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        ui = (java / "KnowledgeModelSettingsDialog.java").read_text()
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        config = ui.split("private void showExternalApiSettings()", 1)[1].split(
+            "private void showManagerInfo()", 1)[0]
+        for invariant in ("managedBuilder()", "knowledge_models_embeddings",
+                          "knowledge_models_generation", "knowledge_embedding_",
+                          "knowledge_llm_", 'prefix + "endpoint"', 'prefix + "model"',
+                          "KnowledgeEmbeddingClient.endpoint(", "KnowledgeLlmClient.endpoint(",
+                          "KnowledgeEmbeddingClient.modelKey(validated, name)",
+                          "externalPreferences.edit().remove(endpointKey).remove(modelKey).apply()",
+                          "externalPreferences.edit().putString(endpointKey, validated.toString())",
+                          ".putString(modelKey, name).apply()"):
+            self.assertIn(invariant, config)
+        for forbidden in ("openConnection(", "apiKey", "KnowledgeNetworkApproval", ".embed(",
+                          ".chat(", "startActivity("):
+            self.assertNotIn(forbidden, config)
+        self.assertIn("modelManager.setExternalPreferences(getPreferences(MODE_PRIVATE))", hub)
+        for key in ("knowledge_embedding_endpoint", "knowledge_embedding_model",
+                    "knowledge_llm_endpoint", "knowledge_llm_model"):
+            self.assertIn('"' + key + '"', hub)
+        self.assertIn("returnEntry != null && stillInstalled(returnEntry)", ui)
+        self.assertIn("showDetails(returnEntry)", ui)
+        self.assertIn("returnEntry = entry;", ui)
+        self.assertIn("returnEntry = null;", ui)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("progress_open", "progress_title", "progress_hide", "progress_cancel",
+                         "external_api", "external_info", "external_clear", "external_clear_confirm",
+                         "external_save", "external_saved", "external_invalid"):
+                self.assertTrue(strings["knowledge_models_" + name])

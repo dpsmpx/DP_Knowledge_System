@@ -286,3 +286,32 @@ Remaining 4b.2b: unify progress/cancel and return navigation for all Hub-owned
 model operations, consolidate external API settings, and device-test the
 manager. No broad performance/quality benchmark for arbitrary GGUF/ONNX
 models is implied; only the previously supported pinned E5 backend is measured.
+
+
+## Slice 4b.2b — Shared operation progress and external API metadata (2026-12-03)
+
+All Hub-owned model operations use one progress presentation driven by the
+existing status TextView, busy flag and operation generation. The progress
+dialog is offered once per operation in the foreground, can be hidden without
+cancelling, and can be reopened through the existing manage button while
+busy. Cancellation delegates to the existing cancelModelImport path only for
+the current generation and unlocked foreground. Completion, pause and
+destruction dismiss the progress UI; existing operation results and consent
+reports remain unchanged. No duplicate worker or automatic inference.
+After an operation, the existing manager entry restores the last selected
+installed variant in memory (or its role shelf if no longer installed).
+Explicit shelf navigation clears that detail target.
+
+The model manager now has a single external API configuration entry for
+generation and embedding. Editing/clearing endpoint and model ID reuses the
+existing Hub preferences and transport validators; no key is requested or
+persisted, no connection or source access occurs. Per-request prompts and
+scoped network approvals remain required. Unsupported external roles are
+not offered. The new chooser and editors use the session-bound dialog
+builder. EN/RU strings, truthful progress instructions and static regressions
+added. The progress view remains indeterminate where the existing worker does
+not report a fraction; byte progress is retained in the status text.
+This completes the planned source-level model manager consolidation;
+physical UI, SAF, lock, cancellation, large-font and measured persistence
+acceptance remain pending. Next: common human review workspace (slice 5),
+then legacy retirement and comprehensive device acceptance.

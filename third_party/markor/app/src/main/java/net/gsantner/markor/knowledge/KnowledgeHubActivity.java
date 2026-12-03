@@ -194,6 +194,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private boolean modelImportActive;
     private KnowledgeModelSettingsDialog modelManager;
     private boolean modelManagerForeground;
+    private AlertDialog modelProgressDialog;
+    private TextView modelProgressText;
+    private int modelProgressOfferedGeneration = -1;
     private boolean modelBenchmarkActive;
     private Button analysisButton;
     private Button auditButton;
@@ -295,12 +298,21 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         modelPackages = new KnowledgeModelPackageStore(
                 new File(getFilesDir(), "dpks-models-v1"), modelFiles);
         modelStatus = findViewById(R.id.knowledge_models_status);
+        modelStatus.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(final CharSequence text, final int start,
+                                                    final int count, final int after) { }
+            @Override public void onTextChanged(final CharSequence text, final int start,
+                                                final int before, final int count) {
+                refreshModelOperationProgress();
+            }
+            @Override public void afterTextChanged(final Editable text) { }
+        });
         onnxSmokeClient = new KnowledgeOnnxIsolatedClient(this);
         onnxSessionClient = new KnowledgeOnnxIsolatedSessionClient(this);
         e5VerifyFdClient = new KnowledgeE5VerifyOnlyFdClient(this);
         findViewById(R.id.knowledge_models_open).setOnClickListener(view -> {
             if (modelImportActive) {
-                cancelModelImport();
+                showModelOperationProgress();
             } else if (modelManagerForeground && !isAppAccessLocked()) {
                 if (modelManager == null) {
                     modelManager = new KnowledgeModelSettingsDialog(this, modelFiles, modelPackages,
@@ -313,6 +325,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             this::verifyE5FdOnly, this::runLocalE5Smoke);
                     modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive
                             && !isAppAccessLocked() && !isFinishing() && !isDestroyed());
+                    modelManager.setExternalPreferences(getPreferences(MODE_PRIVATE));
                 }
                 modelManager.show();
             }
@@ -1847,7 +1860,73 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         }
     }
 
+    /** The existing Hub worker is the single source of operation state. */
+    private boolean canShowModelProgress() {
+        return modelImportActive && modelManagerForeground && !isAppAccessLocked()
+                && !isFinishing() && !isDestroyed();
+    }
+
+    private void refreshModelOperationProgress() {
+        if (!modelImportActive) {
+            dismissModelOperationProgress();
+            return;
+        }
+        final Button manage = findViewById(R.id.knowledge_models_open);
+        manage.setText(R.string.knowledge_models_progress_open);
+        manage.setContentDescription(getString(R.string.knowledge_models_progress_open));
+        if (modelProgressText != null) modelProgressText.setText(modelStatus.getText());
+        // Offer once per operation, not on every byte-progress update or after Hide.
+        if (canShowModelProgress() && modelProgressOfferedGeneration != modelGeneration.get()) {
+            showModelOperationProgress();
+        }
+    }
+
+    private void showModelOperationProgress() {
+        if (!canShowModelProgress() || modelProgressDialog != null) return;
+        final int operation = modelGeneration.get();
+        modelProgressOfferedGeneration = operation;
+        final LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final int pad = (int) (16 * getResources().getDisplayMetrics().density + 0.5f);
+        body.setPadding(pad, pad, pad, pad);
+        final ProgressBar spinner = new ProgressBar(this);
+        spinner.setIndeterminate(true);
+        body.addView(spinner, new LinearLayout.LayoutParams(-1, -2));
+        final TextView message = new TextView(this);
+        message.setText(modelStatus.getText());
+        message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        body.addView(message);
+        final AlertDialog progress = new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.knowledge_models_progress_title)
+                .setView(body)
+                .setNegativeButton(R.string.knowledge_models_progress_hide, null)
+                .setPositiveButton(modelBenchmarkActive ? R.string.knowledge_models_synthetic_cancel
+                        : R.string.knowledge_models_progress_cancel, (dialog, which) -> {
+                    if (canShowModelProgress() && operation == modelGeneration.get()) cancelModelImport();
+                }).create();
+        modelProgressDialog = progress;
+        modelProgressText = message;
+        progress.setOnDismissListener(dialog -> {
+            if (modelProgressDialog == progress) {
+                modelProgressDialog = null;
+                modelProgressText = null;
+            }
+        });
+        if (progress.getWindow() != null) {
+            progress.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        progress.show();
+    }
+
+    private void dismissModelOperationProgress() {
+        final AlertDialog previous = modelProgressDialog;
+        modelProgressDialog = null;
+        modelProgressText = null;
+        if (previous != null) previous.dismiss();
+    }
+
     private void restoreModelButton() {
+        dismissModelOperationProgress();
         final Button button = findViewById(R.id.knowledge_models_open);
         button.setText(R.string.knowledge_models_open);
         button.setContentDescription(getString(R.string.knowledge_models_open));
@@ -2542,6 +2621,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     protected void onPause() {
         modelManagerForeground = false;
         if (modelManager != null) modelManager.close();
+        dismissModelOperationProgress();
         super.onPause();
     }
 
@@ -6695,6 +6775,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     protected void onDestroy() {
         modelManagerForeground = false;
         if (modelManager != null) modelManager.close();
+        dismissModelOperationProgress();
         modelGeneration.incrementAndGet();
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
