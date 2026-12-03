@@ -1038,4 +1038,23 @@
     <string name="knowledge_citation_scope_partial">Partial import</string>
     <string name="knowledge_citation_scope_unknown">Unknown</string>
     <string name="knowledge_citation_coverage_unverified">Current vault coverage is not verified.</string>
+    <string name="knowledge_policy_title">Decision policies</string>
+    <string name="knowledge_policy_new">New policy</string>
+    <string name="knowledge_policy_empty">No registered policies. Create a policy to scope human-confirmed claim batches.</string>
+    <string name="knowledge_policy_active">Active</string>
+    <string name="knowledge_policy_revoked">Revoked</string>
+    <string name="knowledge_policy_revision">New revision</string>
+    <string name="knowledge_policy_revoke">Revoke grant</string>
+    <string name="knowledge_policy_id">Policy ID (Latin letters, digits)</string>
+    <string name="knowledge_policy_scope">Relative directory (e.g. approved)</string>
+    <string name="knowledge_policy_predicates">Declared predicates, comma-separated (e.g. causes)</string>
+    <string name="knowledge_policy_budget">Batch limit (2–8)</string>
+    <string name="knowledge_policy_preview">Review policy</string>
+    <string name="knowledge_policy_confirm">Confirm grant</string>
+    <string name="knowledge_policy_summary">Policy: %1$s\nRevision: %2$d\nDirectory: %3$s\nPredicates: %4$s\nBatch limit: %5$d</string>
+    <string name="knowledge_policy_warning">Only manually confirmed claims. No automatic execution or promotion to facts. The policy does not edit notes.</string>
+    <string name="knowledge_policy_revoke_warning">Revocation blocks future use of this grant. Existing decisions remain in the journal.</string>
+    <string name="knowledge_policy_error">Policy could not be verified or saved. Check fields and reopen the current list.</string>
+    <string name="knowledge_policy_loading">Checking policy registry…</string>
+    <string name="knowledge_policy_saved">Policy decision recorded</string>
 </resources>

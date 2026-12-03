@@ -161,6 +161,32 @@ public final class KnowledgePythonBridge {
                 token, expectedHead);
     }
 
+    public static JSONObject policyRegistry(final Context context, final String workspace)
+            throws JSONException {
+        return invoke(context, "policy_registry_list", workspace);
+    }
+
+    public static JSONObject previewPolicyGrant(final Context context, final String workspace,
+            final String notebook, final String policy, final String previousGrant) throws JSONException {
+        return invoke(context, "preview_policy_grant", workspace, notebook, policy, previousGrant);
+    }
+
+    public static JSONObject confirmPolicyGrant(final Context context, final String workspace,
+            final String notebook, final String policy, final String previousGrant,
+            final String token) throws JSONException {
+        return invoke(context, "record_policy_grant", workspace, notebook, policy, previousGrant, token, true);
+    }
+
+    public static JSONObject previewPolicyRevoke(final Context context, final String workspace,
+            final String policyId, final String grantId) throws JSONException {
+        return invoke(context, "preview_policy_revoke", workspace, policyId, grantId);
+    }
+
+    public static JSONObject confirmPolicyRevoke(final Context context, final String workspace,
+            final String policyId, final String grantId, final String token) throws JSONException {
+        return invoke(context, "record_policy_revoke", workspace, policyId, grantId, token, true);
+    }
+
     /** Descriptive, revocable human interpretation of an exact dated source pair. */
     public static JSONObject versionReviewDecisions(final Context context, final String workspace)
             throws JSONException {
@@ -506,6 +532,7 @@ public final class KnowledgePythonBridge {
                 || "dpksys.source_lineage.v1".equals(protocol)
                 || "dpksys.source_assessment.v1".equals(protocol)
                 || "dpksys.version_review.v1".equals(protocol)
+                || "dpksys.policy_registry.v1".equals(protocol)
                 || "dpksys.stage18_version_selftest.v1".equals(protocol)
                 || "dpksys.editor_context.v1".equals(protocol)
                 || "dpksys.editor_highlights.v1".equals(protocol)

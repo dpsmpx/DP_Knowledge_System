@@ -389,6 +389,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         findViewById(R.id.knowledge_version_reviews).setOnClickListener(view ->
                 new KnowledgeVersionReviewDialog(this, workspacePath(), notebook,
                         decisionWorker, null, null, () -> loadDecisionPage(0)).history());
+        findViewById(R.id.knowledge_policy_registry).setOnClickListener(view ->
+                new KnowledgePolicyRegistryDialog(this, workspacePath(), notebook,
+                        decisionWorker, () -> loadDecisionPage(0)).show());
         progress = findViewById(R.id.knowledge_progress);
         filter = findViewById(R.id.knowledge_filter);
 
@@ -3709,6 +3712,12 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             b.append(getString(R.string.knowledge_inspection_partial));
         }
         return b.toString();
+    }
+
+    /** Policy UI callbacks must not publish after app lock or notebook change. */
+    boolean policyDialogAvailable(final File expectedNotebook) {
+        return !isFinishing() && !isDestroyed() && !isAppAccessLocked()
+                && java.util.Objects.equals(expectedNotebook, notebook);
     }
 
     private String workspacePath() {

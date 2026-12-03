@@ -3174,3 +3174,73 @@ def journal_restore_commit(workspace_dir: str, content: str,
     if restored.journal.head != info["head"]:
         raise ValueError("Restored journal verification failed")
     return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
+
+
+# POLICY-34 registry management. Never dispatch from background analysis.
+def policy_registry_list(workspace_dir: str) -> str:
+    from ksys.store.review_policy import list_policy_grants
+    return json.dumps(list_policy_grants(_kb(workspace_dir)), ensure_ascii=False)
+
+
+def _mobile_policy_change(workspace_dir, operation, expected_grant, *,
+                          notebook=None, policy_json=None, policy_id=None,
+                          token=None, confirmed=False, commit=False):
+    from ksys.store.review_policy import (apply_registry_change, preview_registry_change,
+                                          _unique_pairs, MAX_REQUEST_BYTES)
+    kb = _kb(workspace_dir)
+    try:
+        if operation == "policy_grant":
+            if (not isinstance(policy_json, str)
+                    or len(policy_json.encode("utf-8")) > MAX_REQUEST_BYTES):
+                raise ValueError("Invalid bounded policy")
+            policy = json.loads(policy_json, object_pairs_hook=_unique_pairs)
+            if not isinstance(policy, dict) or not isinstance(policy.get("id"), str):
+                raise ValueError("Invalid policy identity")
+            policy_id = policy["id"]
+            vault = Path(notebook)
+            if not vault.is_absolute():
+                raise ValueError("Notebook must be absolute")
+            kwargs = {"policy": policy, "vault": vault}
+        elif operation == "policy_revoke":
+            if not isinstance(policy_id, str):
+                raise ValueError("Invalid policy identity")
+            kwargs = {"policy_id": policy_id}
+        else:
+            raise ValueError("Unknown registry operation")
+        prior = kb.state.review_policies.get(policy_id)
+        if expected_grant != (prior["grant_id"] if prior else None):
+            raise ValueError("Policy changed since list was displayed")
+        preview = preview_registry_change(kb, operation, **kwargs)
+        if not commit:
+            return json.dumps(preview, ensure_ascii=False)
+        if confirmed is not True or token != preview["preview_sha256"]:
+            raise ValueError("Explicit current policy confirmation required")
+        # A first grant can initialize an empty workspace, only after confirmation.
+        if not kb.ws.journal_path.exists():
+            kb.ws.init()
+        result = apply_registry_change(kb, operation, token, confirmed=True, **kwargs)
+        return json.dumps(result, ensure_ascii=False)
+    except KSError as exc:
+        raise ValueError("Policy registry check failed") from exc
+
+
+def preview_policy_grant(workspace_dir, notebook, policy_json, expected_grant):
+    return _mobile_policy_change(workspace_dir, "policy_grant", expected_grant,
+                                 notebook=notebook, policy_json=policy_json)
+
+
+def record_policy_grant(workspace_dir, notebook, policy_json, expected_grant, token, confirmed):
+    return _mobile_policy_change(workspace_dir, "policy_grant", expected_grant,
+                                 notebook=notebook, policy_json=policy_json,
+                                 token=token, confirmed=confirmed, commit=True)
+
+
+def preview_policy_revoke(workspace_dir, policy_id, expected_grant):
+    return _mobile_policy_change(workspace_dir, "policy_revoke", expected_grant,
+                                 policy_id=policy_id)
+
+
+def record_policy_revoke(workspace_dir, policy_id, expected_grant, token, confirmed):
+    return _mobile_policy_change(workspace_dir, "policy_revoke", expected_grant,
+                                 policy_id=policy_id, token=token,
+                                 confirmed=confirmed, commit=True)

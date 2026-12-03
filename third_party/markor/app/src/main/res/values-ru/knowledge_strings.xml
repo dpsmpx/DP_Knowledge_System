@@ -1038,4 +1038,23 @@
     <string name="knowledge_citation_scope_partial">Частичный импорт</string>
     <string name="knowledge_citation_scope_unknown">Неизвестна</string>
     <string name="knowledge_citation_coverage_unverified">Полнота текущего хранилища не подтверждена.</string>
+    <string name="knowledge_policy_title">Политики решений</string>
+    <string name="knowledge_policy_new">Новая политика</string>
+    <string name="knowledge_policy_empty">Нет зарегистрированных политик. Создайте политику для ограничения вручную подтверждаемых пакетов заявлений.</string>
+    <string name="knowledge_policy_active">Действует</string>
+    <string name="knowledge_policy_revoked">Отозвана</string>
+    <string name="knowledge_policy_revision">Новая ревизия</string>
+    <string name="knowledge_policy_revoke">Отозвать полномочие</string>
+    <string name="knowledge_policy_id">ID политики (латиница, цифры)</string>
+    <string name="knowledge_policy_scope">Относительная папка (например approved)</string>
+    <string name="knowledge_policy_predicates">Предикаты через запятую (например causes)</string>
+    <string name="knowledge_policy_budget">Лимит пакета (2–8)</string>
+    <string name="knowledge_policy_preview">Предпросмотр политики</string>
+    <string name="knowledge_policy_confirm">Подтвердить полномочие</string>
+    <string name="knowledge_policy_summary">Политика: %1$s\nРевизия: %2$d\nПапка: %3$s\nПредикаты: %4$s\nЛимит пакета: %5$d</string>
+    <string name="knowledge_policy_warning">Только вручную подтверждаемые заявления. Нет автоматического исполнения или повышения до фактов. Политика не изменяет заметки.</string>
+    <string name="knowledge_policy_revoke_warning">Отзыв блокирует дальнейшее применение полномочия. Прежние решения остаются в журнале.</string>
+    <string name="knowledge_policy_error">Не удалось проверить или сохранить политику. Проверьте поля и откройте актуальный список.</string>
+    <string name="knowledge_policy_loading">Проверка реестра политик…</string>
+    <string name="knowledge_policy_saved">Решение о политике записано</string>
 </resources>

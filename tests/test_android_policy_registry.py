@@ -1,0 +1,91 @@
+"""Android registry transport contract (no device or private notes)."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "third_party/markor/app/src/main/python"))
+from ksys_android_bridge import (policy_registry_list, preview_policy_grant,
+                                 record_policy_grant, preview_policy_revoke,
+                                 record_policy_revoke)
+from ksys.store.workspace import Workspace
+from ksys.store.kb import KnowledgeBase
+from ksys.core.clock import FixedClock
+
+
+class AndroidPolicyRegistryTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.ws = Workspace(root / "private")
+        self.vault = root / "notes"
+        (self.vault / "approved").mkdir(parents=True)
+        self.policy = {"version": 1, "id": "test", "revision": 1, "enabled": True,
+                       "scope": "approved", "predicates": ["causes"], "max_batch": 2}
+
+    def preview(self, prior=None):
+        return json.loads(preview_policy_grant(str(self.ws.root), str(self.vault),
+                                               json.dumps(self.policy), prior))
+
+    def grant(self, preview, prior=None, confirmed=True):
+        return json.loads(record_policy_grant(str(self.ws.root), str(self.vault),
+                                              json.dumps(self.policy), prior,
+                                              preview["preview_sha256"], confirmed))
+
+    def test_mobile_grant_revision_revoke_and_no_implicit_writes(self):
+        self.assertEqual([], json.loads(policy_registry_list(str(self.ws.root)))["policies"])
+        first = self.preview()
+        self.assertFalse(self.ws.root.exists())
+        with self.assertRaises(ValueError):
+            self.grant(first, confirmed=False)
+        self.assertFalse(self.ws.root.exists())
+        grant = self.grant(first)["journal_id"]
+        with self.assertRaises(ValueError):
+            self.preview()
+        revoke = json.loads(preview_policy_revoke(str(self.ws.root), "test", grant))
+        self.policy["revision"] = 2
+        second = self.preview(grant)
+        new_grant = self.grant(second, grant)["journal_id"]
+        with self.assertRaises(ValueError):
+            record_policy_revoke(str(self.ws.root), "test", grant,
+                                 revoke["preview_sha256"], True)
+        with self.assertRaises(ValueError):
+            preview_policy_revoke(str(self.ws.root), "test", grant)
+        current = json.loads(preview_policy_revoke(str(self.ws.root), "test", new_grant))
+        record_policy_revoke(str(self.ws.root), "test", new_grant,
+                             current["preview_sha256"], True)
+        listed = json.loads(policy_registry_list(str(self.ws.root)))["policies"]
+        self.assertEqual(1, len(listed))
+        self.assertIsNotNone(listed[0]["revoked_by"])
+        kb = KnowledgeBase(self.ws, FixedClock(), use_cache=False)
+        self.assertEqual([], kb.journal.verify())
+        self.assertEqual({}, kb.state.records)
+        self.assertEqual(["policy_grant", "policy_grant", "policy_revoke"],
+                         [e.op for e in kb.journal.entries()])
+
+    def test_preview_hash_rejects_changed_fields(self):
+        first = self.preview()
+        self.policy["max_batch"] = 3
+        with self.assertRaises(ValueError):
+            self.grant(first)
+        self.assertFalse(self.ws.root.exists())
+
+    def test_android_route_and_bilingual_resources(self):
+        import xml.etree.ElementTree as ET
+        src = ROOT / "third_party/markor/app/src/main"
+        layout = (src / "res/layout/knowledge__activity.xml").read_text()
+        self.assertIn("@+id/knowledge_policy_registry", layout)
+        java = src / "java/net/gsantner/markor/knowledge"
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        dialog = (java / "KnowledgePolicyRegistryDialog.java").read_text()
+        self.assertIn("new KnowledgePolicyRegistryDialog", hub)
+        self.assertIn("activity.policyDialogAvailable(notebook)", dialog)
+        import re
+        required = set(re.findall(r"R\.string\.(knowledge_policy_\w+)", dialog))
+        for folder in ("values", "values-ru"):
+            names = {element.get("name") for element in
+                     ET.parse(src / "res" / folder / "knowledge_strings.xml").getroot()}
+            self.assertTrue(required <= names)
