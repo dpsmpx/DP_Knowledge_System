@@ -47,11 +47,20 @@ public final class KnowledgeMarkdownMetadata {
         boolean foundTitle = false;
         boolean inCode = false;
         boolean inFrontmatter = false;
-        final String[] lines = markdown.split("\\r?\\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            final String line = lines[i];
+        final Matcher heading = HEADING.matcher("");
+        final Matcher wiki = WIKI_LINK.matcher("");
+        final Matcher inline = MARKDOWN_LINK.matcher("");
+        int start = 0;
+        while (start <= markdown.length()) {
+            final boolean firstLine = start == 0;
+            final int newline = markdown.indexOf('\n', start);
+            int end = newline < 0 ? markdown.length() : newline;
+            // Match split("\\r?\\n", -1), including a trailing empty line.
+            if (newline >= 0 && end > start && markdown.charAt(end - 1) == '\r') end--;
+            final String line = markdown.substring(start, end);
+            start = newline < 0 ? markdown.length() + 1 : newline + 1;
             final String trimmed = line.trim();
-            if (i == 0 && trimmed.equals("---")) {
+            if (firstLine && trimmed.equals("---")) {
                 inFrontmatter = true;
                 continue;
             }
@@ -65,21 +74,21 @@ public final class KnowledgeMarkdownMetadata {
                 inCode = !inCode;
                 continue;
             }
-            if (inCode || trimmed.startsWith("%%")) {
+            if (inCode || trimmed.isEmpty() || trimmed.startsWith("%%")) {
                 continue;
             }
             if (!foundTitle) {
-                final Matcher heading = HEADING.matcher(line);
+                heading.reset(line);
                 if (heading.matches()) {
                     title = heading.group(1).trim();
                     foundTitle = true;
                 }
             }
-            Matcher match = WIKI_LINK.matcher(line);
+            Matcher match = wiki.reset(line);
             while (match.find()) {
                 addTarget(links, match.group(1));
             }
-            match = MARKDOWN_LINK.matcher(line);
+            match = inline.reset(line);
             while (match.find()) {
                 addTarget(links, match.group(1) != null ? match.group(1) : match.group(2));
             }
