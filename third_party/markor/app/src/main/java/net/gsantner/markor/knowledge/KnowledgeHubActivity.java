@@ -6052,6 +6052,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         health.missingTextRows, health.orphanTextRows, health.links)
                         + "\n" + getString(R.string.knowledge_index_unverified,
                         health.unverifiedSources)
+                        + "\n\n" + getString(R.string.knowledge_index_health_coverage,
+                        health.scannedBodyRows, health.scannedFilenameOnlyRows,
+                        health.scannedMissingFts)
                         + "\n\n" + getString(R.string.knowledge_index_health_vectors,
                         health.embeddedNotes, health.embeddedChunks, health.lshRows,
                         health.incompleteEmbeddings, health.truncatedEmbeddings,

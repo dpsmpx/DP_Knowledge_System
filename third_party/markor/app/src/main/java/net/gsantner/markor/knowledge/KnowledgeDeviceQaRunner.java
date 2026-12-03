@@ -423,6 +423,9 @@ public final class KnowledgeDeviceQaRunner {
                 + ", healthy=" + health.isHealthy()
                 + ", sources=" + health.sources + ", fts=" + health.textRows
                 + ", unverifiedSources=" + health.unverifiedSources
+                + ", scannedBodyRows=" + health.scannedBodyRows
+                + ", scannedFilenameOnlyRows=" + health.scannedFilenameOnlyRows
+                + ", scannedMissingFts=" + health.scannedMissingFts
                 + ", missingFts=" + health.missingTextRows
                 + ", orphanFts=" + health.orphanTextRows
                 + ", embeddedNotes=" + health.embeddedNotes

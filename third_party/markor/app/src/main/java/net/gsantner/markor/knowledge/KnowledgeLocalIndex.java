@@ -146,6 +146,9 @@ public final class KnowledgeLocalIndex {
         public final int orphanChunks;
         public final int orphanLsh;
         public final int unverifiedSources;
+        public final int scannedBodyRows;
+        public final int scannedFilenameOnlyRows;
+        public final int scannedMissingFts;
         public final long lastScanMillis;
         public final int lastScanCount;
         public final boolean lastScanIncomplete;
@@ -177,6 +180,24 @@ public final class KnowledgeLocalIndex {
                         "SELECT COUNT(*) FROM notes WHERE generation<>?",
                         new String[]{lastGeneration})) {
                     unverifiedSources = c.moveToFirst() ? c.getInt(0) : sources;
+                }
+            }
+            // Last committed scan coverage, not live verification. Old
+            // generations retained by a partial scan cannot inflate it.
+            try (Cursor c = db.rawQuery(
+                    "SELECT COUNT(CASE WHEN f.docid IS NOT NULL AND n.oversized=0 THEN 1 END), "
+                    + "COUNT(CASE WHEN f.docid IS NOT NULL AND n.oversized<>0 THEN 1 END), "
+                    + "COUNT(CASE WHEN f.docid IS NULL THEN 1 END) "
+                    + "FROM notes n LEFT JOIN documents_fts f ON f.docid=n.id WHERE n.generation=?",
+                    new String[]{lastGeneration == null ? "" : lastGeneration})) {
+                if (lastGeneration != null && c.moveToFirst()) {
+                    scannedBodyRows = c.getInt(0);
+                    scannedFilenameOnlyRows = c.getInt(1);
+                    scannedMissingFts = c.getInt(2);
+                } else {
+                    scannedBodyRows = 0;
+                    scannedFilenameOnlyRows = 0;
+                    scannedMissingFts = 0;
                 }
             }
             textRows = count(db, "SELECT COUNT(*) FROM documents_fts");

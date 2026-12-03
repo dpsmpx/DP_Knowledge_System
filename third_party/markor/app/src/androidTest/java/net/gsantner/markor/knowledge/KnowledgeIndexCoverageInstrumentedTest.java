@@ -38,10 +38,12 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
                     KnowledgeVaultScanner.scan(vault, 10, null), null);
             assertEquals(2, result.indexed);
             assertEquals(1, result.oversized);
+            assertCoverage(index, 1, 1, 0);
             result = index.synchronize(vault, KnowledgeVaultScanner.scan(vault, 10, null), null);
             assertEquals(0, result.indexed);
             assertEquals(2, result.reused);
             assertEquals(1, result.oversized);
+            assertCoverage(index, 1, 1, 0);
             assertEquals((long) KnowledgeLocalIndex.MAX_INDEX_BYTES_PER_NOTE + 1, large.length());
 
             write(large, "# Large\nSynthetic violet.");
@@ -50,6 +52,11 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             assertEquals(1, result.reused);
             assertEquals(0, result.oversized);
             assertEquals(1, index.search("violet", 8).size());
+            assertCoverage(index, 2, 0, 0);
+
+            result = index.synchronize(vault, KnowledgeVaultScanner.scan(vault, 1, null), null);
+            assertTrue(result.keptMissingEntries);
+            assertCoverage(index, 1, 0, 1);
         } finally {
             SQLiteDatabase.deleteDatabase(database);
             large.delete();
@@ -57,6 +64,16 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             vault.delete();
             sandbox.delete();
         }
+    }
+
+    private static void assertCoverage(final KnowledgeLocalIndex index, final int body,
+                                       final int filenameOnly, final int retained) {
+        final KnowledgeLocalIndex.IndexHealth health = index.healthReport();
+        assertEquals(body, health.scannedBodyRows);
+        assertEquals(filenameOnly, health.scannedFilenameOnlyRows);
+        assertEquals(0, health.scannedMissingFts);
+        assertEquals(retained, health.unverifiedSources);
+        assertEquals(body + filenameOnly, health.lastScanCount);
     }
 
     private static void write(final File file, final String text) throws Exception {

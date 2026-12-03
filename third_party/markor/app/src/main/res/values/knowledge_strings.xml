@@ -565,6 +565,7 @@
     <string name="knowledge_index_yes">Yes</string>
     <string name="knowledge_index_no">No</string>
     <string name="knowledge_index_health_sources">SQLite quick_check: %1$s\nSource rows: %2$d\nFTS rows: %3$d\nMissing FTS: %4$d\nOrphan FTS: %5$d\nCandidate links: %6$d</string>
+    <string name="knowledge_index_health_coverage">Last committed scan coverage (not live verification):\nBody-index rows: %1$d\nFilename-only rows: %2$d\nMissing FTS rows: %3$d</string>
     <string name="knowledge_index_health_vectors">Embedding notes: %1$d\nEmbedding chunks: %2$d\nLSH postings: %3$d\nIncomplete embeddings: %4$d\nTruncated notes: %5$d\nStale embedding notes: %6$d\nOrphan chunks: %7$d\nOrphan LSH rows: %8$d</string>
     <string name="knowledge_index_unavailable">The disposable derived index could not be read or checked. You may rebuild it after confirmation; personal Markdown notes and the knowledge journal are not touched.</string>
     <string name="knowledge_index_rebuild">Rebuild derived index</string>

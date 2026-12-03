@@ -565,6 +565,7 @@
     <string name="knowledge_index_yes">Да</string>
     <string name="knowledge_index_no">Нет</string>
     <string name="knowledge_index_health_sources">SQLite quick_check: %1$s\nЗаписей источников: %2$d\nЗаписей FTS: %3$d\nПропусков FTS: %4$d\nЛишних FTS: %5$d\nПредполагаемых связей: %6$d</string>
+    <string name="knowledge_index_health_coverage">Охват последнего завершённого обхода (не проверка текущего хранилища):\nЗаписей с индексом содержимого: %1$d\nЗаписей только с именем: %2$d\nОтсутствующих записей FTS: %3$d</string>
     <string name="knowledge_index_health_vectors">Заметок с векторами: %1$d\nВекторных фрагментов: %2$d\nЗаписей LSH: %3$d\nНезавершённых эмбеддингов: %4$d\nЧастично охваченных заметок: %5$d\nУстаревших заметок с векторами: %6$d\nЛишних фрагментов: %7$d\nЛишних LSH: %8$d</string>
     <string name="knowledge_index_unavailable">Производный индекс не удалось прочитать или проверить. Его можно пересоздать по отдельному разрешению; личные Markdown-заметки и журнал знаний затронуты не будут.</string>
     <string name="knowledge_index_rebuild">Пересоздать производный индекс</string>
