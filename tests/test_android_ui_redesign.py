@@ -1133,7 +1133,16 @@ class RedesignTests(unittest.TestCase):
         pending = (java / "KnowledgePendingRestore.java").read_text()
         activity = (java / "KnowledgeMigrationActivity.java").read_text()
         self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", owner)
-        self.assertIn("inspect(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch)", plan)
+        # Fresh and pending inspection must preserve the captured epoch and mode.
+        self.assertIn("inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending)", plan)
+        for mode in ("false", "true"):
+            self.assertIn(
+                "inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, " + mode + ")",
+                plan,
+            )
+        self.assertIn("this.selectionEpoch = selectionEpoch;", plan)
+        self.assertIn("this.pending = pending;", plan)
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", plan)
         self.assertEqual(2, plan.count("requireEpoch(expectedEpoch);"))
         self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK)", preview)
         self.assertIn("destination, rootKey, selectionEpoch)", preview)
