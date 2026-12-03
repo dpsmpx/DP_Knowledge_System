@@ -983,24 +983,30 @@ public final class KnowledgeLocalIndex {
             if (storedDimension != 0 && storedDimension != dimension) {
                 throw new IllegalArgumentException("Embedding model dimension changed");
             }
-            for (int j = 0; j < normalized.length; j++) {
-                final int index = from + j;
-                final KnowledgeEmbeddingChunks.Chunk chunk = chunks.get(index);
-                if (normalized[j].length != dimension || chunk.start < 0
-                        || chunk.text.isEmpty() || chunk.text.length() > 850
-                        || chunk.start + chunk.text.length() > size) {
-                    throw new IllegalArgumentException("Invalid embedding source position");
-                }
-                final ContentValues values = new ContentValues();
-                values.put("path", path);
-                values.put("chunk", index);
-                values.put("offset", chunk.start);
-                values.put("length", chunk.text.length());
-                values.put("vector", KnowledgeEmbeddingVectors.encode(normalized[j]));
-                db.insertOrThrow("embedding_chunks", null, values);
-                for (final int bucket : KnowledgeEmbeddingLsh.buckets(normalized[j])) {
-                    db.execSQL("INSERT INTO embedding_lsh(bucket, path, chunk) VALUES(?,?,?)",
-                            new Object[]{bucket, path, index});
+            try (SQLiteStatement insertChunk = db.compileStatement(
+                         "INSERT INTO embedding_chunks(path,chunk,offset,length,vector) VALUES(?,?,?,?,?)");
+                 SQLiteStatement insertBucket = db.compileStatement(
+                         "INSERT INTO embedding_lsh(bucket,path,chunk) VALUES(?,?,?)")) {
+                insertChunk.bindString(1, path);
+                insertBucket.bindString(2, path);
+                for (int j = 0; j < normalized.length; j++) {
+                    final int index = from + j;
+                    final KnowledgeEmbeddingChunks.Chunk chunk = chunks.get(index);
+                    if (normalized[j].length != dimension || chunk.start < 0
+                            || chunk.text.isEmpty() || chunk.text.length() > 850
+                            || chunk.start + chunk.text.length() > size) {
+                        throw new IllegalArgumentException("Invalid embedding source position");
+                    }
+                    insertChunk.bindLong(2, index);
+                    insertChunk.bindLong(3, chunk.start);
+                    insertChunk.bindLong(4, chunk.text.length());
+                    insertChunk.bindBlob(5, KnowledgeEmbeddingVectors.encode(normalized[j]));
+                    insertChunk.executeInsert();
+                    insertBucket.bindLong(3, index);
+                    for (final int bucket : KnowledgeEmbeddingLsh.buckets(normalized[j])) {
+                        insertBucket.bindLong(1, bucket);
+                        insertBucket.executeInsert();
+                    }
                 }
             }
             db.execSQL("UPDATE embedding_notes SET completed=?, dimension=? WHERE path=?",

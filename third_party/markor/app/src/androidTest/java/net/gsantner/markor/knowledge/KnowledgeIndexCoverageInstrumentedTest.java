@@ -338,6 +338,85 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
         }
     }
 
+    @Test public void embeddingBatchPreparedBindingsRollbackAndResume() throws Exception {
+        final Context context = getInstrumentation().getTargetContext();
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        assertTrue(sandbox.mkdir());
+        final File vault = new File(sandbox, "vault");
+        final File database = new File(sandbox, "qa-index.sqlite");
+        final File note = new File(vault, "vectors.md");
+        final String model = "synthetic-model";
+        try {
+            assertTrue(vault.mkdir());
+            final StringBuilder fixture = new StringBuilder();
+            for (int i = 0; i < 160; i++) fixture.append("synthetic vector line ").append(i).append('\n');
+            final String text = fixture.toString();
+            write(note, text);
+            final KnowledgeLocalIndex index = new KnowledgeLocalIndex(database);
+            assertEquals(1, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null).indexed);
+            final java.util.List<KnowledgeEmbeddingChunks.Chunk> chunks =
+                    KnowledgeEmbeddingChunks.fromNote(text);
+            assertTrue(chunks.size() >= 3);
+            final byte[] seal = KnowledgeLlmEvidence.rawSha256(text.getBytes(StandardCharsets.UTF_8));
+            final long modified = note.lastModified();
+            final long size = note.length();
+            final String path = note.getName();
+            assertEquals(0, index.beginEmbedding(path, modified, size, model,
+                    chunks.size(), false, seal));
+            final float[][] vectors = new float[chunks.size()][8];
+            for (int i = 0; i < vectors.length; i++) vectors[i][i % 8] = 1f;
+            index.appendEmbeddingBatch(path, modified, size, model, chunks, 0,
+                    new float[][]{vectors[0]}, seal);
+            try {
+                index.appendEmbeddingBatch(path, modified, size, model, chunks, 1,
+                        new float[][]{vectors[1], new float[7]}, seal);
+                fail("A mixed-dimension batch must roll back");
+            } catch (IllegalArgumentException expected) {
+                assertEquals(1, index.previewEmbeddingResumeOffset(path, modified, size, model,
+                        chunks.size(), false, seal));
+            }
+            assertEquals(1, index.healthReport().embeddedChunks);
+            assertEquals(KnowledgeEmbeddingLsh.TABLES, index.healthReport().lshRows);
+            for (int from = 1; from < vectors.length; from += KnowledgeEmbeddingClient.MAX_BATCH) {
+                final int to = Math.min(vectors.length, from + KnowledgeEmbeddingClient.MAX_BATCH);
+                index.appendEmbeddingBatch(path, modified, size, model, chunks, from,
+                        java.util.Arrays.copyOfRange(vectors, from, to), seal);
+            }
+            assertTrue(index.hasEmbeddings(path, modified, size, model));
+            assertEquals(chunks.size(), index.healthReport().embeddedChunks);
+            assertEquals(chunks.size() * KnowledgeEmbeddingLsh.TABLES, index.healthReport().lshRows);
+            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(database.getPath(), null,
+                    SQLiteDatabase.OPEN_READONLY);
+                 android.database.Cursor rows = db.rawQuery(
+                         "SELECT chunk, offset, length, vector FROM embedding_chunks WHERE path=? ORDER BY chunk",
+                         new String[]{path})) {
+                for (int i = 0; i < chunks.size(); i++) {
+                    assertTrue(rows.moveToNext());
+                    assertEquals(i, rows.getInt(0));
+                    assertEquals(chunks.get(i).start, rows.getInt(1));
+                    assertEquals(chunks.get(i).text.length(), rows.getInt(2));
+                    assertArrayEquals(KnowledgeEmbeddingVectors.encode(vectors[i]), rows.getBlob(3));
+                    try (android.database.Cursor buckets = db.rawQuery(
+                            "SELECT bucket FROM embedding_lsh WHERE path=? AND chunk=? ORDER BY bucket",
+                            new String[]{path, Integer.toString(i)})) {
+                        for (final int bucket : KnowledgeEmbeddingLsh.buckets(vectors[i])) {
+                            assertTrue(buckets.moveToNext());
+                            assertEquals(bucket, buckets.getInt(0));
+                        }
+                        assertFalse(buckets.moveToNext());
+                    }
+                }
+                assertFalse(rows.moveToNext());
+            }
+        } finally {
+            SQLiteDatabase.deleteDatabase(database);
+            note.delete();
+            vault.delete();
+            sandbox.delete();
+        }
+    }
+
     private static void assertCoverage(final KnowledgeLocalIndex index, final int body,
                                        final int filenameOnly, final int retained) {
         final KnowledgeLocalIndex.IndexHealth health = index.healthReport();
