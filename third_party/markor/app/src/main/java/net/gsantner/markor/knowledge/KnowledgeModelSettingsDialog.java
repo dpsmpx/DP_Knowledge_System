@@ -80,6 +80,7 @@ final class KnowledgeModelSettingsDialog {
     private final SharedPreferences preferences;
     private AccessGuard accessGuard = () -> false;
     private Dialog manager;
+    private AlertDialog managerInfo;
     private KnowledgeModelPolicy.Role currentRole = KnowledgeModelPolicy.Role.EMBEDDING;
     private final List<KnowledgeModelFiles.Entry> visibleEntries = new ArrayList<>();
     private final List<Button> roleActions = new ArrayList<>();
@@ -135,6 +136,7 @@ final class KnowledgeModelSettingsDialog {
 
     void close() {
         if (manager != null) manager.dismiss();
+        if (managerInfo != null) managerInfo.dismiss();
     }
 
     void show() {
@@ -257,10 +259,10 @@ final class KnowledgeModelSettingsDialog {
             }
         });
         loadRole(role);
-        page.show();
         final Window window = page.getWindow();
+        if (window != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page.show();
         if (window != null) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
             window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         }
     }
@@ -313,11 +315,17 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void showManagerInfo() {
-        new AlertDialog.Builder(context)
+        if (!accessGuard.allowed()) return;
+        final AlertDialog info = new AlertDialog.Builder(context)
                 .setTitle(R.string.knowledge_models_title)
                 .setMessage(R.string.knowledge_models_imported_not_runnable)
                 .setPositiveButton(R.string.knowledge_models_back, (dialog, which) -> show())
-                .show();
+                .create();
+        managerInfo = info;
+        info.setOnDismissListener(dialog -> {
+            if (managerInfo == info) managerInfo = null;
+        });
+        info.show();
     }
 
     private void showOnnxDiagnostics() {
