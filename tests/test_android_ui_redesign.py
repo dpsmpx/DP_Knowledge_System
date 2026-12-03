@@ -340,3 +340,35 @@ class RedesignTests(unittest.TestCase):
             self.assertIn("super." + callback, builder)
         legacy = source.split("private void showOnnxDiagnostics()", 1)[1]
         self.assertNotIn("new AlertDialog.Builder(context)", legacy)
+
+
+    def test_real_model_measurements_are_local_identity_bound_and_not_synthetic(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        store = (java / "KnowledgeModelMeasurementStore.java").read_text()
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        ui = (java / "KnowledgeModelSettingsDialog.java").read_text()
+        for invariant in ("context.getNoBackupFilesDir()", "new AtomicFile(", "MAX_BYTES = 8192",
+                          "KnowledgeModelPolicy.Role.EMBEDDING", "KnowledgeModelCatalog.e5Companions",
+                          "out.writeUTF(entry.sha256)", "out.writeUTF(manifestSha)",
+                          "out.writeUTF(runtime)", "currentManifestSha.equals(in.readUTF())",
+                          "runtimeIdentity(context).equals(in.readUTF())",
+                          "Build.FINGERPRINT", "info.lastUpdateTime", "sha256Hex(material.getBytes",
+                          "file.finishWrite(stream)", "file.failWrite(stream)",
+                          "result.valid() && in.read() == -1"):
+            self.assertIn(invariant, store)
+        real = hub.split("private void runLocalE5Smoke(", 1)[1].split(
+            "private void runE5TokenizerGoldenQa(", 1)[0]
+        self.assertIn("modelGeneration.get() != operation", real)
+        self.assertIn("evidence.manifestSha256.equals(modelPackages.installedManifestSha256(entry))", real)
+        self.assertIn("KnowledgeModelMeasurementStore.save(this, entry, evidence.manifestSha256, measurement)", real)
+        self.assertIn("modelManager.openMeasuredModel(entry)", real)
+        synthetic = hub.split("private void runSyntheticModelBenchmark(", 1)[1].split(
+            "private String formatWorkerMemory(", 1)[0]
+        self.assertNotIn("KnowledgeModelMeasurementStore.save", synthetic)
+        self.assertIn("packages.installedManifestSha256(entry)", ui)
+        self.assertIn("measurementReport(entry)", ui)
+        self.assertEqual(2, ui.count("KnowledgeModelMeasurementStore.forget(context, entry)"))
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("title", "unsupported", "missing", "when", "saved", "not_saved", "open"):
+                self.assertTrue(strings["knowledge_models_measurement_" + name])
