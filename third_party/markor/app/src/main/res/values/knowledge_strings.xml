@@ -1110,4 +1110,13 @@
     <string name="knowledge_review_error_check_journal">Check the current journal before repeating an operation. No automatic retry is performed.</string>
     <string name="knowledge_review_error_unknown">The outcome could not be verified.</string>
     <string name="knowledge_editor_document_tools">Document tools</string>
+    <string name="knowledge_editor_appearance_format">Appearance &amp; format</string>
+    <string name="knowledge_editor_document_format">Document format</string>
+    <string name="knowledge_editor_import_epub_text">Convert EPUB to text</string>
+    <string name="knowledge_editor_speed_read">Speed reading</string>
+    <string name="knowledge_editor_share_export">Share &amp; export</string>
+    <string name="knowledge_editor_export_full_image">Full-page image</string>
+    <string name="knowledge_editor_export_viewport">Visible-area screenshot</string>
+    <string name="knowledge_editor_export_html">HTML (formatted)</string>
+    <string name="knowledge_editor_export_html_source">HTML source (text)</string>
 </resources>

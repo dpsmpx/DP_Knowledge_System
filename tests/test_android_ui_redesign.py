@@ -737,7 +737,8 @@ class RedesignTests(unittest.TestCase):
         fragment = (java / "DocumentEditAndViewFragment.java").read_text()
         create = fragment.split("public void onCreateOptionsMenu(", 1)[1].split(
             "private static void compactKnowledgeEditorMenu(", 1)[0]
-        self.assertIn("if (dpksEditor && isText) compactKnowledgeEditorMenu(menu);", create)
+        self.assertIn("if (dpksEditor && isText) {", create)
+        self.assertIn("compactKnowledgeEditorMenu(menu);", create)
         self.assertLess(create.index("compactKnowledgeEditorMenu(menu)"),
                         create.index("_cu.tintMenuItems"))
         for marker in ("_undoMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)",
@@ -764,3 +765,34 @@ class RedesignTests(unittest.TestCase):
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             self.assertTrue(strings["knowledge_editor_document_tools"])
+
+    def test_dpks_export_menu_groups_existing_actions_without_extra_levels(self):
+        fragment = (ROOT / "java/net/gsantner/markor/activity/DocumentEditAndViewFragment.java").read_text()
+        create = fragment.split("public void onCreateOptionsMenu(", 1)[1].split(
+            "private static void compactKnowledgeEditorMenu(", 1)[0]
+        self.assertIn("organizeKnowledgeEditorExport(menu);", create)
+        self.assertLess(create.index("organizeKnowledgeEditorExport(menu)"), create.index("_cu.tintMenuItems"))
+        block = fragment.split("private static void organizeKnowledgeEditorExport(", 1)[1].split(
+            "public void showMoreOptionsMenu()", 1)[0]
+        menu = xml("res/menu/document__edit__menu.xml")
+        share = next(e for e in menu.iter("item") if e.get(A + "id") == "@+id/submenu_share")
+        expected = {e.get(A + "id").removeprefix("@+id/") for e in share.iter("item") if e is not share}
+        groups = block.split("final int[][] groups = {", 1)[1].split("};", 1)[0]
+        actual = re.findall(r"R.id.(action_share_\w+)", groups)
+        self.assertEqual(expected, set(actual))
+        self.assertEqual(len(expected), len(actual))
+        self.assertLess(block.index("if (share.findItem(id) == null) return;"),
+                        block.index("share.removeItem(id)"))
+        self.assertIn("share.add(group + 1, id, order++, title)", block)
+        self.assertIn("MenuCompat.setGroupDividerEnabled(share, true)", block)
+        self.assertNotIn("addSubMenu(", block)
+        for action in actual:
+            self.assertIn("case R.id." + action + ":", fragment)
+        self.assertIn("getBitmapFromWebView(_webView, itemId == R.id.action_share_image)", fragment)
+        self.assertIn("isExperimentalFeaturesEnabled", create)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("appearance_format", "document_format", "import_epub_text", "speed_read",
+                         "share_export", "export_full_image", "export_viewport", "export_html",
+                         "export_html_source"):
+                self.assertTrue(strings["knowledge_editor_" + name])

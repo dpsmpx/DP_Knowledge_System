@@ -501,3 +501,19 @@ share, print, experimental tool or per-document preference removed.
 Static regression covers route scope, action identity and keyboard
 toggle. CI/device QA pending; next audit advanced format/share/settings
 grouping and duplicate preference entry points.
+
+## Slice 6b.2 — Single-level export and format labels (2026-12-03)
+
+DPKS text editor only: all nine existing Share actions stay on one
+submenu level and are ordered in three groups: source/file, rendered
+output and calendar integration. Group dividers use AndroidX MenuCompat.
+Exact IDs, original action handlers, visibility/enabled state and icons
+are retained; the original menu is checked for all expected entries
+before rebuilding. Full-page bitmap and visible-area screenshot get
+distinct localized labels, as do formatted HTML and HTML source. Existing
+format/settings group and experimental EPUB conversion/speed reading
+receive localized, descriptive names. No new submenus, format removals,
+preference changes, or Markor flavor changes. Static coverage compares
+all share action IDs to the legacy XML and engine handlers. CI and
+physical menu rendering/exports not yet verified.
+Next: legacy settings ownership and typed migration inventory.
