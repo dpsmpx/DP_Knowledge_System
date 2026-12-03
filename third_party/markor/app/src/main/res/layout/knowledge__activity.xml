@@ -437,6 +437,14 @@
                                 android:text="@string/knowledge_bulk_review" />
                         </LinearLayout>
 
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/knowledge_full_audit"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_audit_start" />
+
                         <TextView
                             android:id="@+id/knowledge_bulk_status"
                             android:layout_width="match_parent"
@@ -447,11 +455,6 @@
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="13sp" />
 
-                        <com.google.android.material.checkbox.MaterialCheckBox
-                            android:id="@+id/knowledge_bulk_auto"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/knowledge_bulk_auto" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -498,32 +501,14 @@
                             android:layout_height="wrap_content"
                             android:text="@string/knowledge_process_background" />
 
-                        <LinearLayout
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/knowledge_background_now"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_background_now" />
 
-                            <com.google.android.material.checkbox.MaterialCheckBox
-                                android:id="@+id/knowledge_background_auto"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/knowledge_background_enable" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/knowledge_background_now"
-                                style="@style/Widget.Material3.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/knowledge_background_now" />
-                        </LinearLayout>
-
-                        <com.google.android.material.checkbox.MaterialCheckBox
-                            android:id="@+id/knowledge_background_notifications"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/knowledge_background_notifications" />
 
                         <TextView
                             android:id="@+id/knowledge_background_status"
@@ -592,6 +577,14 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/knowledge_process_qa" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/knowledge_diagnostics"
+                        style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_diagnostics" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/knowledge_qa_run_all"
@@ -766,7 +759,8 @@
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Outlined"
                     android:layout_width="match_parent"
-                    android:layout_height="wrap_content">
+                    android:layout_height="wrap_content"
+                    android:layout_marginBottom="12dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -778,27 +772,29 @@
                             style="@style/TextAppearance.Material3.TitleMedium"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/knowledge_manage_decisions" />
+                            android:accessibilityHeading="true"
+                            android:text="@string/knowledge_automation_settings" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/knowledge_active_decisions"
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:id="@+id/knowledge_bulk_auto"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/knowledge_active_decisions" />
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_bulk_auto" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/knowledge_full_audit"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:id="@+id/knowledge_background_auto"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/knowledge_audit_start" />
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_background_enable" />
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/knowledge_diagnostics"
-                            style="@style/Widget.Material3.Button.TextButton"
+                        <com.google.android.material.checkbox.MaterialCheckBox
+                            android:id="@+id/knowledge_background_notifications"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/knowledge_diagnostics" />
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_background_notifications" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
@@ -828,33 +824,13 @@
                             android:text="@string/knowledge_manage_backup_warning"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="horizontal">
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/knowledge_backup_export"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/knowledge_backup_export" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/knowledge_backup_import"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="@string/knowledge_backup_import" />
-                        </LinearLayout>
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/knowledge_backup_recovery"
+                            android:id="@+id/knowledge_journal_tools"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/knowledge_backup_recovery" />
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_journal_tools" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>

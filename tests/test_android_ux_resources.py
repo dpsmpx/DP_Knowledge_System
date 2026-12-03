@@ -1647,7 +1647,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
     def test_all_existing_actions_remain_available_and_unique(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
         query_menu = ET.parse(ROOT / "res/menu/knowledge_library_query.xml").getroot()
-        observed = [element.get(ANDROID + "id", "") for root in (layout, query_menu)
+        journal_menu = ET.parse(ROOT / "res/menu/knowledge_journal_tools.xml").getroot()
+        observed = [element.get(ANDROID + "id", "") for root in (layout, query_menu, journal_menu)
                     for element in root.iter()]
         required = (
             "knowledge_root", "knowledge_status", "knowledge_refresh", "knowledge_filter",
@@ -1656,7 +1657,7 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             "knowledge_qa_progress",
             "knowledge_qa_status", "knowledge_embedding_build", "knowledge_semantic_search",
             "knowledge_full_audit", "knowledge_bulk_analyze", "knowledge_bulk_review",
-            "knowledge_active_decisions", "knowledge_bulk_status", "knowledge_bulk_auto",
+            "knowledge_decisions_list", "knowledge_bulk_status", "knowledge_bulk_auto",
             "knowledge_background_auto", "knowledge_background_now",
             "knowledge_background_notifications", "knowledge_background_status",
             "knowledge_backup_export", "knowledge_backup_import", "knowledge_diagnostics",
@@ -1678,9 +1679,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                                          "knowledge_decisions_batch"),
             "knowledge_page_processes": ("knowledge_qa_run_all",
                                          "knowledge_bulk_analyze",
-                                         "knowledge_embedding_build"),
-            "knowledge_page_manage": ("knowledge_active_decisions", "knowledge_backup_import",
-                                      "knowledge_full_audit"),
+                                         "knowledge_embedding_build", "knowledge_full_audit",
+                                         "knowledge_diagnostics", "knowledge_background_now"),
+            "knowledge_page_manage": ("knowledge_journal_tools", "knowledge_bulk_auto",
+                                      "knowledge_background_auto", "knowledge_background_notifications"),
         }
         for panel_id, children in expected_ownership.items():
             panel = next(element for element in layout.iter()

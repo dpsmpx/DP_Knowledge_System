@@ -1061,4 +1061,6 @@
     <string name="knowledge_library_query">Поиск и вопросы</string>
     <string name="knowledge_editor_tools">Инструменты знаний</string>
     <string name="knowledge_editor_force_save">Принудительно сохранить (включая пустую заметку)</string>
+    <string name="knowledge_automation_settings">Автоматизация</string>
+    <string name="knowledge_journal_tools">Операции с журналом</string>
 </resources>

@@ -373,8 +373,6 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
         findViewById(R.id.knowledge_bulk_review).setOnClickListener(
                 view -> navigateToDecisions("pending"));
-        findViewById(R.id.knowledge_active_decisions).setOnClickListener(
-                view -> navigateToDecisions("active"));
         findViewById(R.id.knowledge_decision_tools).setOnClickListener(this::showDecisionTools);
         progress = findViewById(R.id.knowledge_progress);
         filter = findViewById(R.id.knowledge_filter);
@@ -458,9 +456,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 }
             });
         });
-        findViewById(R.id.knowledge_backup_export).setOnClickListener(view -> requestJournalExport());
-        findViewById(R.id.knowledge_backup_import).setOnClickListener(view -> requestJournalImport());
-        findViewById(R.id.knowledge_backup_recovery).setOnClickListener(view -> requestJournalRecovery());
+        findViewById(R.id.knowledge_journal_tools).setOnClickListener(this::showJournalTools);
         findViewById(R.id.knowledge_open_guide).setOnClickListener(view -> showKnowledgeGuide());
         findViewById(R.id.knowledge_open_privacy_setup).setOnClickListener(view ->
                 AppSetupDialog.show(this, false));
@@ -1888,6 +1884,22 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (id == R.id.knowledge_ask) promptKnowledgeQuery();
             else if (id == R.id.knowledge_llm_ask) promptLlmQuestion();
             else if (id == R.id.knowledge_semantic_search) promptSemanticQuestion();
+            else return false;
+            return true;
+        });
+        popup.show();
+    }
+
+    /** Separate data-management operations; each retains its own confirmation. */
+    private void showJournalTools(final View anchor) {
+        final androidx.appcompat.widget.PopupMenu popup = new androidx.appcompat.widget.PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.knowledge_journal_tools, popup.getMenu());
+        popup.setOnMenuItemClickListener(item -> {
+            if (isAppAccessLocked()) return true;
+            final int id = item.getItemId();
+            if (id == R.id.knowledge_backup_export) requestJournalExport();
+            else if (id == R.id.knowledge_backup_import) requestJournalImport();
+            else if (id == R.id.knowledge_backup_recovery) requestJournalRecovery();
             else return false;
             return true;
         });

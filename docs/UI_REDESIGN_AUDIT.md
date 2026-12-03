@@ -131,3 +131,7 @@ that legacy UI is unreachable or all technical debt closed. Palette only
 applies to Theme.Dpks.Knowledge surfaces; programmatic screens, old editor
 content colors and legacy settings require subsequent consolidation.
 No deleted capabilities; no rollback of policy registry.
+
+## Slice 2 — Processes and Settings ownership (2026-12-03)
+
+Implemented: manual whole-library audit beside its shared analysis progress/cancel controls, knowledge/index diagnostics beside device QA, and one-shot background check/status remains in Processes. All three automatic-analysis/scheduling/notification preferences moved to Settings → Automation without changing their IDs, preference keys, scheduling behavior or permission/consent callbacks. Removed the redundant Settings shortcut to active decisions (Decisions → Active chip remains; Processes → pending review remains). Journal export/restore/diagnose grouped into one labelled menu; distinct encrypted journal-only warning remains on the Settings card, and existing confirmation/import/recovery handlers remain unchanged. Hub XML buttons 26→23 (original 32); Settings 9→4, Processes 6→8. No new Activity, no new journal authority, no preference migration needed for moved views. Full task queue, books/models, privacy/data consolidation and legacy UI retirement remain subsequent slices; device reachability/layout/lock QA pending. The older compatibility and system-intent routes were not removed.

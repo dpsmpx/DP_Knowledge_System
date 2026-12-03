@@ -27,7 +27,7 @@ class RedesignTests(unittest.TestCase):
         hub = xml("res/layout/knowledge__activity.xml")
         editor = xml("res/layout/knowledge__document_activity.xml")
         count = lambda root: sum(e.tag.endswith(".MaterialButton") for e in root.iter())
-        self.assertEqual(26, count(hub))
+        self.assertEqual(23, count(hub))
         self.assertEqual(7, count(editor))
         java = ROOT / "java/net/gsantner/markor/knowledge"
         for root, name, file, routes in (
@@ -42,6 +42,11 @@ class RedesignTests(unittest.TestCase):
                 "knowledge_ask": "promptKnowledgeQuery()",
                 "knowledge_llm_ask": "promptLlmQuestion()",
                 "knowledge_semantic_search": "promptSemanticQuestion()",
+            }),
+            (hub, "knowledge_journal_tools", "KnowledgeHubActivity.java", {
+                "knowledge_backup_export": "requestJournalExport()",
+                "knowledge_backup_import": "requestJournalImport()",
+                "knowledge_backup_recovery": "requestJournalRecovery()",
             }),
             (editor, "knowledge_editor_tools", "KnowledgeDocumentActivity.java", {
                 "knowledge_editor_inspect": "inspectDocument()",
@@ -71,6 +76,28 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("_saveMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)", fragment)
         self.assertIn("saveDocument(true)", fragment)
         self.assertIn("saveDocument(false)", (java / "KnowledgeDocumentActivity.java").read_text())
+
+    def test_process_actions_and_automation_have_distinct_owners(self):
+        hub = xml("res/layout/knowledge__activity.xml")
+        pages = {name: next(e for e in hub.iter() if e.get(A + "id") == "@+id/knowledge_page_" + name)
+                 for name in ("decisions", "processes", "manage")}
+        for name in ("knowledge_bulk_auto", "knowledge_background_auto",
+                     "knowledge_background_notifications", "knowledge_journal_tools"):
+            self.assertIn(name, ids(pages["manage"]))
+            self.assertNotIn(name, ids(pages["processes"]))
+        for name in ("knowledge_full_audit", "knowledge_diagnostics", "knowledge_background_now",
+                     "knowledge_background_status", "knowledge_bulk_status",
+                     "knowledge_embedding_build", "knowledge_qa_run_all"):
+            self.assertIn(name, ids(pages["processes"]))
+            self.assertNotIn(name, ids(pages["manage"]))
+        self.assertNotIn("knowledge_active_decisions", ids(hub))
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        self.assertIn('"pending", "active", "facts"', source)
+        self.assertIn("R.string.knowledge_decisions_active", source)
+        self.assertIn("decisionCategory = category;", source)
+        self.assertIn("semantic_analysis_on_refresh", source)
+        self.assertIn("KnowledgeBackgroundScheduler.setEnabled(this, true)", source)
+        self.assertIn("requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}", source)
 
     def test_color_pairs_and_theme_roles(self):
         pairs = [("primary", "on_primary"), ("primary_container", "on_primary_container"),

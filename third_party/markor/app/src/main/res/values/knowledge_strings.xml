@@ -1061,4 +1061,6 @@
     <string name="knowledge_library_query">Search and ask</string>
     <string name="knowledge_editor_tools">Knowledge tools</string>
     <string name="knowledge_editor_force_save">Force save (including empty note)</string>
+    <string name="knowledge_automation_settings">Automation</string>
+    <string name="knowledge_journal_tools">Journal operations</string>
 </resources>
