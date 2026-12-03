@@ -56,6 +56,8 @@ class PortableSourcePreflightTests(unittest.TestCase):
                 raw.decode(), hashlib.sha256(raw).hexdigest(), json.dumps(manifest)))
         self.assertEqual((2, 1, 1, 2, 1), tuple(report[k] for k in
                          ("matching", "changed", "missing", "unverified", "non_vault")))
+        self.assertEqual("dpksys.portable_sources.v1", report["protocol"])
+        self.assertNotIn("source_protocol", report)
         self.assertEqual(7, report["source_references"])
         self.assertNotIn("a.md", json.dumps(report))
         self.assertEqual(raw, self.journal.path.read_bytes())

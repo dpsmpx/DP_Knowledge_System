@@ -3248,7 +3248,7 @@ def portable_journal_source_preflight(content: str, expected_sha256: str,
             review_source(data.get("source"))
         elif op == "alias" and "evidence" in data:
             review_list(data["evidence"])
-    return json.dumps(dict(info, source_protocol="dpksys.portable_sources.v1",
+    return json.dumps(dict(info, protocol="dpksys.portable_sources.v1",
                            source_references=total, **counts), sort_keys=True)
 
 

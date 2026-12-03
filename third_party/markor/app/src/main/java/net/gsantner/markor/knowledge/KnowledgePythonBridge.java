@@ -562,6 +562,7 @@ public final class KnowledgePythonBridge {
                 || "dpksys.decision.v2".equals(protocol)
                 || "dpksys.query.v1".equals(protocol)
                 || "dpksys.backup.v1".equals(protocol)
+                || "dpksys.portable_sources.v1".equals(protocol)
                 || "dpksys.journal_recovery.v1".equals(protocol)
                 || "dpksys.bulk.v1".equals(protocol)
                 || "dpksys.relations.v1".equals(protocol)

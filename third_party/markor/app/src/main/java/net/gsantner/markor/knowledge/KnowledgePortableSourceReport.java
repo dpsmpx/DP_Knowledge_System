@@ -34,7 +34,7 @@ final class KnowledgePortableSourceReport {
     }
 
     static KnowledgePortableSourceReport parse(final JSONObject result) throws JSONException, IOException {
-        if (!"dpksys.portable_sources.v1".equals(result.getString("source_protocol"))) {
+        if (!"dpksys.portable_sources.v1".equals(result.getString("protocol"))) {
             throw new IOException("Unsupported portable source report");
         }
         final int total = count(result, "source_references");

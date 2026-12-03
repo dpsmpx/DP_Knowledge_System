@@ -65,7 +65,7 @@ final class KnowledgePortableRestorePreview {
         final String head = result.getString("head");
         final int count = result.getInt("count");
         final KnowledgePortableSourceReport sources = KnowledgePortableSourceReport.parse(result);
-        if (!"dpksys.backup.v1".equals(result.getString("protocol"))
+        if (!"dpksys.portable_sources.v1".equals(result.getString("protocol"))
                 || !plan.journalSha256.equals(result.getString("sha256"))
                 || count < 1 || head.isEmpty() || !head.startsWith("J:")) {
             throw new IOException("Invalid portable journal validation response");
