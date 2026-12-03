@@ -1282,3 +1282,16 @@ Markdown по SHA-256 (один bounded read на путь, без довери�
 **INDEX-11 — configured embedding API model coverage:** extracted common aggregate; optional exact model key is a bound LEFT JOIN condition, keeping the denominator equal to all current-generation body-index rows, including missing/other models. Global statistics retained, separate RU/EN API-model section or unconfigured message, config snapshot checked before presentation. No endpoint/key printed, no network/inference or schema migration. Extended synthetic instrumentation tests for two model keys, absent model and partial scan; execution pending. Previous df8d4a0 Python 47051577573 / Android 47051577675 SUCCESS with zero annotations. New Java/SQL integration not yet executed.
 
 **INDEX-11 — streaming v2 segmentation boundaries:** replace whole-document boxed boundary lists with monotonic cursor holding latest eligible heading/paragraph/line and one pending line boundary; preserve trim semantics, fence state, UTF-16 offsets, overlap, 128 cap and CHUNKER_VERSION=2. Avoid full-string trim and per-line substring allocations. Local OpenJDK 21 compiled exact old blob 057bea6 and new blob 2589154; parity PASS 2006 cases (null/empty, whitespace, million lines, long prefix, Unicode, 2000 seeded mixed Markdown/fences/CRLF). Frozen v2 oracle and equivalent JUnit regression added. Auxiliary boundary storage O(1), output remains bounded; no device peak memory measurement, and long whitespace/fenced lines can still require scanning. Previous b054921 Python 47052640925 / Android 47052641044 SUCCESS, zero annotations. New CI pending; no release or manual trigger.
+
+**INDEX-11 — opt-in desktop allocation benchmark:** `scripts/BenchmarkEmbeddingChunks.java` verifies parity then measures median wall time and calling-thread allocated bytes, 5 warmups and 9 samples per variant with alternating order. Local OpenJDK 21.0.12.1, Xeon Platinum 8573C, -Xms128m -Xmx512m; exact production/reference blobs 2589154/462113b. Results (UTF-16 units; old/new ms; old/new allocated bytes): small 2100, 0.1144/0.0294, 20568/2584; dense_lines 2000000, 69.9586/0.5353, 80826168/119880; mixed_markdown 1520000, 14.6590/0.2754, 33217128/334912; whitespace prefix 1900001, 5.0298/1.4670, 2329648/608; single_line 2000000, 0.0886/0.1145, 126072/119880. All 5 parity PASS. Single-line latency slightly worse; desktop timings are illustrative, allocation totals not peak heap/RSS, fixture creation excluded. No default CI overhead. CI acbb4cc Python 47054329049 and Android 47054328969 SUCCESS, zero annotations, unit tests and unsigned build step successful. Android device PSS/large-file end-to-end testing remains open.
+
+Reproduce from repository root with JDK 21 (requires supported ThreadMXBean allocation counters):
+
+```sh
+out=$(mktemp -d)
+base=third_party/markor/app/src
+pkg=java/net/gsantner/markor/knowledge
+javac -d "$out" scripts/BenchmarkEmbeddingChunks.java "$base/main/$pkg/KnowledgeEmbeddingChunks.java" "$base/test/$pkg/KnowledgeEmbeddingChunksV2Reference.java"
+java -Xms128m -Xmx512m -cp "$out" net.gsantner.markor.knowledge.BenchmarkEmbeddingChunks
+rm -rf "$out"
+```
