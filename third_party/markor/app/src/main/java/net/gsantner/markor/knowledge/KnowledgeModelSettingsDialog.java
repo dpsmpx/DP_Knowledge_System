@@ -396,7 +396,6 @@ final class KnowledgeModelSettingsDialog {
         if (!accessGuard.allowed() || externalPreferences == null) return;
         managedBuilder()
                 .setTitle(R.string.knowledge_models_external_api)
-                .setMessage(R.string.knowledge_models_external_info)
                 .setItems(new String[]{
                         context.getString(R.string.knowledge_models_embeddings),
                         context.getString(R.string.knowledge_models_generation)},
