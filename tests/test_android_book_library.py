@@ -383,14 +383,14 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "Заполнить вручную", "Collections.sort(stable)"):
             self.assertIn(invariant, worksheet)
         for invariant in ("chooseLibraryQuestionWorksheet()",
-                          "libraryQuestionWorksheetButton.setEnabled(summary.hits.size()",
+                          "collectionQuestionHits.size() >= KnowledgeBookLibraryQuestionWorksheet.MIN_BOOKS",
                           "setMultiChoiceItems(labels, checked,",
                           "choice.bookName.equals(book.file.getName())",
                           "KnowledgeBookLibraryQuestionWorksheet.markdownWithChoices(store, sources,",
                           "KnowledgeBookQuoteTransfer.stage(name, bytes)",
                           "showPendingMarkdownExportDialog()",
                           "activeLibraryEvidenceQuestion = \"\"",
-                          "libraryQuestionWorksheetButton.setEnabled(false)"):
+                          "refreshCollectionTools()"):
             self.assertIn(invariant, activity)
         self.assertNotIn("HttpURLConnection", worksheet)
         self.assertNotIn("SharedPreferences", worksheet)
@@ -410,7 +410,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "KnowledgeBookLibraryQuestionEvidence.find(store, sources, question)",
                           "collectionQuestionHits.addAll(summary.hits)",
                           "collectionQuestionMode = true",
-                          "compareCollection.setEnabled(false)",
+                          "if (collectionQuestionMode) return false;",
                           "openCollectionQuestionHit(collectionQuestionHits.get(position))",
                           "KnowledgeBookNoteLink.create(hit.sha256, current).equals(",
                           "collectionQuestionHits.clear()",
