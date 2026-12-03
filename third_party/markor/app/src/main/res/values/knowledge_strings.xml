@@ -1076,4 +1076,9 @@
     <string name="knowledge_models_role_label">Model role</string>
     <string name="knowledge_models_shelf_count">Installed variants: %1$d</string>
     <string name="knowledge_models_manager_info">Model details and safety</string>
+    <string name="knowledge_models_details_section">Model file and source</string>
+    <string name="knowledge_models_preferred_now">Preferred model</string>
+    <string name="knowledge_models_resource_section">Resources and compatibility</string>
+    <string name="knowledge_models_actions_show">Show package and diagnostic actions</string>
+    <string name="knowledge_models_actions_hide">Hide package and diagnostic actions</string>
 </resources>
