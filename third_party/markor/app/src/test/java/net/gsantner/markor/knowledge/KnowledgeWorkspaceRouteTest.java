@@ -101,6 +101,26 @@ public class KnowledgeWorkspaceRouteTest {
         assertEquals(SCOPED, KnowledgeWorkspaceRoute.inspect(base, a).status);
     }
 
+    @Test public void recoveryPathCannotBypassLegacyConflict() throws Exception {
+        final File base = temporary.newFolder("private");
+        final File root = temporary.newFolder("vault");
+        final File workspace = KnowledgeWorkspaceRoute.inspect(base, root).workspace;
+        assertTrue(workspace.getParentFile().mkdir());
+        final File pending = new File(workspace.getParentFile(),
+                workspace.getName() + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+        assertTrue(pending.createNewFile());
+        assertEquals(workspace, KnowledgeWorkspaceRoute.pendingRecoveryPath(base, root));
+        assertNull(KnowledgeWorkspaceRoute.inspect(base, root).workspace);
+        final File legacy = new File(base, KnowledgeWorkspaceRoute.LEGACY);
+        assertTrue(legacy.mkdir());
+        Files.write(new File(legacy, "existing").toPath(), new byte[]{1});
+        try {
+            KnowledgeWorkspaceRoute.pendingRecoveryPath(base, root);
+            fail("unbound legacy authority must block recovery");
+        } catch (java.io.IOException expected) { }
+        assertTrue(pending.isFile());
+    }
+
     @Test public void redirectedWorkspaceDirectoryFailsClosed() throws Exception {
         final File base = temporary.newFolder("private");
         final File root = temporary.newFolder("vault");

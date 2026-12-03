@@ -756,3 +756,25 @@ and competing writes, plus a JVM route test and static shared-monitor
 checks. Next: read-only recovery classification and explicit recovery of
 a verified completed import, then coordinated commit wiring. No user-facing
 portable import, main merge, release or device QA; CI pending.
+
+## Slice 6c.3b.2b.3c — Read-only pending restore classification and explicit finish
+
+Python classifies missing/invalid marker, missing/invalid journal, hash
+mismatch and ready. Inspection does not initialize workspace or lock files.
+Ready requires exact marker SHA-256, full chain and semantic replay.
+Explicit finish checks the confirmed hash/head/count again under the
+existing journal write lock, verifies marker identity and removes only
+the marker; never rewrites or removes the journal. Missing, damaged or
+changed data remain blocked for manual inspection. No automatic retry.
+
+The Java recovery-only resolver refuses underlying legacy authority
+conflicts; ordinary routing still returns no workspace for a pending
+restore. A worker-only coordinator binds the currently selected canonical
+root digest and shares the operation barrier with the bridge, repeating
+route and confirmation checks. No UI wiring yet. Three Python tests,
+one JVM route test and transport classification regression are added.
+The marker is local operation metadata, not an independently authenticated
+archive. This does not guarantee directory durability on power loss or
+coordination of noncooperating processes. Next: coordinated portable
+commit and UI routing, then normal workspace call-site switch. No main
+merge, release or device QA; CI pending.

@@ -3202,6 +3202,102 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
     return json.dumps(info, sort_keys=True)
 
 
+def _portable_pending_snapshot(workspace_dir: str):
+    """Classify a pending install without creating a workspace or lock file."""
+    import os
+    import re
+    import stat
+    from ksys.store.journal import Journal
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    workspace = Path(workspace_dir)
+    if (not workspace.is_absolute()
+            or workspace.parent.name != "knowledge_workspaces_v2"
+            or re.fullmatch(r"[0-9a-f]{64}", workspace.name) is None
+            or workspace.resolve() != workspace
+            or not workspace.parent.parent.is_dir()):
+        raise ValueError("Invalid scoped recovery destination")
+    pending = workspace.with_name(workspace.name + ".restore-pending")
+    path = Workspace(workspace).journal_path
+    report = {"protocol": "dpksys.backup.v1", "status": "missing_marker",
+              "sha256": None, "head": None, "count": 0}
+    if not os.path.lexists(pending):
+        return report, pending, path, None
+    report["status"] = "invalid_marker"
+    marker_stamp = None
+    try:
+        before = pending.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size != 64:
+            return report, pending, path, None
+        marker_stamp = Journal._stat_stamp(before)
+        with pending.open("rb") as source:
+            raw = source.read(65)
+            if (Journal._stat_stamp(os.fstat(source.fileno())) != marker_stamp
+                    or Journal._stat_stamp(pending.lstat()) != marker_stamp):
+                return report, pending, path, None
+        if re.fullmatch(rb"[0-9a-f]{64}", raw) is None:
+            return report, pending, path, None
+        expected = raw.decode("ascii")
+        if path.resolve() != path:
+            report["status"] = "invalid_journal"
+            return report, pending, path, marker_stamp
+        if not os.path.lexists(path):
+            report["status"] = "missing_journal"
+            return report, pending, path, marker_stamp
+        report["status"] = "invalid_journal"
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return report, pending, path, marker_stamp
+        info = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+        if Journal._stat_stamp(pending.lstat()) != marker_stamp:
+            report["status"] = "invalid_marker"
+            return report, pending, path, None
+        if info["sha256"] != expected:
+            report["status"] = "hash_mismatch"
+            return report, pending, path, marker_stamp
+        report.update(info, status="ready")
+    except (OSError, KSError, ValueError, RuntimeError):
+        # Do not expose paths, journal content or parser exception details.
+        if report["status"] != "invalid_marker":
+            report["status"] = "invalid_journal"
+    return report, pending, path, marker_stamp
+
+
+def portable_restore_pending_inspect(workspace_dir: str) -> str:
+    """Only status/hash/head/count; no journal, marker or cache writes."""
+    report, _, _, _ = _portable_pending_snapshot(workspace_dir)
+    return json.dumps(report, sort_keys=True)
+
+
+def portable_restore_pending_finish(workspace_dir: str, expected_sha256: str,
+                                    expected_head: str, expected_count: int) -> str:
+    """Explicitly finish a complete interrupted installation, never repair it.
+
+    Caller binds the selected root and serializes activation. The existing
+    journal lock protects cooperating writers during the final verification.
+    """
+    from ksys.store.journal import Journal, journal_write_lock
+
+    def matches(report):
+        return (report["status"] == "ready"
+                and report["sha256"] == expected_sha256
+                and report["head"] == expected_head
+                and report["count"] == expected_count)
+
+    report, pending, path, stamp = _portable_pending_snapshot(workspace_dir)
+    if not matches(report):
+        raise ValueError("Pending restore is not the confirmed complete journal")
+    lock_path = path.with_name("." + path.name + ".lock")
+    if lock_path.resolve() != lock_path:
+        raise ValueError("Invalid journal lock path")
+    with journal_write_lock(path):
+        current, current_pending, current_path, current_stamp = _portable_pending_snapshot(workspace_dir)
+        if (not matches(current) or current_pending != pending or current_path != path
+                or current_stamp != stamp or Journal._stat_stamp(pending.lstat()) != stamp):
+            raise ValueError("Pending restore changed after inspection")
+        pending.unlink()
+    return json.dumps(dict(current, status="finished"), sort_keys=True)
+
+
 def journal_restore_preview(workspace_dir: str, content: str) -> str:
     info = _validate_journal_text(content)
     kb = _kb(workspace_dir)

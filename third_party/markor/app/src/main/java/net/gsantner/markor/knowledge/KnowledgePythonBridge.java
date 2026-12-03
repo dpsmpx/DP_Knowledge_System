@@ -494,6 +494,16 @@ public final class KnowledgePythonBridge {
         return invoke(context, "portable_journal_install", workspace, text, expectedSha);
     }
 
+    static JSONObject portableRestorePendingInspect(final Context context, final String workspace)
+            throws JSONException {
+        return invoke(context, "portable_restore_pending_inspect", workspace);
+    }
+
+    static JSONObject portableRestorePendingFinish(final Context context, final String workspace,
+            final String sha256, final String head, final int count) throws JSONException {
+        return invoke(context, "portable_restore_pending_finish", workspace, sha256, head, count);
+    }
+
     private static JSONObject invoke(final Context context, final String method,
                                      final Object... arguments) throws JSONException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
@@ -535,7 +545,8 @@ public final class KnowledgePythonBridge {
                 || "retract_decision".equals(method) || "revise_decision".equals(method)
                 || "split_decision".equals(method) || "merge_decisions".equals(method)
                 || "journal_restore_commit".equals(method)
-                || "portable_journal_install".equals(method);
+                || "portable_journal_install".equals(method)
+                || "portable_restore_pending_finish".equals(method);
     }
 
     /** Keep the Java transport allowlist in step with the Python bridge responses. */

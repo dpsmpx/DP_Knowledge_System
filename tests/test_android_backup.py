@@ -1,6 +1,7 @@
 """Portable journal validation/recovery, entirely with synthetic decisions."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
@@ -11,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party" / "markor" / "app" / "src" / "main" / "python"))
 from ksys_android_bridge import (journal_export_info, journal_restore_preview, journal_restore_commit,
                                  journal_recovery_inspect, journal_recovery_candidate,
-                                 portable_journal_validate, portable_journal_install)
+                                 portable_journal_validate, portable_journal_install,
+                                 portable_restore_pending_inspect, portable_restore_pending_finish)
 from ksys.core.clock import FixedClock
 from ksys.store.kb import KnowledgeBase
 from ksys.store.workspace import Workspace
@@ -217,6 +219,66 @@ class BackupTest(unittest.TestCase):
                          .read_text(encoding="ascii"))
         with self.assertRaises(ValueError):
             portable_journal_install(str(target), self.original, expected)
+
+    def _pending_fixture(self, content=None, marker=None):
+        target = self._portable_target()
+        path = Workspace(target).journal_path
+        path.parent.mkdir(parents=True)
+        pending = target.with_name(target.name + ".restore-pending")
+        expected = hashlib.sha256(self.original.encode()).hexdigest()
+        pending.write_bytes(expected.encode("ascii") if marker is None else marker)
+        if content is not None:
+            path.write_bytes(content)
+        return target, pending, path, expected
+
+    def test_pending_inspection_classifies_missing_invalid_and_matching_journal(self):
+        target, pending, path, expected = self._pending_fixture()
+        def inspect():
+            return json.loads(portable_restore_pending_inspect(str(target)))
+        self.assertEqual("missing_journal", inspect()["status"])
+        self.assertFalse(path.exists())
+        path.write_bytes(b"bad")
+        self.assertEqual("invalid_journal", inspect()["status"])
+        path.write_bytes(self.original.encode())
+        pending.write_bytes(b"0" * 64)
+        self.assertEqual("hash_mismatch", inspect()["status"])
+        pending.write_bytes(b"")
+        self.assertEqual("invalid_marker", inspect()["status"])
+        pending.write_bytes(expected.encode())
+        report = inspect()
+        self.assertEqual("ready", report["status"])
+        self.assertEqual(expected, report["sha256"])
+        self.assertEqual(self.original.encode(), path.read_bytes())
+        self.assertEqual([path], list(path.parent.iterdir()))
+        self.assertTrue(pending.exists())
+
+    def test_pending_finish_requires_exact_confirmation_and_preserves_journal(self):
+        target, pending, path, expected = self._pending_fixture(self.original.encode())
+        report = json.loads(portable_restore_pending_inspect(str(target)))
+        for sha, head, count in (("0" * 64, report["head"], report["count"]),
+                                 (expected, "J:wrong", report["count"]),
+                                 (expected, report["head"], report["count"] + 1)):
+            with self.assertRaises(ValueError):
+                portable_restore_pending_finish(str(target), sha, head, count)
+            self.assertTrue(pending.exists())
+        finished = json.loads(portable_restore_pending_finish(
+            str(target), expected, report["head"], report["count"]))
+        self.assertEqual("finished", finished["status"])
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.original.encode(), path.read_bytes())
+        self.assertEqual("missing_marker", json.loads(
+            portable_restore_pending_inspect(str(target)))["status"])
+        with self.assertRaises(ValueError):
+            portable_restore_pending_finish(str(target), expected, report["head"], report["count"])
+
+    def test_pending_finish_refuses_changed_journal_after_preview(self):
+        target, pending, path, expected = self._pending_fixture(self.original.encode())
+        report = json.loads(portable_restore_pending_inspect(str(target)))
+        path.write_bytes(self.original.encode() + b"\n")
+        with self.assertRaises(ValueError):
+            portable_restore_pending_finish(str(target), expected, report["head"], report["count"])
+        self.assertTrue(pending.exists())
+        self.assertEqual(self.original.encode() + b"\n", path.read_bytes())
 
     def test_portable_install_refuses_redirected_namespace(self):
         import hashlib

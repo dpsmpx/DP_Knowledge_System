@@ -57,6 +57,24 @@ final class KnowledgeWorkspaceRoute {
     }
 
     static Selection inspect(final File privateDirectory, final File selectedRoot) {
+        return inspect(privateDirectory, selectedRoot, false);
+    }
+
+    /** Recovery-only route: never grants normal workspace activation. */
+    static File pendingRecoveryPath(final File privateDirectory, final File selectedRoot)
+            throws IOException {
+        if (inspect(privateDirectory, selectedRoot).status != Status.RESTORE_PENDING) {
+            throw new IOException("No pending restore");
+        }
+        final Selection underlying = inspect(privateDirectory, selectedRoot, true);
+        if (underlying.status != Status.SCOPED || underlying.workspace == null) {
+            throw new IOException("Pending restore has conflicting workspace authority");
+        }
+        return underlying.workspace;
+    }
+
+    private static Selection inspect(final File privateDirectory, final File selectedRoot,
+            final boolean recoveryOnly) {
         try {
             if (privateDirectory == null) return unavailable();
             final File base = privateDirectory.getCanonicalFile();
@@ -73,7 +91,9 @@ final class KnowledgeWorkspaceRoute {
                     || (scoped.exists() && !scoped.isDirectory())
                     || (legacy.exists() && !legacy.isDirectory())) return unavailable();
             final File pending = exactChild(namespaces, key + RESTORE_PENDING_SUFFIX);
-            if (pending.exists()) return new Selection(Status.RESTORE_PENDING, null);
+            if (!recoveryOnly) {
+                if (pending.exists()) return new Selection(Status.RESTORE_PENDING, null);
+            } else if (!pending.exists()) return unavailable();
             if (owner.exists()) {
                 final String bound = readOwner(owner);
                 if (bound.equals(key)) {
