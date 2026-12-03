@@ -1119,4 +1119,6 @@
     <string name="knowledge_editor_export_viewport">Visible-area screenshot</string>
     <string name="knowledge_editor_export_html">HTML (formatted)</string>
     <string name="knowledge_editor_export_html_source">HTML source (text)</string>
+    <string name="knowledge_app_editor_settings">Application &amp; editor</string>
+    <string name="knowledge_editor_preferences">Editor &amp; appearance</string>
 </resources>

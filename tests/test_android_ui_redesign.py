@@ -27,7 +27,7 @@ class RedesignTests(unittest.TestCase):
         hub = xml("res/layout/knowledge__activity.xml")
         editor = xml("res/layout/knowledge__document_activity.xml")
         count = lambda root: sum(e.tag.endswith(".MaterialButton") for e in root.iter())
-        self.assertEqual(23, count(hub))
+        self.assertEqual(24, count(hub))
         self.assertEqual(7, count(editor))
         java = ROOT / "java/net/gsantner/markor/knowledge"
         for root, name, file, routes in (
@@ -796,3 +796,46 @@ class RedesignTests(unittest.TestCase):
                          "share_export", "export_full_image", "export_viewport", "export_html",
                          "export_html_source"):
                 self.assertTrue(strings["knowledge_editor_" + name])
+
+    def test_scoped_editor_preferences_reuse_engine_tree_and_keep_legacy_access(self):
+        hub = xml("res/layout/knowledge__activity.xml")
+        manage = next(e for e in hub.iter() if e.get(A + "id") == "@+id/knowledge_page_manage")
+        self.assertIn("knowledge_open_editor_preferences", ids(manage))
+        self.assertIn("knowledge_open_privacy_setup", ids(manage))
+        button = next(e for e in manage.iter()
+                      if e.get(A + "id") == "@+id/knowledge_open_editor_preferences")
+        self.assertEqual("48dp", button.get(A + "minHeight"))
+        java = ROOT / "java/net/gsantner/markor"
+        source = (java / "knowledge/KnowledgeHubActivity.java").read_text()
+        self.assertIn("if (!isAppAccessLocked()) SettingsActivity.openEditorSettings(this);", source)
+        settings = (java / "activity/SettingsActivity.java").read_text()
+        self.assertIn("return R.xml.preferences_master;", settings)
+        self.assertIn("getIntent().getBooleanExtra(EXTRA_EDITOR_SETTINGS, false)", settings)
+        self.assertIn("AppLockManager.isDpks(this) && getIntent() != null", settings)
+        scope = settings.split("private void applyEditorSettingsScope()", 1)[1].split(
+            '@SuppressLint("ApplySharedPref")', 1)[0]
+        self.assertIn("isEditorSettingsEntry()) return;", scope)
+        self.assertIn("group.setVisible(false)", scope)
+        self.assertNotIn("removePreference", scope)
+        self.assertNotIn("setNotebookDirectory", scope)
+        prefs = xml("res/xml/preferences_master.xml")
+        groups = {e.get(A + "key"): e for e in prefs.iter() if
+                  (e.get(A + "key") or "").startswith("dpks_section_")}
+        self.assertEqual({"dpks_section_general", "dpks_section_other",
+                          "dpks_section_legacy_main", "dpks_section_legacy_browser",
+                          "dpks_section_essential"}, set(groups))
+        for key, group in groups.items():
+            self.assertIn('"' + key + '"', scope)
+            self.assertEqual("false", group.get(A + "persistent"))
+            self.assertIsNone(group.get(A + "visible"))
+        keys = [e.get(A + "key") for e in prefs.iter() if
+                (e.get(A + "key") or "").startswith("@string/pref_key__")]
+        self.assertEqual(len(keys), len(set(keys)))
+        for key in ("notebook_directory", "font_family", "editor_font_size",
+                    "view_font_size", "app_theme", "language", "backup_settings",
+                    "restore_settings", "set_encryption_password"):
+            self.assertIn("@string/pref_key__" + key, keys)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            self.assertTrue(strings["knowledge_app_editor_settings"])
+            self.assertTrue(strings["knowledge_editor_preferences"])

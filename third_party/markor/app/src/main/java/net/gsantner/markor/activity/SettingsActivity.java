@@ -47,6 +47,19 @@ import java.util.Locale;
 import other.writeily.widget.WrMarkorWidgetProvider;
 
 public class SettingsActivity extends MarkorBaseActivity {
+    private static final String EXTRA_EDITOR_SETTINGS = "dpks.settings.editor_only";
+
+    /** Reuse the existing preference tree and typed engine callbacks. */
+    public static void openEditorSettings(final MarkorBaseActivity activity) {
+        if (!AppLockManager.isDpks(activity)) return;
+        activity.startActivity(new Intent(activity, SettingsActivity.class)
+                .putExtra(EXTRA_EDITOR_SETTINGS, true));
+    }
+
+    private boolean isEditorSettingsEntry() {
+        return AppLockManager.isDpks(this) && getIntent() != null
+                && getIntent().getBooleanExtra(EXTRA_EDITOR_SETTINGS, false);
+    }
 
     @SuppressWarnings("WeakerAccess")
     public static class RESULT {
@@ -70,7 +83,7 @@ public class SettingsActivity extends MarkorBaseActivity {
 
         // Custom code
         GsFontPreferenceCompat.additionalyCheckedFolder = new File(_appSettings.getNotebookDirectory(), ".app/fonts");
-        toolbar.setTitle(R.string.settings);
+        toolbar.setTitle(isEditorSettingsEntry() ? R.string.knowledge_editor_preferences : R.string.settings);
         setSupportActionBar(findViewById(R.id.toolbar));
         toolbar.setNavigationIcon(getResources().getDrawable(R.drawable.ic_arrow_back_white_24dp));
         toolbar.setNavigationOnClickListener(view -> SettingsActivity.this.onBackPressed());
@@ -78,7 +91,8 @@ public class SettingsActivity extends MarkorBaseActivity {
     }
 
     protected void showFragment(String tag, boolean addToBackStack) {
-        String toolbarTitle = getString(R.string.settings);
+        String toolbarTitle = getString(isEditorSettingsEntry()
+                ? R.string.knowledge_editor_preferences : R.string.settings);
         GsPreferenceFragmentBase prefFrag = (GsPreferenceFragmentBase) getSupportFragmentManager().findFragmentByTag(tag);
         if (prefFrag == null) {
             switch (tag) {
@@ -206,6 +220,27 @@ public class SettingsActivity extends MarkorBaseActivity {
             }
 
             refreshEditorColorPreferences();
+            applyEditorSettingsScope();
+        }
+
+        /** Scope only the DPKS entry. Direct legacy settings remain complete.
+         * Do not change roots, storage permissions, secrets, or preference
+         * values merely by entering the editor settings. */
+        private void applyEditorSettingsScope() {
+            if (!(getActivity() instanceof SettingsActivity)
+                    || !((SettingsActivity) getActivity()).isEditorSettingsEntry()) return;
+            final PreferenceScreen screen = getPreferenceScreen();
+            if (screen == null) return;
+            for (final String section : new String[]{"dpks_section_general", "dpks_section_other",
+                    "dpks_section_legacy_main", "dpks_section_legacy_browser", "dpks_section_essential"}) {
+                final Preference group = screen.findPreference(section);
+                if (group != null) group.setVisible(false);
+            }
+            // Keep the root toolbar specific without renaming nested screens.
+            if (screen.getKey() == null && TextUtils.equals(screen.getTitle(), getString(R.string.settings))) {
+                screen.setTitle(R.string.knowledge_editor_preferences);
+                ((SettingsActivity) getActivity()).toolbar.setTitle(R.string.knowledge_editor_preferences);
+            }
         }
 
         @SuppressLint("ApplySharedPref")

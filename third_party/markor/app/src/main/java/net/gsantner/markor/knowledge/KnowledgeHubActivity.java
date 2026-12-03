@@ -56,6 +56,7 @@ import com.google.android.material.chip.ChipGroup;
 import net.gsantner.markor.R;
 import net.gsantner.markor.activity.AppSetupDialog;
 import net.gsantner.markor.activity.MarkorBaseActivity;
+import net.gsantner.markor.activity.SettingsActivity;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -481,6 +482,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         findViewById(R.id.knowledge_open_guide).setOnClickListener(view -> showKnowledgeGuide());
         findViewById(R.id.knowledge_open_privacy_setup).setOnClickListener(view ->
                 AppSetupDialog.show(this, false));
+        findViewById(R.id.knowledge_open_editor_preferences).setOnClickListener(view -> {
+            if (!isAppAccessLocked()) SettingsActivity.openEditorSettings(this);
+        });
         processHistory = KnowledgeProcessHistory.fromStored(
                 getSharedPreferences(PROCESS_HISTORY_PREFERENCES, MODE_PRIVATE)
                         .getString(PROCESS_HISTORY_KEY, ""));

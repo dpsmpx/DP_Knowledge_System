@@ -517,3 +517,24 @@ preference changes, or Markor flavor changes. Static coverage compares
 all share action IDs to the legacy XML and engine handlers. CI and
 physical menu rendering/exports not yet verified.
 Next: legacy settings ownership and typed migration inventory.
+
+## Slice 6c.1 — Scoped editor settings entry (2026-12-03)
+
+Settings ownership inventory: editor font/size, syntax/colors, preview,
+format-specific behavior and app appearance remain engine preferences.
+DPKS Settings owns privacy/setup, automation, models and journal tools.
+General paths, legacy file browser/tabs, permissions, encryption, special
+files, old settings backup and language/restart retain their existing
+full SettingsActivity route until an equivalent safe migration is tested.
+
+Added one 48dp Editor & appearance entry within the existing Application
+& editor card (hub MaterialButtons 23→24). It opens the same preference
+tree and callbacks in a scoped presentation; General, Other, legacy
+main/browser categories and language are hidden only for this entry.
+Five nonpersistent section identifiers control visibility, not storage.
+No value keys, types, defaults, import/export formats, root selection,
+encryption or widgets are modified. Direct legacy SettingsActivity and
+Markor retain their complete preference tree. The scoped entry deliberately
+does not allow changing the live Hub's notebook from another Activity.
+CI and device navigation/theme/recreation QA pending. Next: typed settings
+ownership and safe migration of further controls, including language.

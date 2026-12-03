@@ -698,7 +698,7 @@
                             style="@style/TextAppearance.Material3.TitleMedium"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/app_setup_title" />
+                            android:text="@string/knowledge_app_editor_settings" />
 
                         <TextView
                             android:layout_width="match_parent"
@@ -715,6 +715,14 @@
                             android:layout_height="wrap_content"
                             android:minHeight="48dp"
                             android:text="@string/app_setup_title" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/knowledge_open_editor_preferences"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:text="@string/knowledge_editor_preferences" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
