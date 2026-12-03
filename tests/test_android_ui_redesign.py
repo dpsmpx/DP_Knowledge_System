@@ -903,3 +903,18 @@ class RedesignTests(unittest.TestCase):
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             self.assertTrue(strings["knowledge_vault_changed_reopen"])
+
+    def test_workspace_namespace_policy_does_not_infer_legacy_owner(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        route = (java / "KnowledgeWorkspaceRoute.java").read_text()
+        for marker in ('"knowledge_workspace_v1"', '"knowledge_workspaces_v2"',
+                       '"knowledge_workspace_v1.owner"', 'MessageDigest.getInstance("SHA-256")',
+                       "KnowledgeVaultBinding.capture(selectedRoot)", "exactChild(namespaces, key)",
+                       "Status.LEGACY_UNBOUND, null", "bound.equals(key)",
+                       "!legacy.isDirectory() || scoped.exists()", "child.getCanonicalFile()"):
+            self.assertIn(marker, route)
+        for forbidden in ("mkdir(", "mkdirs(", "FileOutputStream", "renameTo(", ".delete(",
+                          "vault_root", "setNotebookDirectory"):
+            self.assertNotIn(forbidden, route)
+        self.assertIn("marker.length() != 64", route)
+        self.assertIn('value.matches("[0-9a-f]{64}")', route)

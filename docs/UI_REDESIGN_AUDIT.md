@@ -579,3 +579,29 @@ preference updates; already-committed work and the shared journal remain
 unchanged. A fresh Hub still uses the existing global workspace contract;
 root namespace/binding and safe switching require a subsequent slice.
 CI and device QA pending.
+
+## Slice 6c.3b.1 — Read-only per-vault workspace resolution policy (2026-12-03)
+
+Inventory: Hub.workspacePath() and five editor references use the same
+no-backup knowledge_workspace_v1 directory. Java bridge receives the
+workspace explicitly, including journal export/recovery/restore. Python
+importer stores vault_root in its disposable semantic index and resets
+source projections on a different root; this is not proof of journal
+ownership. Existing journal authority is not automatically assigned.
+
+Added a pure Java resolver: stable SHA-256 canonical-root namespace under
+knowledge_workspaces_v2, explicit legacy binding format (exact 64 ASCII
+hex bytes in a sibling owner marker), four outcomes SCOPED, LEGACY_BOUND,
+LEGACY_UNBOUND, UNAVAILABLE. Nonempty unbound legacy directory returns no
+route; a valid owner maps only that root to the legacy directory; a second
+store for the same owner is ambiguous and blocked. Malformed binding,
+redirected workspace paths and vault/private-directory overlap fail closed.
+Resolver is read-only: no directory creation, no marker writes, no migration,
+no change to existing authority. JVM tests use synthetic directories only.
+
+This slice is deliberately not wired into production routes yet: existing
+Hub/editor still use the legacy path. Next slice must implement explicit
+owner confirmation and atomic marker persistence, then migrate ALL
+workspace call sites together (including journal transfer) before exposing
+folder switching. A root hash is a routing identifier, not encryption.
+CI and device acceptance pending.
