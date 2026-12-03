@@ -15,7 +15,8 @@ from ksys_android_bridge import (journal_export_info, journal_restore_preview, j
                                  portable_journal_validate, portable_journal_install,
                                  portable_restore_pending_inspect, portable_restore_pending_finish,
                                  portable_journal_prepare_coordinated,
-                                 portable_journal_repair_coordinated)
+                                 portable_journal_repair_coordinated,
+                                 portable_restore_coordinated_finish)
 from ksys.core.clock import FixedClock
 from ksys.core.errors import KSError
 from ksys.store.kb import KnowledgeBase
@@ -409,6 +410,89 @@ class BackupTest(unittest.TestCase):
         self.assertFalse(path.exists())
         self.assertEqual(b"", outside.read_bytes())
         self.assertTrue(pending.exists())
+
+    def test_coordinated_finish_exact_confirmation_only_removes_marker(self):
+        target = self._portable_target()
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = "b" * 64
+        result = json.loads(portable_journal_prepare_coordinated(str(target), self.original, sha, package))
+        pending = target.with_name(target.name + ".restore-pending")
+        path = Workspace(target).journal_path
+        for wrong_sha, head, count, binding in (
+                ("0" * 64, result["head"], result["count"], package),
+                (sha, "J:wrong", result["count"], package),
+                (sha, result["head"], result["count"] + 1, package),
+                (sha, result["head"], result["count"], "c" * 64)):
+            with self.assertRaises(ValueError):
+                portable_restore_coordinated_finish(str(target), wrong_sha, head, count, binding)
+            self.assertTrue(pending.exists())
+            self.assertEqual(self.original.encode(), path.read_bytes())
+        finished = json.loads(portable_restore_coordinated_finish(
+            str(target), sha, result["head"], result["count"], package))
+        self.assertEqual("coordinated_finished", finished["status"])
+        self.assertEqual(package, finished["package_sha256"])
+        self.assertEqual(sha, finished["sha256"])
+        self.assertFalse(pending.exists())
+        self.assertEqual(self.original.encode(), path.read_bytes())
+        self.assertFalse(Workspace(target).config_path.exists())
+        self.assertFalse(Workspace(target).db_path.exists())
+        with self.assertRaises(ValueError):
+            portable_restore_coordinated_finish(str(target), sha, result["head"], result["count"], package)
+
+    def test_coordinated_finish_refuses_legacy_missing_and_changed_journal(self):
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = "b" * 64
+        info = json.loads(portable_journal_validate(self.original, sha))
+        target, pending, path, _ = self._pending_fixture(self.original.encode())
+        def finish():
+            return portable_restore_coordinated_finish(str(target), sha, info["head"], info["count"], package)
+        with self.assertRaises(ValueError):
+            finish()
+        pending.write_text("v2:" + sha + ":" + package)
+        path.unlink()
+        with self.assertRaises(ValueError):
+            finish()
+        path.write_bytes(b"unexpected")
+        with self.assertRaises((ValueError, KSError)):
+            finish()
+        self.assertEqual(b"unexpected", path.read_bytes())
+        self.assertTrue(pending.exists())
+        self.assertFalse(path.with_name(".journal.jsonl.lock").exists())
+
+    def test_coordinated_finish_refuses_marker_change_under_lock(self):
+        from unittest.mock import patch
+        from contextlib import contextmanager
+        from ksys.store.journal import journal_write_lock
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = "b" * 64
+        target = self._portable_target()
+        info = json.loads(portable_journal_prepare_coordinated(str(target), self.original, sha, package))
+        pending = target.with_name(target.name + ".restore-pending")
+        path = Workspace(target).journal_path
+
+        @contextmanager
+        def changed_lock(journal_path):
+            with journal_write_lock(journal_path):
+                pending.write_text("v2:" + sha + ":" + "c" * 64)
+                yield
+
+        with patch("ksys.store.journal.journal_write_lock", changed_lock), self.assertRaises(ValueError):
+            portable_restore_coordinated_finish(str(target), sha, info["head"], info["count"], package)
+        self.assertEqual("v2:" + sha + ":" + "c" * 64, pending.read_text())
+        self.assertEqual(self.original.encode(), path.read_bytes())
+
+    def test_coordinated_finish_refuses_nonempty_lock(self):
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = "b" * 64
+        target = self._portable_target()
+        info = json.loads(portable_journal_prepare_coordinated(str(target), self.original, sha, package))
+        path = Workspace(target).journal_path
+        lock = path.with_name(".journal.jsonl.lock")
+        lock.write_bytes(b"unexpected")
+        with self.assertRaises(ValueError):
+            portable_restore_coordinated_finish(str(target), sha, info["head"], info["count"], package)
+        self.assertEqual(b"unexpected", lock.read_bytes())
+        self.assertTrue(target.with_name(target.name + ".restore-pending").exists())
 
     def test_portable_install_refuses_redirected_namespace(self):
         import hashlib

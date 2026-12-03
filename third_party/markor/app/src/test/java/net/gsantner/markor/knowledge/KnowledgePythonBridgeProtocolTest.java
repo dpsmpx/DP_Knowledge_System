@@ -23,7 +23,7 @@ public class KnowledgePythonBridgeProtocolTest {
                 "accept_claim_batch", "accept_reviewed_batch", "record_policy_grant",
                 "record_policy_revoke", "retract_decision",
                 "revise_decision", "split_decision", "merge_decisions", "journal_restore_commit", "portable_journal_install", "portable_journal_prepare_coordinated",
-                "portable_journal_repair_coordinated", "portable_restore_pending_finish"}) {
+                "portable_journal_repair_coordinated", "portable_restore_coordinated_finish", "portable_restore_pending_finish"}) {
             assertTrue(method, KnowledgePythonBridge.isJournalMutation(method));
         }
         for (final String method : new String[]{"preview_reviewed_batch", "review_queue",

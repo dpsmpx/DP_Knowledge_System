@@ -3536,6 +3536,75 @@ def portable_restore_pending_finish(workspace_dir: str, expected_sha256: str,
     return json.dumps(dict(current, status="finished"), sort_keys=True)
 
 
+def portable_restore_coordinated_finish(workspace_dir: str, expected_sha256: str,
+                                         expected_head: str, expected_count: int,
+                                         package_sha256: str) -> str:
+    """Internal final marker gate; caller MUST verify all required package files.
+
+    Unlike legacy finish this requires the exact mixed marker and a replayable
+    installed journal. No writes except the stable journal lock and final
+    marker unlink. The Android coordinator owns root and payload validation.
+    """
+    import os
+    import re
+    import stat
+    from ksys.store.journal import Journal, journal_write_lock
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    if (not isinstance(package_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", package_sha256) is None
+            or not isinstance(expected_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None
+            or not isinstance(expected_head, str) or not expected_head.startswith("J:")
+            or type(expected_count) is not int or expected_count < 1):
+        raise ValueError("Invalid coordinated finish confirmation")
+    report, pending, path, stamp = _portable_pending_snapshot(workspace_dir)
+    if report["status"] != "coordinated_pending" or stamp is None:
+        raise ValueError("Coordinated pending marker required")
+    binding = ("v2:" + expected_sha256 + ":" + package_sha256).encode("ascii")
+    lock_path = path.with_name("." + path.name + ".lock")
+
+    def require_marker():
+        if pending.resolve() != pending or Journal._stat_stamp(pending.lstat()) != stamp:
+            raise ValueError("Coordinated marker changed")
+        with pending.open("rb") as source:
+            if (source.read(133) != binding or Journal._stat_stamp(os.fstat(source.fileno())) != stamp
+                    or Journal._stat_stamp(pending.lstat()) != stamp):
+                raise ValueError("Coordinated marker binding changed")
+
+    def require_files():
+        if path.resolve() != path or not path.is_file() or not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("Installed coordinated journal unavailable")
+        if lock_path.resolve() != lock_path:
+            raise ValueError("Invalid journal lock path")
+        if os.path.lexists(lock_path):
+            lock_stat = lock_path.lstat()
+            if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_size != 0:
+                raise ValueError("Invalid journal lock file")
+
+    def inspect():
+        require_marker()
+        require_files()
+        journal_stamp = Journal._stat_stamp(path.lstat())
+        info = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+        if (info["sha256"] != expected_sha256 or info["head"] != expected_head
+                or info["count"] != expected_count or Journal._stat_stamp(path.lstat()) != journal_stamp):
+            raise ValueError("Coordinated journal differs from confirmation")
+        require_marker()
+        return info, journal_stamp
+
+    _, original_stamp = inspect()
+    with journal_write_lock(path):
+        current, current_stamp = inspect()
+        if current_stamp != original_stamp:
+            raise ValueError("Journal changed before coordinated finish")
+        require_files()
+        require_marker()
+        if Journal._stat_stamp(path.lstat()) != current_stamp:
+            raise ValueError("Journal changed during coordinated finish")
+        pending.unlink()
+    return json.dumps(dict(current, protocol="dpksys.backup.v1", status="coordinated_finished",
+                           package_sha256=package_sha256), sort_keys=True)
+
+
 def journal_restore_preview(workspace_dir: str, content: str) -> str:
     info = _validate_journal_text(content)
     kb = _kb(workspace_dir)

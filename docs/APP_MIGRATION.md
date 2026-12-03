@@ -207,3 +207,14 @@ missing допустим лишь при точном marker и ожидаемо
 и повторяет полный preflight. После repair разрешён только переход missing → complete,
 остальные параметры неизменны. Далее штатная exclusive file phase; marker сохраняется.
 UI и mixed finish не включены, DB/settings deferred, device QA требуется.
+
+Срез 6c.3b.2b.4c.4e.1: отдельный worker-only mixed finish. Требует новый
+confirmed completed pending preview (не file-phase result), exact package digest,
+все обязательные файлы identical, отсутствие конфликтов и отдельное явное
+подтверждение пропуска всех настроек и DB payloads. Под monitor повторяет полный
+preflight/source report, root/epoch/access и marker; Python под journal lock
+сверяет exact v2 binding, SHA/head/count и stamp, удаляет только marker. Legacy
+finish по-прежнему не принимает mixed marker. После commit проверяется SCOPED
+route; ошибка post-commit требует inspection, не автоматического retry.
+UI не вызывает finish. Прямые внешние writers, power-loss и глобальный snapshot
+не гарантируются, настройки/БД не применяются, device QA требуется.

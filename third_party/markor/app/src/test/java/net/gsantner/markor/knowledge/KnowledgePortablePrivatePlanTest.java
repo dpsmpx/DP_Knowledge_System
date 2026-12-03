@@ -128,4 +128,25 @@ public class KnowledgePortablePrivatePlanTest {
         add("nobackup/knowledge_workspace_v1/journal", "open", "raw");
         rejects(() -> inspect());
     }
+
+    @Test public void finalizationRequiresExactFilesAndSeparateDeferredAcknowledgement() throws Exception {
+        setup();
+        add("notebook/n.md", "open", "note");
+        add("files/a", "open", "private");
+        add("databases/demo.db", "open", "db");
+        final KnowledgeMigrationPackage.Verified verified = new KnowledgeMigrationPackage.Verified(
+                stage, entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT, 2, 5, 3);
+        final Checked gate = () -> KnowledgePortableRestoreFinish.requireComplete(
+                KnowledgePortableNotebookPlan.inspect(verified, notebook, () -> true), inspect(), true);
+        rejects(gate);
+        Files.write(new File(notebook, "n.md").toPath(), "note".getBytes(StandardCharsets.UTF_8));
+        rejects(gate);
+        Files.write(new File(files, "a").toPath(), "private".getBytes(StandardCharsets.UTF_8));
+        rejects(() -> KnowledgePortableRestoreFinish.requireComplete(
+                KnowledgePortableNotebookPlan.inspect(verified, notebook, () -> true), inspect(), false));
+        gate.run();
+        assertFalse(roots.get("databases").exists());
+        Files.write(new File(files, "a").toPath(), "changed".getBytes(StandardCharsets.UTF_8));
+        rejects(gate);
+    }
 }
