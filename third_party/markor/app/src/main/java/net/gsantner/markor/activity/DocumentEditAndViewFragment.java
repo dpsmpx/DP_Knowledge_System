@@ -350,7 +350,10 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         final boolean isText = !_document.isBinaryFileNoTextLoading();
         final boolean dpksEditor = getActivity() instanceof
                 net.gsantner.markor.knowledge.KnowledgeDocumentActivity;
-        if (dpksEditor && isText) compactKnowledgeEditorMenu(menu);
+        if (dpksEditor && isText) {
+            compactKnowledgeEditorMenu(menu);
+            organizeKnowledgeEditorExport(menu);
+        }
         _cu.tintMenuItems(menu, true, _cu.rcolor(getContext(), R.color.dark__primary_text));
         _cu.setSubMenuIconsVisibility(menu, true);
 
@@ -428,6 +431,57 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
                     .setVisible(visible).setEnabled(enabled)
                     .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
         }
+    }
+
+    /** Keep every export on one submenu level, ordered by source, rendered
+     * output and integration. Preserve the existing action IDs and handlers. */
+    private static void organizeKnowledgeEditorExport(final Menu menu) {
+        final MenuItem settings = menu.findItem(R.id.submenu_per_file_settings);
+        if (settings != null) settings.setTitle(R.string.knowledge_editor_appearance_format);
+        final MenuItem format = menu.findItem(R.id.submenu_format_selection);
+        if (format != null) format.setTitle(R.string.knowledge_editor_document_format);
+        final MenuItem epub = menu.findItem(R.id.action_load_epub);
+        if (epub != null) epub.setTitle(R.string.knowledge_editor_import_epub_text);
+        final MenuItem speedRead = menu.findItem(R.id.action_speed_read);
+        if (speedRead != null) speedRead.setTitle(R.string.knowledge_editor_speed_read);
+
+        final MenuItem parent = menu.findItem(R.id.submenu_share);
+        if (parent == null || !parent.hasSubMenu()) return;
+        final SubMenu share = parent.getSubMenu();
+        final int[][] groups = {
+                {R.id.action_share_file, R.id.action_share_text, R.id.action_share_path,
+                        R.id.action_share_html_source},
+                {R.id.action_share_html, R.id.action_share_pdf, R.id.action_share_image,
+                        R.id.action_share_screenshot},
+                {R.id.action_share_calendar_event}
+        };
+        // Do not partially rebuild an unexpected menu. Every legacy action
+        // must be present before moving any of them.
+        for (final int[] group : groups) {
+            for (final int id : group) {
+                if (share.findItem(id) == null) return;
+            }
+        }
+        parent.setTitle(R.string.knowledge_editor_share_export);
+        share.setHeaderTitle(R.string.knowledge_editor_share_export);
+        int order = 0;
+        for (int group = 0; group < groups.length; group++) {
+            for (final int id : groups[group]) {
+                final MenuItem original = share.findItem(id);
+                final CharSequence title = original.getTitle();
+                final Drawable icon = original.getIcon();
+                final boolean visible = original.isVisible();
+                final boolean enabled = original.isEnabled();
+                share.removeItem(id);
+                share.add(group + 1, id, order++, title).setIcon(icon)
+                        .setVisible(visible).setEnabled(enabled);
+            }
+        }
+        androidx.core.view.MenuCompat.setGroupDividerEnabled(share, true);
+        share.findItem(R.id.action_share_image).setTitle(R.string.knowledge_editor_export_full_image);
+        share.findItem(R.id.action_share_screenshot).setTitle(R.string.knowledge_editor_export_viewport);
+        share.findItem(R.id.action_share_html).setTitle(R.string.knowledge_editor_export_html);
+        share.findItem(R.id.action_share_html_source).setTitle(R.string.knowledge_editor_export_html_source);
     }
 
     public void showMoreOptionsMenu() {

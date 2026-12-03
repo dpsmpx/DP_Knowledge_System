@@ -1110,4 +1110,13 @@
     <string name="knowledge_review_error_check_journal">Перед повтором операции проверьте актуальный журнал. Автоматический повтор не выполняется.</string>
     <string name="knowledge_review_error_unknown">Не удалось проверить результат операции.</string>
     <string name="knowledge_editor_document_tools">Инструменты документа</string>
+    <string name="knowledge_editor_appearance_format">Внешний вид и формат</string>
+    <string name="knowledge_editor_document_format">Формат документа</string>
+    <string name="knowledge_editor_import_epub_text">Преобразовать EPUB в текст</string>
+    <string name="knowledge_editor_speed_read">Скорочтение</string>
+    <string name="knowledge_editor_share_export">Поделиться и экспортировать</string>
+    <string name="knowledge_editor_export_full_image">Изображение всей страницы</string>
+    <string name="knowledge_editor_export_viewport">Снимок видимой области</string>
+    <string name="knowledge_editor_export_html">HTML (форматированный)</string>
+    <string name="knowledge_editor_export_html_source">Исходный HTML (текст)</string>
 </resources>
