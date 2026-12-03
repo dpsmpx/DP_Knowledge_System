@@ -403,3 +403,21 @@ revision and revoke routes remain unchanged, including the revoked-policy
 guard. No changes to bridge, decision authority or verification. This
 completes source-level slice 5b.2b; shared review navigation and lifecycle
 are next. Physical QA and CI for this change remain pending.
+
+## Slice 5b.3a — Session-bound specialized review dialogs (2026-12-03)
+
+All five specialized review controllers use an Activity-owned transient
+session. The Hub and editor version-review entry points both participate.
+A new flow closes the previous one; pause, destruction and workspace/dock
+navigation invalidate the session and dismiss its current dialog. Each
+dialog is FLAG_SECURE before display. Standard list/button callbacks and
+manual form buttons require the exact showing dialog, foreground unlocked
+host and selected notebook. Asynchronous tasks cannot start from a closed
+session; results/errors are ignored if the session has become invalid.
+The worker gate does not interrupt an already-started explicitly approved
+journal write or guarantee cancellation of one in progress: existing
+source, preview-token and journal validation remains authoritative.
+No changes to bridge, confirmation payloads or policy authority. Static
+regression checks added; device lifecycle/lock/rotation QA and CI pending.
+Next: shared specialized list/navigation and return routes, then legacy
+retirement. No main merge or release.

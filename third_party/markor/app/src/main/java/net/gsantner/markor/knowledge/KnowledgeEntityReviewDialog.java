@@ -12,7 +12,6 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import net.gsantner.markor.R;
 
@@ -31,6 +30,7 @@ import java.util.function.Consumer;
  */
 final class KnowledgeEntityReviewDialog {
     private final KnowledgeHubActivity activity;
+    private final KnowledgeSpecializedReviewSession session;
     private final String workspace;
     private final File notebook;
     private final ExecutorService worker;
@@ -41,6 +41,7 @@ final class KnowledgeEntityReviewDialog {
                                 final File notebook, final ExecutorService worker,
                                 final Consumer<String> openNote, final Runnable onChanged) {
         this.activity = activity;
+        this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
         this.workspace = workspace;
         this.notebook = notebook;
         this.worker = worker;
@@ -49,7 +50,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     void show() {
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_entity_matching)
                 .setMessage(R.string.knowledge_entity_explanation)
                 .setItems(new String[]{s(R.string.knowledge_entity_new),
@@ -74,17 +75,19 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void async(final ResultTask task, final Consumer<JSONObject> done) {
+        if (!session.allowed()) return;
         worker.submit(() -> {
+            if (!session.isOpen()) return;
             try {
                 final JSONObject value = task.run();
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) done.accept(value);
+                    if (session.allowed()) done.accept(value);
                 });
             } catch (Exception ignored) {
                 // No private source text, filenames or Python traces in logs.
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) {
-                        new MaterialAlertDialogBuilder(activity)
+                    if (session.allowed()) {
+                        session.builder()
                                 .setTitle(R.string.knowledge_entity_error)
                                 .setMessage(R.string.knowledge_entity_error_detail)
                                 .setPositiveButton(android.R.string.ok, null).show();
@@ -114,7 +117,7 @@ final class KnowledgeEntityReviewDialog {
         reason.setSingleLine(false);
         reason.setMaxLines(3);
         fields.addView(reason);
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog dialog = session.builder()
                 .setTitle(R.string.knowledge_entity_new)
                 .setMessage(R.string.knowledge_entity_exact_symbols)
                 .setView(fields)
@@ -123,6 +126,7 @@ final class KnowledgeEntityReviewDialog {
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
+                    if (!session.canAct(dialog)) return;
                     final String a = alias.getText().toString().trim();
                     final String c = canonical.getText().toString().trim();
                     final String why = reason.getText().toString().trim();
@@ -136,7 +140,7 @@ final class KnowledgeEntityReviewDialog {
                                     notebook.getAbsolutePath(), a, c),
                             found -> chooseSource(found, true, why, null));
                 }));
-        dialog.show();
+        session.show(dialog);
     }
 
     private void chooseSource(final JSONObject found, final boolean left, final String reason,
@@ -144,7 +148,7 @@ final class KnowledgeEntityReviewDialog {
         final JSONArray candidates = found.optJSONArray(
                 left ? "alias_sources" : "canonical_sources");
         if (candidates == null || candidates.length() == 0) {
-            new MaterialAlertDialogBuilder(activity)
+            session.builder()
                     .setTitle(R.string.knowledge_entity_no_source)
                     .setMessage(R.string.knowledge_entity_index_needed)
                     .setPositiveButton(android.R.string.ok, null).show();
@@ -158,7 +162,7 @@ final class KnowledgeEntityReviewDialog {
                     + item.optString("path") + " · " + item.optString("locator")
                     + "\n" + item.optString("excerpt");
         }
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle((left ? found.optString("alias") : found.optString("canonical"))
                         + " · " + s(R.string.knowledge_entity_choose_source)
                         + (found.optBoolean("sources_limited")
@@ -175,7 +179,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void inspectSource(final JSONObject source, final Runnable use) {
-        final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog.Builder dialog = session.builder()
                 .setTitle(source.optString("path") + " · " + source.optString("locator"))
                 .setView(KnowledgeDecisionReviewDialog.textPreview(activity,
                         source.optString("excerpt") + "\n\nSHA-256: "
@@ -216,7 +220,7 @@ final class KnowledgeEntityReviewDialog {
                             preview.optString("reason")),
                     new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_journal,
                             preview.optString("journal_head", "∅")));
-            new MaterialAlertDialogBuilder(activity)
+            session.builder()
                     .setTitle(R.string.knowledge_entity_confirm)
                     .setView(scrolling)
                     .setNegativeButton(android.R.string.cancel, null)
@@ -260,7 +264,7 @@ final class KnowledgeEntityReviewDialog {
                         + " · " + event.optString("op") + " · "
                         + event.optString("alias") + " → " + event.optString("canonical");
             }
-            final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
+            final AlertDialog.Builder dialog = session.builder()
                     .setTitle(s(R.string.knowledge_entity_active)
                             + (data.optBoolean("journal_limited")
                             ? " · " + s(R.string.knowledge_entity_journal_limited) : ""))
@@ -272,7 +276,7 @@ final class KnowledgeEntityReviewDialog {
                     if (item != null) showActiveDecision(item);
                 } else {
                     final JSONObject item = recent.optJSONObject(index - count);
-                    if (item != null) new MaterialAlertDialogBuilder(activity)
+                    if (item != null) session.builder()
                             .setTitle(R.string.knowledge_entity_history)
                             .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                                     new KnowledgeDecisionReviewDialog.Evidence(0, item.optString("op") + " · "
@@ -307,7 +311,7 @@ final class KnowledgeEntityReviewDialog {
                         R.string.knowledge_decision_source_title, sourceDescription(source)));
             }
         }
-        final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog.Builder dialog = session.builder()
                 .setTitle(R.string.knowledge_entity_active)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
@@ -326,7 +330,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void confirmRevocation(final JSONObject preview) {
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_entity_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_entity_revoke_warning)),

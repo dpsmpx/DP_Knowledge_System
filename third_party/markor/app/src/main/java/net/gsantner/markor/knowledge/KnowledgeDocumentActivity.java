@@ -82,6 +82,8 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     private boolean dockContextInitialized;
     private boolean dockContextStale;
     private boolean dockForeground;
+    private boolean specializedReviewForeground;
+    private KnowledgeSpecializedReviewSession specializedReview;
     private int dockInitAttempts;
     private HighlightingEditor dockWatchedEditor;
     private TextWatcher dockEditWatcher;
@@ -225,6 +227,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     protected void onResume() {
         super.onResume();
         dockForeground = true;
+        specializedReviewForeground = true;
         if (modeButtons != null) modeButtons.post(this::updateModeButtons);
         if (modeButtons != null) modeButtons.post(this::selectIncomingSource);
         if (modeButtons != null) modeButtons.post(this::initializeContextDock);
@@ -737,6 +740,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     }
 
     private void setDockExpanded(final boolean expanded) {
+        if (!expanded) closeSpecializedReview();
         findViewById(R.id.knowledge_editor_context_body).setVisibility(
                 expanded ? View.VISIBLE : View.GONE);
         ((MaterialButton) findViewById(R.id.knowledge_editor_context_expand))
@@ -1065,6 +1069,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
 
     /** At most eight back steps; previous views remain detached and read-only. */
     private void showDockPage(final String title, final LinearLayout content) {
+        closeSpecializedReview();
         if (dockCurrentPage != null) {
             dockCurrentPage.scrollY = ((ScrollView) findViewById(
                     R.id.knowledge_editor_context_detail_scroll)).getScrollY();
@@ -1104,12 +1109,14 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     }
 
     private void navigateDockBack() {
+        closeSpecializedReview();
         dockCurrentPage = dockPageHistory.isEmpty()
                 ? null : dockPageHistory.remove(dockPageHistory.size() - 1);
         renderDockPage();
     }
 
     private void resetDockNavigation() {
+        closeSpecializedReview();
         dockPageHistory.clear();
         dockCurrentPage = null;
         renderDockPage();
@@ -1853,6 +1860,36 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 && dockGeneration.get() == generation;
     }
 
+    KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
+        closeSpecializedReview();
+        specializedReview = new KnowledgeSpecializedReviewSession(this,
+                () -> specializedReviewForeground && !isAppAccessLocked()
+                        && reviewNotebookCurrent(expectedNotebook));
+        return specializedReview;
+    }
+
+    private boolean reviewNotebookCurrent(final File expectedNotebook) {
+        if (expectedNotebook == null || _appSettings == null) return false;
+        try {
+            final File selected = _appSettings.getNotebookDirectory();
+            return selected != null && expectedNotebook.equals(selected.getCanonicalFile());
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private void closeSpecializedReview() {
+        if (specializedReview != null) specializedReview.close();
+        specializedReview = null;
+    }
+
+    @Override
+    protected void onPause() {
+        specializedReviewForeground = false;
+        closeSpecializedReview();
+        super.onPause();
+    }
+
     @Override
     protected void onStop() {
         // Do not surface stale dialogs over the library or another editor.
@@ -1872,6 +1909,8 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
 
     @Override
     protected void onDestroy() {
+        specializedReviewForeground = false;
+        closeSpecializedReview();
         operationGeneration.incrementAndGet();
         clearEditorHighlights();
         knowledgeWorker.shutdownNow();

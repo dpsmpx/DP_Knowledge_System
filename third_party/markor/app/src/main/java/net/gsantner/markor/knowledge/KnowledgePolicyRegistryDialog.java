@@ -13,7 +13,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import net.gsantner.markor.R;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,6 +24,7 @@ import java.util.function.Consumer;
 /** Human-confirmed grant management only; no automatic execution. */
 final class KnowledgePolicyRegistryDialog {
     private final KnowledgeHubActivity activity;
+    private final KnowledgeSpecializedReviewSession session;
     private final String workspace;
     private final File notebook;
     private final ExecutorService worker;
@@ -34,6 +34,7 @@ final class KnowledgePolicyRegistryDialog {
     KnowledgePolicyRegistryDialog(KnowledgeHubActivity activity, String workspace,
                                   File notebook, ExecutorService worker, Runnable changed) {
         this.activity = activity;
+        this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
         this.workspace = workspace;
         this.notebook = notebook;
         this.worker = worker;
@@ -49,20 +50,20 @@ final class KnowledgePolicyRegistryDialog {
     }
 
     private void async(Task task, Consumer<JSONObject> done) {
-        if (busy || !activity.policyDialogAvailable(notebook)) return;
+        if (busy || !session.allowed() || !activity.policyDialogAvailable(notebook)) return;
         busy = true;
         Toast.makeText(activity, R.string.knowledge_policy_loading, Toast.LENGTH_SHORT).show();
         worker.submit(() -> {
             JSONObject result = null;
             try {
-                if (activity.policyDialogAvailable(notebook)) result = task.run();
+                if (session.isOpen() && activity.policyDialogAvailable(notebook)) result = task.run();
             } catch (Exception ignored) {
                 // Source paths, excerpts and journal content never reach logs.
             }
             final JSONObject response = result;
             activity.runOnUiThread(() -> {
                 busy = false;
-                if (!activity.policyDialogAvailable(notebook)) return;
+                if (!session.allowed() || !activity.policyDialogAvailable(notebook)) return;
                 if (response == null
                         || !"dpksys.policy_registry.v1".equals(response.optString("protocol"))) error();
                 else done.accept(response);
@@ -100,7 +101,7 @@ final class KnowledgePolicyRegistryDialog {
             labels[i] = p.optString("id") + " · v" + p.optInt("revision") + " · "
                     + s(revoked(record) ? R.string.knowledge_policy_revoked : R.string.knowledge_policy_active);
         }
-        final AlertDialog.Builder builder = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog.Builder builder = session.builder()
                 .setTitle(R.string.knowledge_policy_title)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_policy_new, (d, w) -> edit(null));
@@ -111,7 +112,7 @@ final class KnowledgePolicyRegistryDialog {
 
     private void showRecord(JSONObject record) {
         if (record == null) { error(); return; }
-        final AlertDialog.Builder builder = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog.Builder builder = session.builder()
                 .setTitle(R.string.knowledge_policy_title)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_warning)),
@@ -168,7 +169,7 @@ final class KnowledgePolicyRegistryDialog {
         budget.setInputType(InputType.TYPE_CLASS_NUMBER);
         final ScrollView scroll = new ScrollView(activity);
         scroll.addView(fields);
-        final AlertDialog form = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog form = session.builder()
                 .setTitle(old == null ? R.string.knowledge_policy_new : R.string.knowledge_policy_revision)
                 .setMessage(R.string.knowledge_policy_warning)
                 .setView(scroll)
@@ -176,6 +177,7 @@ final class KnowledgePolicyRegistryDialog {
                 .setPositiveButton(R.string.knowledge_policy_preview, null).create();
         form.setOnShowListener(ignored -> form.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
+                    if (!session.canAct(form)) return;
                     if (!activity.policyDialogAvailable(notebook)) { form.dismiss(); return; }
                     try {
                         final JSONArray allowed = new JSONArray();
@@ -196,7 +198,7 @@ final class KnowledgePolicyRegistryDialog {
                                 preview -> confirmGrant(preview, serialized, expected));
                     } catch (Exception invalid) { error(); }
                 }));
-        form.show();
+        session.show(form);
     }
 
     private void confirmGrant(JSONObject preview, String policy, String expected) {
@@ -210,7 +212,7 @@ final class KnowledgePolicyRegistryDialog {
         final String message = activity.getString(R.string.knowledge_policy_summary,
                 p.optString("id"), p.optInt("revision"), p.optString("scope"),
                 p.optString("predicates"), p.optInt("max_batch"));
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_policy_preview)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_warning)),
@@ -234,7 +236,7 @@ final class KnowledgePolicyRegistryDialog {
                     if (!"policy_revoke".equals(preview.optString("operation"))
                             || !preview.optBoolean("read_only")
                             || !preview.optBoolean("requires_human_confirmation")) { error(); return; }
-                    new MaterialAlertDialogBuilder(activity)
+                    session.builder()
                             .setTitle(R.string.knowledge_policy_revoke)
                             .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                                     new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_revoke_warning)),

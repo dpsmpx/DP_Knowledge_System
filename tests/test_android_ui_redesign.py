@@ -596,3 +596,38 @@ class RedesignTests(unittest.TestCase):
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             self.assertTrue(strings["knowledge_review_recorded_reason"])
+
+    def test_specialized_review_sessions_guard_dialog_callbacks_and_worker_publication(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        session = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        for marker in ("private volatile boolean closed", "access.getAsBoolean()",
+                       "current == dialog", "current.isShowing()", "closed = true",
+                       "previous.dismiss()", "if (!allowed()) return;",
+                       "FLAG_SECURE", "if (current == dialog) current = null",
+                       "if (canAct(dialog)) action.onClick(dialog, which)",
+                       "super.setPositiveButton", "super.setNegativeButton",
+                       "super.setNeutralButton", "super.setItems"):
+            self.assertIn(marker, session)
+        self.assertLess(session.index("FLAG_SECURE"), session.index("dialog.show();"))
+        for name in ("KnowledgeEntityReviewDialog", "KnowledgeSourceReviewDialog",
+                     "KnowledgeSourceAssessmentDialog", "KnowledgeVersionReviewDialog",
+                     "KnowledgePolicyRegistryDialog"):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("KnowledgeSpecializedReviewSession.begin(activity, notebook)", source)
+            self.assertIn("session.allowed()", source)
+            self.assertIn("session.isOpen()", source)
+            self.assertIn("session.canAct(", source)
+            self.assertIn("session.show(", source)
+            self.assertNotIn("new MaterialAlertDialogBuilder(activity)", source)
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        editor = (java / "KnowledgeDocumentActivity.java").read_text()
+        for name, source in (("hub", hub), ("editor", editor)):
+            for method in ("onPause()", "onDestroy()"):
+                block = source.split("protected void " + method + " {", 1)[1].split(
+                    "\n    }", 1)[0]
+                self.assertIn("closeSpecializedReview();", block, name)
+        self.assertIn("modelManagerForeground && policyDialogAvailable(expectedNotebook)", hub)
+        self.assertIn("showWorkspacePage(final int requested) {\n        closeSpecializedReview();", hub)
+        self.assertIn("specializedReviewForeground && !isAppAccessLocked()", editor)
+        self.assertIn("reviewNotebookCurrent(expectedNotebook)", editor)
+        self.assertIn("resetDockNavigation() {\n        closeSpecializedReview();", editor)
