@@ -159,3 +159,30 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("!busy && !isAppAccessLocked()", source)
         for lifecycle in ("onStop()", "onDestroy()"):
             self.assertIn(lifecycle + " {\n        dismissReaderChrome();", source)
+
+
+    def test_collection_actions_follow_current_results_and_mode(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeBooksActivity.java").read_text()
+        screen = source.split("        collectionResults = column();", 1)[1].split(
+            "        outer.addView(shelf", 1)[0]
+        self.assertIn("this::showCollectionTools", screen)
+        self.assertEqual(1, screen.count("collectionResults.addView(collectionTools)"))
+        menu = source.split("    private void showCollectionTools(", 1)[1].split(
+            "    private void showCollectionComparison(", 1)[0]
+        question, literal = menu.split("        } else {", 1)
+        self.assertIn("if (!canBuildCollectionWorksheet()) return;", question)
+        self.assertIn("this::chooseLibraryQuestionWorksheet", question)
+        self.assertNotIn("this::chooseComparisonBooks", question)
+        self.assertIn("this::showCollectionComparison", literal)
+        self.assertIn("if (canCompareCollectionBooks())", literal)
+        self.assertIn("this::chooseComparisonBooks", literal)
+        self.assertNotIn("this::chooseLibraryQuestionWorksheet", literal)
+        gates = source.split("    private boolean canBuildCollectionWorksheet()", 1)[1].split(
+            "    private void showCollectionTools(", 1)[0]
+        self.assertIn("activeLibraryEvidenceQuestion.contentEquals(collectionQuery.getText())", gates)
+        self.assertIn("count.matches > 0 && count.firstHit != null", gates)
+        self.assertIn("matching >= KnowledgeBookComparisonDraft.MIN_BOOKS", gates)
+        self.assertIn("collectionQuestionHits.addAll(summary.hits);\n                    refreshCollectionTools();", source)
+        self.assertIn("collectionBookCounts.addAll(summary.bookCounts);\n                    refreshCollectionTools();", source)
+        self.assertIn("collectionBookCounts.clear();\n        refreshCollectionTools();", source)
+        self.assertIn('if (collectionQuery != null) collectionQuery.setText("");\n            refreshCollectionTools();', source)
