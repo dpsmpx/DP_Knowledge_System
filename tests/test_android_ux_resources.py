@@ -1256,10 +1256,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertIn("KnowledgePythonBridge." + method + "(", dialog)
         for signal in ("source_sha256", "preview_token", "journal_head",
                        "source_assess", "source_unassess",
-                       "KnowledgeDecisionReviewDialog.textPreview(activity, message)"):
+                       "KnowledgeDecisionReviewDialog.structuredPreview(activity,"):
             self.assertIn(signal, dialog)
         shared = (folder / "KnowledgeDecisionReviewDialog.java").read_text()
-        body = shared.split("static ScrollView textPreview(", 1)[1].split(
+        body = shared.split("static ScrollView structuredPreview(", 1)[1].split(
             "private static int[] changedRanges(", 1)[0]
         self.assertIn("setTextIsSelectable(true)", body)
         self.assertIn('"changes_claim_authority": False', python)

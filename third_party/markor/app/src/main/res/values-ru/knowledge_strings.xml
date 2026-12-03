@@ -1105,4 +1105,5 @@
     <string name="knowledge_decision_history_hide">Скрыть историю решений</string>
     <string name="knowledge_review_event_id">ID события журнала</string>
     <string name="knowledge_review_recorded_at">Время записи</string>
+    <string name="knowledge_review_recorded_reason">Записанное обоснование</string>
 </resources>

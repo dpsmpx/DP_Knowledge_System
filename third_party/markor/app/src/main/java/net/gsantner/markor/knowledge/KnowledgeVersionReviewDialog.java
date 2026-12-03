@@ -260,12 +260,14 @@ final class KnowledgeVersionReviewDialog {
 
     private void showActive(final JSONObject record) {
         final String decision = record.optString("journal_id");
-        final String details = label(record.optString("choice")) + "\n"
-                + record.optString("reason") + "\n" + decision + "\n\n"
-                + activity.getString(R.string.knowledge_version_offline_warning);
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_version_history)
-                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, details))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, activity.getString(R.string.knowledge_version_offline_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, label(record.optString("choice"))),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_reason,
+                                record.optString("reason")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, decision)))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.previewVersionUnreview(

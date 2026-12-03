@@ -1105,4 +1105,5 @@
     <string name="knowledge_decision_history_hide">Hide decision history</string>
     <string name="knowledge_review_event_id">Journal event ID</string>
     <string name="knowledge_review_recorded_at">Recorded at</string>
+    <string name="knowledge_review_recorded_reason">Recorded reason</string>
 </resources>

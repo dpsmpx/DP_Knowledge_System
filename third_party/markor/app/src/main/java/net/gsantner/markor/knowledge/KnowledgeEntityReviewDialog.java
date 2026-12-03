@@ -20,6 +20,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
@@ -286,23 +287,30 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void showActiveDecision(final JSONObject mapping) {
-        final StringBuilder detail = new StringBuilder()
-                .append(mapping.optString("alias")).append(" → ")
-                .append(mapping.optString("canonical")).append("\n")
-                .append(mapping.optString("journal_id")).append("\n")
-                .append(mapping.optString("time")).append("\n")
-                .append(mapping.optString("reason"));
+        final ArrayList<KnowledgeDecisionReviewDialog.Evidence> evidence = new ArrayList<>();
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(0,
+                s(R.string.knowledge_source_lineage_historical_warning) + "\n"
+                        + s(R.string.knowledge_entity_revoke_warning)));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(0,
+                mapping.optString("alias") + " → " + mapping.optString("canonical")));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
+                mapping.optString("journal_id")));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at,
+                mapping.optString("time")));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_reason,
+                mapping.optString("reason")));
         final JSONArray sources = mapping.optJSONArray("sources");
         if (sources != null) {
             for (int i = 0; i < sources.length(); i++) {
                 final JSONObject source = sources.optJSONObject(i);
-                if (source != null) detail.append("\n\n").append(sourceDescription(source));
+                if (source != null) evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
+                        R.string.knowledge_decision_source_title, sourceDescription(source)));
             }
         }
-        detail.append("\n\n").append(s(R.string.knowledge_entity_revoke_warning));
         final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_entity_active)
-                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, detail.toString()))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.previewEntityUnalias(

@@ -389,3 +389,17 @@ journal authority, policy execution or note contents. Active record details
 retain their existing scroll presentation for now; next slice will structure
 those details before common review-session lifecycle/navigation. Physical QA
 and new Android/Python CI remain separate.
+
+## Slice 5b.2b.2 — Structured recorded decision details (2026-12-03)
+
+All five active specialized review cards now use the structured evidence
+presentation. Recorded IDs, time and reasons are explicitly labelled where
+already available; saved source snapshots remain visible with the historical
+warning, including entity mappings. Version review retains its offline
+warning; policy grant status, hash, scope and revision details are retained.
+Three obsolete scroll wrappers removed, static wiring assertions migrated
+to the new component, and EN/RU recorded-reason heading added. Source-open,
+revision and revoke routes remain unchanged, including the revoked-policy
+guard. No changes to bridge, decision authority or verification. This
+completes source-level slice 5b.2b; shared review navigation and lifecycle
+are next. Physical QA and CI for this change remain pending.
