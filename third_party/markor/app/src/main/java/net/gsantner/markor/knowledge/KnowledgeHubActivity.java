@@ -178,6 +178,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeLocalIndex index;
     private File notebook;
     private File boundNotebookRoot;
+    private KnowledgeWorkspaceSession workspaceSession;
+    private volatile boolean workspaceSessionClosed;
     private ArrayAdapter<String> adapter;
     private TextView status;
     private TextView analysisStatus;
@@ -297,6 +299,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
         notebook = _appSettings.getNotebookDirectory();
         boundNotebookRoot = KnowledgeVaultBinding.capture(notebook);
+        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot);
         index = new KnowledgeLocalIndex(this);
         modelFiles = new KnowledgeModelFiles(new File(getFilesDir(), "dpks-models-v1"));
         modelPackages = new KnowledgeModelPackageStore(
@@ -2120,8 +2123,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         decisionStatus.setText(R.string.knowledge_decisions_loading);
         runningDecisionLoad = decisionWorker.submit(() -> {
             try {
-                final JSONObject response = KnowledgePythonBridge.decisionOverview(
-                        this, workspacePath(), category, offset, search);
+                final JSONObject response = runWorkspace(workspace -> KnowledgePythonBridge.decisionOverview(
+                        this, workspace, category, offset, search));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || decisionGeneration.get() != generation) return;
                     decisionOffset = offset;
@@ -2203,8 +2206,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         scroll.scrollTo(0, 0);
         runningDecisionLoad = decisionWorker.submit(() -> {
             try {
-                final JSONObject detail = KnowledgePythonBridge.decisionDetail(
-                        this, workspacePath(), kind, recordId);
+                final JSONObject detail = runWorkspace(workspace -> KnowledgePythonBridge.decisionDetail(
+                        this, workspace, kind, recordId));
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && workspaceNavigation.detailOpen()
                             && decisionGeneration.get() == generation) renderDecisionDetail(detail);
@@ -2835,8 +2838,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final String root = notebook.getAbsolutePath();
         runningAnalysis = analysisWorker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.analyzeVault(
-                        this, workspacePath(), root, count -> {
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.analyzeVault(
+                        this, workspace, root, count -> {
                             if (Thread.currentThread().isInterrupted()
                                     || analysisGeneration.get() != generation || !notebookStillSelected()) {
                                 return false;
@@ -2851,7 +2854,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 });
                             }
                             return true;
-                        });
+                        }));
                 final JSONObject totals = result.getJSONObject("totals");
                 final JSONObject byStatus = totals.getJSONObject("by_status");
                 final int skipped = byStatus.optInt("SKIPPED_SIZE_LIMIT")
@@ -2925,8 +2928,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final String root = notebook.getAbsolutePath();
         runningAudit = analysisWorker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.fullAudit(
-                        this, workspacePath(), root, count -> {
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.fullAudit(
+                        this, workspace, root, count -> {
                             if (Thread.currentThread().isInterrupted()
                                     || auditGeneration.get() != generation || !notebookStillSelected()) {
                                 return false;
@@ -2941,7 +2944,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 });
                             }
                             return true;
-                        });
+                        }));
                 final JSONObject summary = result.getJSONObject("summary");
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()
@@ -3040,8 +3043,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int generation = auditGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.auditPage(
-                        this, workspacePath(), category, offset);
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.auditPage(
+                        this, workspace, category, offset));
                 final JSONArray findings = result.getJSONArray("findings");
                 final String[] names = new String[findings.length()];
                 for (int i = 0; i < names.length; i++) {
@@ -3147,8 +3150,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int generation = analysisGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject page = KnowledgePythonBridge.reviewQueue(
-                        this, workspacePath(), offset);
+                final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.reviewQueue(
+                        this, workspace, offset));
                 final JSONArray candidates = page.getJSONArray("candidates");
                 final String[] names = new String[candidates.length()];
                 for (int i = 0; i < names.length; i++) {
@@ -3330,8 +3333,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     selections.put(source);
                 }
                 final String snapshot = selections.toString();
-                final JSONObject preview = KnowledgePythonBridge.previewReviewedBatch(
-                        this, workspacePath(), snapshot);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewReviewedBatch(
+                        this, workspace, snapshot));
                 final JSONArray verified = preview.getJSONArray("items");
                 if (!"dpksys.decision.v2".equals(preview.optString("protocol"))
                         || !preview.optBoolean("read_only") || !preview.optBoolean("requires_human_confirmation")
@@ -3431,8 +3434,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 if (scanGeneration.get() != scan || Thread.currentThread().isInterrupted()) return;
                 final String head = preview.isNull("journal_head")
                         ? null : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.acceptReviewedBatch(this,
-                        workspacePath(), current.toString(), preview.getString("batch_hash"), head, true);
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.acceptReviewedBatch(this,
+                        workspace, current.toString(), preview.getString("batch_hash"), head, true));
                 if (!"dpksys.decision.v2".equals(saved.optString("protocol"))
                         || !"batch_accept".equals(saved.optString("decision"))
                         || saved.optInt("count") != selections.length()
@@ -3609,9 +3612,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_semantic_working);
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.relationships(
-                        this, workspacePath(), relativePath,
-                        notebook == null ? "" : notebook.getAbsolutePath());
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.relationships(
+                        this, workspace, relativePath,
+                        notebook == null ? "" : notebook.getAbsolutePath()));
                 final JSONArray matches = result.getJSONArray("matches");
                 final JSONArray evidence = result.optJSONArray("evidence_groups");
                 final String[] labels = new String[matches.length()];
@@ -3976,6 +3979,19 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 && java.util.Objects.equals(expectedNotebook, notebook);
     }
 
+    /** Worker-only knowledge-core calls. Validate the original root and
+     * authority after waiting for the shared monitor, before entering Python. */
+    private JSONObject runWorkspace(
+            final KnowledgeWorkspaceSession.Operation<JSONObject, Exception> operation) throws Exception {
+        return workspaceSession.withPath(() -> _appSettings.getNotebookDirectory(), workspace -> {
+            if (workspaceSessionClosed || Thread.currentThread().isInterrupted()) {
+                throw new IOException("Workspace operation cancelled");
+            }
+            return operation.run(workspace);
+        });
+    }
+
+    // Only the remaining journal transfer flow uses this transitional raw path.
     private String workspacePath() {
         return new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath();
     }
@@ -4019,8 +4035,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     throw new IOException("Editor selection source changed before review");
                 }
                 KnowledgeBookReviewGuard.verifyForReview(this, relativePath, savedMarkdown);
-                final JSONObject preview = KnowledgePythonBridge.preview(this, workspacePath(),
-                        relativePath, savedMarkdown, fragmentId);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.preview(this, workspace,
+                        relativePath, savedMarkdown, fragmentId));
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
                         chooseReading(relativePath, fragmentId, preview);
@@ -4143,8 +4159,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     throw new IOException("Source changed since original interpretation");
                 }
                 KnowledgeBookReviewGuard.verifyForReview(this, relativePath, saved);
-                final JSONObject packet = KnowledgePythonBridge.previewManual(this,
-                        workspacePath(), relativePath, saved, fragmentId, statement);
+                final JSONObject packet = runWorkspace(workspace -> KnowledgePythonBridge.previewManual(this,
+                        workspace, relativePath, saved, fragmentId, statement));
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
                         chooseReading(relativePath, fragmentId, packet);
@@ -4245,14 +4261,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 // Recheck the original immediately before the authoritative journal write.
                 KnowledgeBookReviewGuard.verifyForReview(this, relativePath, saved);
                 final JSONObject result = packet.optBoolean("manual_interpretation")
-                        ? KnowledgePythonBridge.decideManual(this, workspacePath(),
+                        ? runWorkspace(workspace -> KnowledgePythonBridge.decideManual(this, workspace,
                                 relativePath, saved, fragmentId,
                                 packet.getString("manual_text"),
                                 packet.getString("manual_text_hash"), readingId,
-                                role, packet.getString("source_hash"), head)
-                        : KnowledgePythonBridge.decide(this, workspacePath(),
+                                role, packet.getString("source_hash"), head))
+                        : runWorkspace(workspace -> KnowledgePythonBridge.decide(this, workspace,
                                 relativePath, saved, fragmentId, readingId,
-                                role, packet.getString("source_hash"), head);
+                                role, packet.getString("source_hash"), head));
                 if (result.optJSONArray("journal_ids") == null) {
                     throw new IllegalStateException("Missing knowledge journal identifier");
                 }
@@ -4282,8 +4298,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject page = KnowledgePythonBridge.activeDecisions(this,
-                        workspacePath(), offset);
+                final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.activeDecisions(this,
+                        workspace, offset));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4401,8 +4417,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewRevision(this,
-                        workspacePath(), recordId, statement);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewRevision(this,
+                        workspace, recordId, statement));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4470,10 +4486,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             try {
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.reviseDecision(this,
-                        workspacePath(), preview.getString("record_id"), statement,
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.reviseDecision(this,
+                        workspace, preview.getString("record_id"), statement,
                         option.getString("reading_id"), reason,
-                        preview.getString("statement_hash"), expectedHead);
+                        preview.getString("statement_hash"), expectedHead));
                 if (!"revise".equals(saved.optString("decision"))
                         || saved.optJSONArray("journal_ids") == null) {
                     throw new IllegalStateException("No revision commit");
@@ -4539,8 +4555,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewSplit(this,
-                        workspacePath(), recordId, first, second);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewSplit(this,
+                        workspace, recordId, first, second));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4628,10 +4644,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             try {
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.splitDecision(this,
-                        workspacePath(), preview.getString("record_id"), first, second,
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.splitDecision(this,
+                        workspace, preview.getString("record_id"), first, second,
                         firstOption.getString("reading_id"), secondOption.getString("reading_id"),
-                        reason, preview.getString("split_hash"), expectedHead);
+                        reason, preview.getString("split_hash"), expectedHead));
                 if (!"split".equals(saved.optString("decision"))
                         || saved.getJSONArray("new_record_ids").length() != 2
                         || saved.getJSONArray("journal_ids").length() != 1) {
@@ -4658,8 +4674,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject page = KnowledgePythonBridge.activeDecisions(this,
-                        workspacePath(), offset);
+                final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.activeDecisions(this,
+                        workspace, offset));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4748,8 +4764,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewMerge(this,
-                        workspacePath(), firstId, secondId, statement);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewMerge(this,
+                        workspace, firstId, secondId, statement));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4818,10 +4834,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final JSONArray ids = preview.getJSONArray("record_ids");
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.mergeDecisions(this,
-                        workspacePath(), ids.getString(0), ids.getString(1), statement,
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.mergeDecisions(this,
+                        workspace, ids.getString(0), ids.getString(1), statement,
                         option.getString("reading_id"), reason,
-                        preview.getString("statement_hash"), expectedHead);
+                        preview.getString("statement_hash"), expectedHead));
                 if (!"merge".equals(saved.optString("decision"))
                         || saved.getJSONArray("journal_ids").length() != 1) {
                     throw new IllegalStateException("No atomic merge commit");
@@ -4846,8 +4862,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewRetraction(this,
-                        workspacePath(), recordId);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewRetraction(this,
+                        workspace, recordId));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4890,8 +4906,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             try {
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.retractDecision(this,
-                        workspacePath(), preview.getString("record_id"), expectedHead);
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.retractDecision(this,
+                        workspace, preview.getString("record_id"), expectedHead));
                 if (!"retract".equals(saved.optString("decision"))
                         || saved.optJSONArray("journal_ids") == null) {
                     throw new IllegalStateException("No retraction commit");
@@ -6244,7 +6260,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_reasoning);
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.query(this, workspacePath(), question);
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.query(this, workspace, question));
                 final String formatted = formatQueryResult(result);
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
@@ -6429,7 +6445,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_reasoning);
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.diagnostics(this, workspacePath());
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.diagnostics(this, workspace));
                 final JSONObject unknowns = result.optJSONObject("unknowns");
                 final StringBuilder details = new StringBuilder();
                 details.append(getString(R.string.knowledge_state_counts,
@@ -6879,6 +6895,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     @Override
     protected void onDestroy() {
+        workspaceSessionClosed = true;
         modelManagerForeground = false;
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();

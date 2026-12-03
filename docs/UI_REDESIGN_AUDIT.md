@@ -850,3 +850,26 @@ and invalid legacy path. A static regression checks the five worker
 routes. Next: convert the remaining direct Hub/editor calls and filesystem
 journal access, then switch all production routes together. No main merge,
 release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.3 — Hub semantic operation routing
+
+The Hub captures a transitional typed workspace session once with its
+canonical selected root. 25 direct semantic bridge invocations (decision
+overview/detail, analysis and audit, review queue, batch preview/commit,
+relationships, manual and ordinary decisions, revise/split/merge/retract,
+query and diagnostics) now receive the path only inside a synchronous
+callback under the shared operation monitor. Both arms of manual decision
+dispatch use the same gate. A queued task checks the current notebook,
+legacy-layout authority, interruption and destroyed session before entering
+Python. Destruction closes the session; no new UI or owner marker is added.
+
+The legacy journal path remains deliberately in use until all callers are
+converted. Journal transfer/recovery and raw filesystem reads are not part
+of this slice; neither is the stateless source inspector. Existing
+source rereads, human confirmation hashes and cancellation checks remain.
+Source verification outside the monitor and result-publication lifecycle
+checks are not an atomic transaction with preference changes; a running
+operation cannot undo a committed write. Next: coordinate journal
+transfer, editor routes and then shared activation/owner confirmation.
+Static regression enumerates converted methods and rejects raw semantic
+path calls. No main merge, release or physical QA. CI pending.

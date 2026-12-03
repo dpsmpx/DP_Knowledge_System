@@ -632,6 +632,26 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("reviewNotebookCurrent(expectedNotebook)", editor)
         self.assertIn("resetDockNavigation() {\n        closeSpecializedReview();", editor)
 
+    def test_hub_semantic_calls_use_pinned_workspace_gate(self):
+        import re
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot)", hub)
+        gate = hub.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
+        self.assertLess(gate.index("workspaceSessionClosed || Thread.currentThread().isInterrupted()"),
+                        gate.index("operation.run(workspace)"))
+        self.assertIn("workspaceSessionClosed = true;", hub)
+        methods = ["acceptReviewedBatch","activeDecisions","analyzeVault","auditPage","decide","decideManual","decisionDetail","decisionOverview","diagnostics","fullAudit","mergeDecisions","preview","previewManual","previewMerge","previewRetraction","previewReviewedBatch","previewRevision","previewSplit","query","relationships","retractDecision","reviewQueue","reviseDecision","splitDecision"]
+        for method in methods:
+            self.assertRegex(hub, r"runWorkspace\(workspace -> KnowledgePythonBridge\."
+                             + method + r"\(\s*this,\s*workspace\b")
+            self.assertNotRegex(hub, r"KnowledgePythonBridge\." + method
+                                + r"\(\s*this,\s*workspacePath\(")
+        # Raw workspace path calls remain only in the separate journal transfer slice.
+        self.assertTrue(all(name.startswith("journal") for name in re.findall(
+            r"KnowledgePythonBridge\.(\w+)\(\s*this,\s*workspacePath\(", hub)))
+
     def test_specialized_workers_use_typed_workspace_gate(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
         shared = (java / "KnowledgeSpecializedReviewSession.java").read_text()
