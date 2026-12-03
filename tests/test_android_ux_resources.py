@@ -1208,7 +1208,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
         dialog = (folder / "KnowledgeSourceReviewDialog.java").read_text()
-        self.assertIn("new KnowledgeSourceReviewDialog(this, workspacePath()", hub)
+        self.assertIn("new KnowledgeSourceReviewDialog(this, notebook,", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(", dialog)
+        self.assertIn("session.runWorkspace(workspaceSession, task::run)", dialog)
+        self.assertNotIn("private final String workspace;", dialog)
         self.assertIn("chooseLineagePartner(group, sourcePath)", hub)
         self.assertIn('"current".equals(source.optString("verification"))', hub)
         self.assertIn("paths.get(index) : \"\"", hub)
@@ -1248,7 +1251,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         dialog = (folder / "KnowledgeSourceAssessmentDialog.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
         python = (ROOT / "python/ksys_android_bridge.py").read_text()
-        self.assertIn("new KnowledgeSourceAssessmentDialog(this, workspacePath()", hub)
+        self.assertIn("new KnowledgeSourceAssessmentDialog(this, notebook,", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(", dialog)
+        self.assertIn("session.runWorkspace(workspaceSession, task::run)", dialog)
+        self.assertNotIn("private final String workspace;", dialog)
         for method in ("sourceAssessmentDecisions", "previewSourceAssessment",
                        "confirmSourceAssessment", "previewSourceUnassessment",
                        "confirmSourceUnassessment"):
@@ -1392,7 +1398,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         dialog = (folder / "KnowledgeEntityReviewDialog.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
-        self.assertIn("new KnowledgeEntityReviewDialog(this, workspacePath()", hub)
+        self.assertIn("new KnowledgeEntityReviewDialog(this, notebook,", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(", dialog)
+        self.assertIn("session.runWorkspace(workspaceSession, task::run)", dialog)
+        self.assertNotIn("private final String workspace;", dialog)
         for name in ("entityAliasWorkspace", "previewEntityAlias", "confirmEntityAlias",
                      "entityAliasDecisions", "previewEntityUnalias", "confirmEntityUnalias"):
             self.assertIn(name + "(", bridge)
