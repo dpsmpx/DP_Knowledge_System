@@ -231,11 +231,30 @@ public class SettingsActivity extends MarkorBaseActivity {
                     || !((SettingsActivity) getActivity()).isEditorSettingsEntry()) return;
             final PreferenceScreen screen = getPreferenceScreen();
             if (screen == null) return;
-            for (final String section : new String[]{"dpks_section_general", "dpks_section_other",
-                    "dpks_section_legacy_main", "dpks_section_legacy_browser", "dpks_section_essential"}) {
+            for (final String section : new String[]{"dpks_section_other",
+                    "dpks_section_legacy_main", "dpks_section_legacy_browser",
+                    "dpks_section_storage_paths", "dpks_section_legacy_general",
+                    "dpks_section_legacy_search"}) {
                 final Preference group = screen.findPreference(section);
                 if (group != null) group.setVisible(false);
             }
+            // Experimental features gate several editor controls. Keep the
+            // original preference and its dependency behavior accessible.
+            // Special-file launcher management remains in legacy settings.
+            setPreferenceVisible(R.string.pref_key__is_launcher_for_special_files_enabled, false);
+            final Preference general = screen.findPreference("dpks_section_general");
+            if (general != null) {
+                general.setTitle(R.string.knowledge_editor_advanced_behavior);
+                general.setSummary(R.string.knowledge_editor_advanced_behavior_summary);
+            }
+            if ("dpks_section_general".equals(screen.getKey())) {
+                screen.setTitle(R.string.knowledge_editor_advanced_behavior);
+                ((SettingsActivity) getActivity()).toolbar.setTitle(R.string.knowledge_editor_advanced_behavior);
+            }
+            // Language retains GsLanguagePreferenceCompat and the existing
+            // restart-required handler; no Hub recreation interrupts a job.
+            final Preference essential = screen.findPreference("dpks_section_essential");
+            if (essential != null) essential.setVisible(true);
             // Keep the root toolbar specific without renaming nested screens.
             if (screen.getKey() == null && TextUtils.equals(screen.getTitle(), getString(R.string.settings))) {
                 screen.setTitle(R.string.knowledge_editor_preferences);
@@ -255,6 +274,11 @@ public class SettingsActivity extends MarkorBaseActivity {
             if (eq(key, R.string.pref_key__language)) {
                 activityRetVal = RESULT.RESTART_REQ;
                 _appSettings.setRecreateMainRequired(true);
+                if (getActivity() instanceof SettingsActivity
+                        && ((SettingsActivity) getActivity()).isEditorSettingsEntry()) {
+                    Toast.makeText(context, R.string.knowledge_editor_language_restart,
+                            Toast.LENGTH_LONG).show();
+                }
             } else if (eq(key, R.string.pref_key__app_theme)) {
                 _appSettings.applyAppTheme();
                 _appSettings.setRecreateMainRequired(true);

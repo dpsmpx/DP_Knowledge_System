@@ -538,3 +538,21 @@ Markor retain their complete preference tree. The scoped entry deliberately
 does not allow changing the live Hub's notebook from another Activity.
 CI and device navigation/theme/recreation QA pending. Next: typed settings
 ownership and safe migration of further controls, including language.
+
+## Slice 6c.2 — Language and advanced editor behavior (2026-12-03)
+
+The scoped DPKS editor settings now include the existing language control
+and a renamed advanced behavior screen for multi-window and experimental
+features. This makes the experimental dependency switch reachable without
+the legacy browser. All three are the original typed preference objects,
+keys, defaults and handlers; no duplicate preferences or migration writes.
+The existing language restart-required contract is retained with an
+explicit EN/RU reminder to restart after active tasks finish. No forced
+Hub recreation, cancellation or restart on language change. The existing
+general screen is scoped by three additional nonpersistent category IDs;
+storage paths, legacy start/crypto/setup/search controls and special
+launchers remain hidden for this entry only. Direct legacy settings retain
+all sections and Markor behavior. Static tests verify the exact feature
+set and language preference class. CI/device QA pending.
+Next: safe handling of selected vault changes and remaining compatibility
+routes, with no automatic data movement.

@@ -1120,5 +1120,8 @@
     <string name="knowledge_editor_export_html">HTML (форматированный)</string>
     <string name="knowledge_editor_export_html_source">Исходный HTML (текст)</string>
     <string name="knowledge_app_editor_settings">Приложение и редактор</string>
-    <string name="knowledge_editor_preferences">Редактор и внешний вид</string>
+    <string name="knowledge_editor_preferences">Редактор, внешний вид и язык</string>
+    <string name="knowledge_editor_advanced_behavior">Расширенное поведение редактора</string>
+    <string name="knowledge_editor_advanced_behavior_summary">Несколько окон и дополнительные экспериментальные функции.</string>
+    <string name="knowledge_editor_language_restart">Язык сохранён. После завершения активных задач перезапустите приложение, чтобы применить его ко всем экранам.</string>
 </resources>
