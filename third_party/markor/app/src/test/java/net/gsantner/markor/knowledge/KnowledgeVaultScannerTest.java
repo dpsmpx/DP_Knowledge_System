@@ -76,6 +76,32 @@ public class KnowledgeVaultScannerTest {
         assertTrue(second.isFile());
     }
 
+    @Test
+    public void exactLimitAndDirectoryAliasesDoNotCauseFalseTruncation() throws Exception {
+        final File root = temporaryFolder.newFolder("alias-vault");
+        final File group = new File(root, "group");
+        assertTrue(group.mkdir());
+        final File note = new File(group, "note.md");
+        Files.write(note.toPath(), Arrays.asList("synthetic"));
+        for (int i = 0; i < 128; i++) {
+            Files.createSymbolicLink(new File(root, "alias-" + i).toPath(), group.toPath());
+        }
+        Files.createSymbolicLink(new File(root, "alias.md").toPath(), note.toPath());
+        Files.createSymbolicLink(new File(group, "loop").toPath(), root.toPath());
+        final int[] directories = {0};
+        final KnowledgeVaultScanner.Snapshot exact = KnowledgeVaultScanner.scan(
+                root, 1, null, (count, visited) -> directories[0] = visited);
+        assertFalse(exact.truncated);
+        assertEquals(0, exact.unreadableDirectories);
+        assertEquals(1, exact.notes.size());
+        assertEquals("group/note.md", exact.notes.get(0).relativePath);
+        assertEquals(2, directories[0]);
+        Files.write(new File(group, "second.md").toPath(), Arrays.asList("second"));
+        final KnowledgeVaultScanner.Snapshot partial = KnowledgeVaultScanner.scan(root, 1, null);
+        assertEquals(1, partial.notes.size());
+        assertTrue(partial.truncated);
+    }
+
     @Test(expected = InterruptedIOException.class)
     public void canCancelLongScans() throws Exception {
         KnowledgeVaultScanner.scan(temporaryFolder.newFolder("vault"), 100, () -> true);

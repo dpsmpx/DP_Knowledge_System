@@ -89,14 +89,16 @@ public final class KnowledgeVaultScanner {
         if (!root.isDirectory()) {
             throw new IOException("Notebook directory is unavailable");
         }
-        final String rootPrefix = root.getPath() + File.separator;
+        final String rootPrefix = root.getPath().endsWith(File.separator)
+                ? root.getPath() : root.getPath() + File.separator;
         final ArrayDeque<File> queue = new ArrayDeque<>();
-        final Set<String> visitedDirectories = new HashSet<>();
+        final Set<String> scheduledDirectories = new HashSet<>();
         final Set<String> visitedFiles = new HashSet<>();
         final List<Note> notes = new ArrayList<>();
         int unreadable = 0;
         int inspectedDirectories = 0;
         boolean truncated = false;
+        scheduledDirectories.add(root.getPath());
         queue.add(root);
 
         while (!queue.isEmpty()) {
@@ -110,8 +112,11 @@ public final class KnowledgeVaultScanner {
                 unreadable++;
                 continue;
             }
-            if (!isInsideRoot(root.getPath(), rootPrefix, canonicalDirectory)
-                    || !visitedDirectories.add(canonicalDirectory)) {
+            // A queued canonical directory may have been replaced by a symlink.
+            // Mark this traversal partial instead of trusting an altered target.
+            if (!directory.getPath().equals(canonicalDirectory)
+                    || !isInsideRoot(root.getPath(), rootPrefix, canonicalDirectory)) {
+                unreadable++;
                 continue;
             }
             final File[] children = directory.listFiles();
@@ -135,19 +140,22 @@ public final class KnowledgeVaultScanner {
                 if (!childPath.startsWith(rootPrefix)) {
                     continue; // Do not traverse or expose external symlink targets.
                 }
-                if (child.isDirectory()) {
-                    queue.addLast(child);
-                } else if (child.isFile() && isMarkdown(child.getName())
+                final File canonicalChild = new File(childPath);
+                if (canonicalChild.isDirectory()) {
+                    if (scheduledDirectories.add(childPath)) queue.addLast(canonicalChild);
+                } else if (canonicalChild.isFile() && isMarkdown(child.getName())
                         && visitedFiles.add(childPath)) {
-                    notes.add(new Note(new File(childPath),
-                            childPath.substring(rootPrefix.length()).replace(File.separatorChar, '/')));
-                    if (progress != null && notes.size() % 512 == 0) {
-                        progress.onProgress(notes.size(), inspectedDirectories);
-                    }
-                    if (notes.size() >= limit) {
+                    // Exactly limit unique notes is still a complete scan.
+                    // Only an additional distinct eligible note proves truncation.
+                    if (notes.size() == limit) {
                         truncated = true;
                         queue.clear();
                         break;
+                    }
+                    notes.add(new Note(canonicalChild,
+                            childPath.substring(rootPrefix.length()).replace(File.separatorChar, '/')));
+                    if (progress != null && notes.size() % 512 == 0) {
+                        progress.onProgress(notes.size(), inspectedDirectories);
                     }
                 }
             }
