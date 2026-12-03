@@ -464,3 +464,25 @@ toast. Version direct-entry error closes to its original screen. Original
 bridge methods, verification and confirmation arguments remain unchanged.
 This completes the planned specialized navigation source-level slice.
 Next: legacy UI retirement and then device acceptance. CI/device QA pending.
+
+## Slice 6a — Legacy route audit and internal shared Markdown editor (2026-12-03)
+
+| Route | Current evidence | Disposition |
+|---|---|---|
+| DPKS launcher | Flavor-gated KnowledgeLauncher → Hub | Retain |
+| Markor launcher | Flavor-gated MarkorLauncher → MainActivity | Retain independently |
+| Internal DocumentActivity.launch for existing shared-vault Markdown | Previously selected legacy editor unless caller was already KnowledgeDocumentActivity | Route to DPKS editor for DPKS shared mode; preserve extras, flags and existing DPKS caller behavior |
+| Directory/file browser | MainActivity.launch from editor action_show_file_browser; folder browsing is not equivalent to indexed library | Retain until tested folder equivalent |
+| External VIEW/EDIT/SEND/PROCESS_TEXT | Exported DocumentActivity and alias; normalizeIntent/share flows | Retain unchanged |
+| Widgets, quicknote, todo, shortcuts | Exported providers/configuration and OpenEditor entry points | Retain pending end-to-end migration |
+| Legacy preferences | SettingsActivity remains exported and owns format/font/crypto/special-file settings | Retain until equivalent preference mapping and transfer tests |
+| Private encrypted notes | Separate unexported activity and mode | No route expansion |
+
+New pure canonical route predicate checks existing Markdown files, selected
+root containment and extensions; sibling roots and symlink escapes do not
+switch editors. Existing direct external intents, file format handling,
+directory routing and Markor behavior are unchanged. Static wiring tests
+and JVM filesystem cases added. No data migration or removal of legacy
+classes; a route can be retired only after equivalent behavior is proven.
+Next: audit remaining DPKS-only editor menu duplication and settings
+ownership. CI and physical route/Back/lock QA pending.
