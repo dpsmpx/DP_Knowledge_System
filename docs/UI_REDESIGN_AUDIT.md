@@ -225,3 +225,34 @@ navigation and measured per-model results without inventing performance
 scores. Review old dialog lifecycle, exact source approvals, large-font,
 landscape, physical SAF/ONNX cancellation and TalkBack. Do not equate static
 checks with a rendered device acceptance or introduce automatic downloads.
+
+
+## Slice 4b.1 — Model details and package operations (2026-12-03)
+
+Opening an installed variant now navigates to a scrollable full-screen detail
+surface in the same model manager controller, replacing the large summary
+dialog and separate package action list. File identity/SHA, provenance,
+preferred choice, package requirements, resource estimate and limitations
+remain available in distinct sections. Package and diagnostic controls are
+collapsed initially and can be expanded explicitly; the original role/format/
+backend/exact catalog SHA predicates still determine which E5/ONNX actions
+exist. Import, audit, prepare, session inspection, tokenizer QA, graph check,
+official companions, package build, FD verify, real E5 smoke, help, removal
+and delete all remain reachable. Selecting a preferred file never executes it.
+
+Metadata is checked against the installed registry before rendering the detail,
+changing preference or delegating actions; deletion/package removal check it
+again at confirmation. No model byte rehash is performed by opening details;
+existing byte-level audits are not replaced. Confirmation, catalog and other
+child dialogs created by the model settings controller now use a tracked
+builder with epoch/foreground/lock/busy callback guards, FLAG_SECURE before
+show, and dismissal on close/pause/destroy. Hub operation progress, SAF,
+consent, and worker cancellation remain unchanged. No new automatic network
+access, model execution, or storage format. Five EN/RU resource pairs and
+static regression checks added.
+
+Remaining 4b.2: stable return/progress navigation for Hub-owned operations,
+measured benchmark result retention tied to exact role/SHA/backend/device,
+external API settings route consolidation, and device acceptance including
+back gesture, scroll/font scale, SAF and lock/cancel. Existing synthetic
+benchmark numbers must not be presented as model-specific performance.
