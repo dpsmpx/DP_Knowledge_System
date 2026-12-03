@@ -140,6 +140,7 @@ class BackupTest(unittest.TestCase):
         self.assertEqual(self.original.encode("utf-8"), Workspace(target).journal_path.read_bytes())
         self.assertFalse(Workspace(target).config_path.exists())
         self.assertFalse(Workspace(target).db_path.exists())
+        self.assertFalse(target.with_name(target.name + ".restore-pending").exists())
         self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
         with self.assertRaises(ValueError):
             portable_journal_install(str(target), self.original, expected)
@@ -187,7 +188,35 @@ class BackupTest(unittest.TestCase):
         with patch("os.link", side_effect=competing_link), self.assertRaises(FileExistsError):
             portable_journal_install(str(target), self.original, expected)
         self.assertEqual(b"competing journal", path.read_bytes())
+        pending = target.with_name(target.name + ".restore-pending")
+        self.assertEqual(expected, pending.read_text(encoding="ascii"))
         self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
+
+    def test_portable_install_refuses_pending_marker_before_reservation(self):
+        import hashlib
+        target = self._portable_target()
+        target.parent.mkdir()
+        pending = target.with_name(target.name + ".restore-pending")
+        pending.write_bytes(b"")
+        with self.assertRaises(ValueError):
+            portable_journal_install(str(target), self.original,
+                                     hashlib.sha256(self.original.encode()).hexdigest())
+        self.assertFalse(target.exists())
+        self.assertEqual(b"", pending.read_bytes())
+
+    def test_portable_install_retains_marker_when_readback_fails(self):
+        import hashlib
+        from unittest.mock import patch
+        target = self._portable_target()
+        expected = hashlib.sha256(self.original.encode()).hexdigest()
+        with patch("ksys.store.journal_recovery.inspect_complete_journal",
+                   side_effect=ValueError("synthetic readback failure")), self.assertRaises(ValueError):
+            portable_journal_install(str(target), self.original, expected)
+        self.assertEqual(self.original.encode(), Workspace(target).journal_path.read_bytes())
+        self.assertEqual(expected, target.with_name(target.name + ".restore-pending")
+                         .read_text(encoding="ascii"))
+        with self.assertRaises(ValueError):
+            portable_journal_install(str(target), self.original, expected)
 
     def test_portable_install_refuses_redirected_namespace(self):
         import hashlib

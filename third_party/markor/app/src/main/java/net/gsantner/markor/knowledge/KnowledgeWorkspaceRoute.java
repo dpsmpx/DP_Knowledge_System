@@ -21,8 +21,9 @@ final class KnowledgeWorkspaceRoute {
     static final String LEGACY = "knowledge_workspace_v1";
     static final String NAMESPACES = "knowledge_workspaces_v2";
     static final String OWNER = "knowledge_workspace_v1.owner";
+    static final String RESTORE_PENDING_SUFFIX = ".restore-pending";
 
-    enum Status { SCOPED, LEGACY_BOUND, LEGACY_UNBOUND, UNAVAILABLE }
+    enum Status { SCOPED, LEGACY_BOUND, LEGACY_UNBOUND, RESTORE_PENDING, UNAVAILABLE }
 
     static final class Selection {
         final Status status;
@@ -71,6 +72,8 @@ final class KnowledgeWorkspaceRoute {
             if ((namespaces.exists() && !namespaces.isDirectory())
                     || (scoped.exists() && !scoped.isDirectory())
                     || (legacy.exists() && !legacy.isDirectory())) return unavailable();
+            final File pending = exactChild(namespaces, key + RESTORE_PENDING_SUFFIX);
+            if (pending.exists()) return new Selection(Status.RESTORE_PENDING, null);
             if (owner.exists()) {
                 final String bound = readOwner(owner);
                 if (bound.equals(key)) {

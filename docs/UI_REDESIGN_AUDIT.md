@@ -727,3 +727,32 @@ files remain private and inert; they are not automatically deleted, and
 reserved workspace recovery is still pending. No new writes, root changes,
 main merge or release. Next: coordinate activation/transfer/write gates
 and define interrupted-install inspection before wiring the commit flow.
+
+## Slice 6c.3b.2b.3b — Process operation barrier and interrupted restore marker
+
+All Java Python-bridge calls now enter a common process-local monitor,
+including calls which appear read-only but may initialize workspaces or
+derived stores. The migration export write, full migration install and
+production owner-confirmation primitive use the same monitor. The existing
+journal write lock remains in place. This intentionally serializes long
+semantic operations with migration; direct filesystem writers, settings
+changes and other processes are not covered. Future route activation and
+portable commit must use the barrier and recheck inside it. No UI lock
+acquisition was introduced.
+
+Portable installation now exclusively creates a sibling <root-digest>
+.restore-pending marker before reserving the target workspace. The marker
+contains the expected authenticated journal SHA-256; any existing marker,
+even empty, blocks reuse. Java routing returns RESTORE_PENDING without a
+workspace path. The marker is removed only after complete-chain readback
+with matching hash and head. Failure after publication retains both marker
+and journal; no automatic deletion, overwrite or retry. This is process-
+interruption detection, not a power-loss durability guarantee: directory
+fsync and filesystem fault testing remain outstanding. A redirected marker
+fails closed. Other vault routes are unaffected.
+
+Synthetic regression covers the marker before reservation, failed readback
+and competing writes, plus a JVM route test and static shared-monitor
+checks. Next: read-only recovery classification and explicit recovery of
+a verified completed import, then coordinated commit wiring. No user-facing
+portable import, main merge, release or device QA; CI pending.

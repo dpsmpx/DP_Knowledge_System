@@ -207,6 +207,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         inventory = null;
         execute("Создание ZIP с контрольными суммами…", () -> {
             try {
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
                 KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(getNoBackupFilesDir());
                 for (final KnowledgeMigrationPackage.Source source : sources) {
                     KnowledgeWorkspaceMigrationGuard.requirePortablePath(source.path);
@@ -221,6 +222,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     Arrays.fill(prefs, (byte) 0);
                 }
                 return sources.size();
+                }
             } finally {
                 Arrays.fill(key, '\0');
             }

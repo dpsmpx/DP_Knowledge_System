@@ -957,3 +957,14 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("onUnmappableCharacter(CodingErrorAction.REPORT)", staged)
         inventory = (java / "KnowledgeMigrationInventory.java").read_text()
         self.assertIn("KnowledgeWorkspaceMigrationGuard.isJournalStagingName(original.getName())", inventory)
+
+    def test_workspace_operation_barrier_and_pending_restore(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        for name in ("KnowledgePythonBridge.java", "KnowledgeMigrationActivity.java",
+                     "KnowledgeMigrationRestore.java", "KnowledgeWorkspaceOwner.java"):
+            self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK)",
+                          (java / name).read_text())
+        route = (java / "KnowledgeWorkspaceRoute.java").read_text()
+        self.assertIn('".restore-pending"', route)
+        self.assertIn("if (pending.exists()) return new Selection(Status.RESTORE_PENDING, null);",
+                      route)

@@ -496,6 +496,13 @@ public final class KnowledgePythonBridge {
 
     private static JSONObject invoke(final Context context, final String method,
                                      final Object... arguments) throws JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return invokeCoordinated(context, method, arguments);
+        }
+    }
+
+    private static JSONObject invokeCoordinated(final Context context, final String method,
+            final Object... arguments) throws JSONException {
         // Shared with the optional E5 SentencePiece bridge: Chaquopy may
         // initialize only once, even if two background tasks arrive together.
         synchronized (Python.class) {

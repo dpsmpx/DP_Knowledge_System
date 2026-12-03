@@ -82,6 +82,25 @@ public class KnowledgeWorkspaceRouteTest {
         assertEquals(UNAVAILABLE, KnowledgeWorkspaceRoute.inspect(base, null).status);
     }
 
+    @Test public void pendingRestoreBlocksOnlyItsRootEvenBeforeWorkspaceExists() throws Exception {
+        final File base = temporary.newFolder("private");
+        final File a = temporary.newFolder("vault");
+        final File b = temporary.newFolder("other");
+        final File workspace = KnowledgeWorkspaceRoute.inspect(base, a).workspace;
+        assertTrue(workspace.getParentFile().mkdir());
+        final File pending = new File(workspace.getParentFile(),
+                workspace.getName() + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+        assertTrue(pending.createNewFile());
+        assertEquals(RESTORE_PENDING, KnowledgeWorkspaceRoute.inspect(base, a).status);
+        assertNull(KnowledgeWorkspaceRoute.inspect(base, a).workspace);
+        assertFalse(workspace.exists());
+        assertEquals(SCOPED, KnowledgeWorkspaceRoute.inspect(base, b).status);
+        assertTrue(workspace.mkdir());
+        assertEquals(RESTORE_PENDING, KnowledgeWorkspaceRoute.inspect(base, a).status);
+        assertTrue(pending.delete());
+        assertEquals(SCOPED, KnowledgeWorkspaceRoute.inspect(base, a).status);
+    }
+
     @Test public void redirectedWorkspaceDirectoryFailsClosed() throws Exception {
         final File base = temporary.newFolder("private");
         final File root = temporary.newFolder("vault");

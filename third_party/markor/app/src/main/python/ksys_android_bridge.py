@@ -3159,8 +3159,9 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
             or workspace.resolve() != workspace
             or not workspace.parent.parent.is_dir()):
         raise ValueError("Invalid fresh scoped workspace")
-    if os.path.lexists(workspace):
-        raise ValueError("Portable journal requires a fresh workspace")
+    pending = workspace.with_name(workspace.name + ".restore-pending")
+    if os.path.lexists(workspace) or os.path.lexists(pending):
+        raise ValueError("Portable journal requires a fresh workspace without a pending restore")
 
     # Stage complete bytes in the canonical private base, before reserving
     # the destination. A hard link publishes the file without replacement.
@@ -3176,6 +3177,12 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
         workspace.parent.mkdir(exist_ok=True)
         if workspace.parent.resolve() != workspace.parent:
             raise ValueError("Scoped workspace parent changed")
+        # Reserve a sibling marker BEFORE exposing a workspace directory.
+        # Even an empty or malformed marker blocks activation after a crash.
+        with pending.open("xb") as marker:
+            marker.write(info["sha256"].encode("ascii"))
+            marker.flush()
+            os.fsync(marker.fileno())
         workspace.mkdir()  # Exclusive reservation, including empty workspaces.
         path = Workspace(workspace).journal_path
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -3186,6 +3193,9 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
             restored = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
             if restored["sha256"] != info["sha256"] or restored["head"] != info["head"]:
                 raise ValueError("Portable journal outcome requires inspection")
+            # Keep the marker on every failure, including failure after link.
+            # Only successful readback permits route activation.
+            pending.unlink()
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

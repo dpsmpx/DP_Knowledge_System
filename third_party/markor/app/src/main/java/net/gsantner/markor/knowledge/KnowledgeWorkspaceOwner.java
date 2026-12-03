@@ -27,7 +27,8 @@ final class KnowledgeWorkspaceOwner {
 
     static KnowledgeWorkspaceRoute.Selection confirm(final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey) throws IOException {
-        return confirm(privateDirectory, selectedRoot, confirmedRootKey, (temporary, target) -> {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return confirm(privateDirectory, selectedRoot, confirmedRootKey, (temporary, target) -> {
             try {
                 // API 21+, unlike java.nio.file.Files.createLink (API 26).
                 // link never replaces an existing destination.
@@ -35,7 +36,8 @@ final class KnowledgeWorkspaceOwner {
             } catch (ErrnoException failure) {
                 throw new IOException("Workspace owner publication failed", failure);
             }
-        });
+            });
+        }
     }
 
     static KnowledgeWorkspaceRoute.Selection confirm(final File privateDirectory,

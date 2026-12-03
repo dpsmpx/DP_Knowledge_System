@@ -123,6 +123,14 @@ public final class KnowledgeMigrationRestore {
                                  final KnowledgeMigrationPackage.Verified verified,
                                  final Uri selectedFolder, final char[] migrationPassword)
             throws IOException, GeneralSecurityException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return installCoordinated(context, verified, selectedFolder, migrationPassword);
+        }
+    }
+
+    private static Result installCoordinated(final Context context,
+            final KnowledgeMigrationPackage.Verified verified, final Uri selectedFolder,
+            final char[] migrationPassword) throws IOException, GeneralSecurityException {
         requireWorkspaceCompatibility(context, verified);
         final DocumentFile notebook = DocumentFile.fromTreeUri(context, selectedFolder);
         if (notebook == null || !notebook.isDirectory()) {
