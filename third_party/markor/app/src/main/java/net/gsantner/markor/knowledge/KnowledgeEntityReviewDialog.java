@@ -247,47 +247,28 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void activeDecisions() {
-        async(() -> KnowledgePythonBridge.entityAliasDecisions(activity, workspace), data -> {
-            final JSONArray active = data.optJSONArray("active");
-            final JSONArray recent = data.optJSONArray("recent");
-            final int count = active == null ? 0 : active.length();
-            final int history = recent == null ? 0 : recent.length();
-            final String[] items = new String[count + history];
-            for (int i = 0; i < count; i++) {
-                final JSONObject item = active.optJSONObject(i);
-                if (item != null) items[i] = s(R.string.knowledge_entity_active)
-                        + " · " + item.optString("alias") + " → " + item.optString("canonical");
-            }
-            for (int i = 0; i < history; i++) {
-                final JSONObject event = recent.optJSONObject(i);
-                if (event != null) items[count + i] = event.optString("time")
-                        + " · " + event.optString("op") + " · "
-                        + event.optString("alias") + " → " + event.optString("canonical");
-            }
-            final AlertDialog.Builder dialog = session.builder()
-                    .setTitle(s(R.string.knowledge_entity_active)
-                            + (data.optBoolean("journal_limited")
-                            ? " · " + s(R.string.knowledge_entity_journal_limited) : ""))
-                    .setNegativeButton(android.R.string.cancel, null);
-            if (items.length == 0) dialog.setMessage(R.string.knowledge_entity_none);
-            else dialog.setItems(items, (d, index) -> {
-                if (index < count) {
-                    final JSONObject item = active.optJSONObject(index);
-                    if (item != null) showActiveDecision(item);
-                } else {
-                    final JSONObject item = recent.optJSONObject(index - count);
-                    if (item != null) session.builder()
-                            .setTitle(R.string.knowledge_entity_history)
-                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
-                                    new KnowledgeDecisionReviewDialog.Evidence(0, item.optString("op") + " · "
-                                            + item.optString("alias") + " → " + item.optString("canonical")),
-                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, item.optString("time")),
-                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, item.optString("journal_id"))))
-                            .setPositiveButton(android.R.string.ok, null).show();
-                }
-            });
-            dialog.show();
-        });
+        async(() -> KnowledgePythonBridge.entityAliasDecisions(activity, workspace), data ->
+                session.historyList(s(R.string.knowledge_entity_active)
+                                + (data.optBoolean("journal_limited")
+                                ? " · " + s(R.string.knowledge_entity_journal_limited) : ""),
+                        R.string.knowledge_entity_none, data.optJSONArray("active"),
+                        data.optJSONArray("recent"),
+                        item -> item.optString("alias") + " → " + item.optString("canonical"),
+                        item -> item.optString("time") + " · " + item.optString("op")
+                                + " · " + item.optString("alias") + " → " + item.optString("canonical"),
+                        this::showActiveDecision, this::showHistoryEvent));
+    }
+
+    private void showHistoryEvent(final JSONObject item) {
+        session.builder()
+                .setTitle(R.string.knowledge_entity_history)
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, item.optString("op") + " · "
+                                + item.optString("alias") + " → " + item.optString("canonical")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, item.optString("time")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, item.optString("journal_id"))))
+                .setPositiveButton(R.string.knowledge_editor_dock_back, (d, w) -> activeDecisions())
+                .show();
     }
 
     private void showActiveDecision(final JSONObject mapping) {
@@ -315,7 +296,7 @@ final class KnowledgeEntityReviewDialog {
                 .setTitle(R.string.knowledge_entity_active)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.knowledge_editor_dock_back, (d, w) -> activeDecisions())
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.previewEntityUnalias(
                                         activity, workspace, mapping.getString("alias")),
@@ -338,7 +319,7 @@ final class KnowledgeEntityReviewDialog {
                                 preview.optString("alias") + " → " + preview.optString("canonical")),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
                                 preview.optString("journal_id"))))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> activeDecisions())
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.confirmEntityUnalias(
                                         activity, workspace, preview.getString("alias"),

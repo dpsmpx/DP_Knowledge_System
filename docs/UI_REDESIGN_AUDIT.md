@@ -421,3 +421,32 @@ No changes to bridge, confirmation payloads or policy authority. Static
 regression checks added; device lifecycle/lock/rotation QA and CI pending.
 Next: shared specialized list/navigation and return routes, then legacy
 retirement. No main merge or release.
+
+## Slice 5b.3b.1 — Shared journal lists and explicit return (2026-12-03)
+
+Entity, source lineage, source assessment and version history now use one
+session-guarded list renderer. Active and historical rows have explicit
+localized category prefixes, separate handlers and exact captured JSON row
+identity. Null/malformed array entries are skipped as paired label/action
+units, not left as blank rows or shifted offsets. All existing labels,
+entity journal-limit warning, empty states and journal query routes remain.
+Active/detail history cards provide explicit Back to a fresh journal query;
+direct source-assessment/version entries retain Cancel. Policy details
+return to a freshly read registry, preserving create/revise/revoke controls.
+No bridge mutation, token or authority changes. System Back still dismisses
+the modal; revocation confirmation retains Cancel. Next: return behavior
+of confirmation/error flows and legacy UI retirement. CI and device QA
+pending.
+
+## Slice 5b.3b.2a — Revocation cancellation and lineage compile regression (2026-12-03)
+
+PR #310 Android CI failed because the shared history-list refactor
+accidentally removed the existing source-lineage pair(JSONArray) formatter.
+Restored the original method exactly and added a regression check.
+Explicit Cancel on entity, lineage, source assessment and policy
+revocation previews returns to a freshly read journal/registry; version
+review preserves the caller-specific return route (direct entry closes).
+No automatic retry of any mutation; existing positive callbacks, tokens,
+journal heads and source checks remain unchanged. The system Back button
+and error handling retain their prior behavior for now. CI and device QA
+pending.
