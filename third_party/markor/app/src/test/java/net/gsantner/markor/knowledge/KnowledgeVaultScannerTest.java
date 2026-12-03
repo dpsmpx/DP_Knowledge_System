@@ -51,6 +51,33 @@ public class KnowledgeVaultScannerTest {
     }
 
     @Test
+    public void visibleAliasesCannotExposeHiddenCanonicalComponents() throws Exception {
+        final File root = temporaryFolder.newFolder(".selected-vault");
+        final File visible = new File(root, "visible");
+        assertTrue(visible.mkdir());
+        final File hidden = new File(visible, ".metadata");
+        assertTrue(hidden.mkdir());
+        final File privateNote = new File(hidden, "private.md");
+        final File hiddenNote = new File(visible, ".private.md");
+        final File publicNote = new File(visible, "public.note.md");
+        Files.write(privateNote.toPath(), Arrays.asList("private fixture"));
+        Files.write(hiddenNote.toPath(), Arrays.asList("hidden fixture"));
+        Files.write(publicNote.toPath(), Arrays.asList("public fixture"));
+        Files.createSymbolicLink(new File(root, "visible-dir").toPath(), hidden.toPath());
+        Files.createSymbolicLink(new File(root, "visible-file.md").toPath(), privateNote.toPath());
+        Files.createSymbolicLink(new File(root, "hidden-file-alias.md").toPath(), hiddenNote.toPath());
+        Files.createSymbolicLink(new File(root, "public-alias.md").toPath(), publicNote.toPath());
+
+        final KnowledgeVaultScanner.Snapshot result = KnowledgeVaultScanner.scan(root, 1, null);
+        assertEquals(Arrays.asList("visible/public.note.md"),
+                result.notes.stream().map(note -> note.relativePath).collect(Collectors.toList()));
+        assertFalse(result.truncated);
+        assertEquals(0, result.unreadableDirectories);
+        assertEquals(Arrays.asList("private fixture"), Files.readAllLines(privateNote.toPath()));
+        assertEquals(Arrays.asList("hidden fixture"), Files.readAllLines(hiddenNote.toPath()));
+    }
+
+    @Test
     public void neverFollowsSymlinksOutsideVault() throws Exception {
         final File root = temporaryFolder.newFolder("vault");
         final File outside = temporaryFolder.newFolder("outside");

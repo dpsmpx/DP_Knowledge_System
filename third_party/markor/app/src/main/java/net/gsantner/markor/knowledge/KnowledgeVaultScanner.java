@@ -140,6 +140,9 @@ public final class KnowledgeVaultScanner {
                 if (!childPath.startsWith(rootPrefix)) {
                     continue; // Do not traverse or expose external symlink targets.
                 }
+                if (hasHiddenComponent(childPath, rootPrefix.length())) {
+                    continue; // Visible aliases must not expose hidden vault metadata.
+                }
                 final File canonicalChild = new File(childPath);
                 if (canonicalChild.isDirectory()) {
                     if (scheduledDirectories.add(childPath)) queue.addLast(canonicalChild);
@@ -171,6 +174,17 @@ public final class KnowledgeVaultScanner {
 
     private static boolean isInsideRoot(final String root, final String prefix, final String path) {
         return path.equals(root) || path.startsWith(prefix);
+    }
+
+    // Inspect canonical components below the selected root, without allocating a split array.
+    private static boolean hasHiddenComponent(final String path, final int relativeStart) {
+        for (int i = relativeStart; i < path.length(); i++) {
+            if (path.charAt(i) == '.' && (i == relativeStart
+                    || path.charAt(i - 1) == File.separatorChar)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isMarkdown(final String name) {
