@@ -315,3 +315,32 @@ This completes the planned source-level model manager consolidation;
 physical UI, SAF, lock, cancellation, large-font and measured persistence
 acceptance remain pending. Next: common human review workspace (slice 5),
 then legacy retirement and comprehensive device acceptance.
+
+
+## Slice 5a — Decision detail, prioritized evidence and fixed action area (2026-12-03)
+
+The existing read-only full-screen decision detail now uses a weighted
+scrolling body and a fixed action area rather than appending the primary
+action to the bottom of six long cards. Removed the duplicate page title
+(the existing toolbar identifies the destination). Source snapshot and
+its warning, interpretation, status, and conflicts/diagnostics remain
+unconditionally visible in the body. Formalization and provenance are
+grouped under one explicit disclosure; history has its own disclosure.
+Both are collapsed on entry and disabled during loading. All six existing
+detail fields and open-source/review/manage routes are retained, including
+the distinction between no reported conflicts and not audited.
+
+Reset the detail text, action listeners, and disclosures on opening and
+closing. Actions require the current detail generation, an open detail,
+an unlocked app and a live Activity. The anchored action area is hidden
+for read-only history or obsolete records; candidate review and active
+record management still invoke the original explicit preview/confirmation
+handlers. No journal/bridge/schema or authority changes. Added accessible
+headings, 48dp targets, EN/RU disclosure labels and static regressions.
+
+Remaining slice 5: migrate specialized entity, source lineage/assessment,
+version and policy review entry points and previews to shared review
+presentation incrementally, retaining all source/journal checks and
+distinct action semantics. Device acceptance includes long source text,
+landscape, 2x font, TalkBack and stale/locked review navigation. Static
+layout checks do not prove that the rendered layout is free of clipping.

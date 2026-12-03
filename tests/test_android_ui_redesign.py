@@ -426,3 +426,63 @@ class RedesignTests(unittest.TestCase):
                          "external_api", "external_info", "external_clear", "external_clear_confirm",
                          "external_save", "external_saved", "external_invalid"):
                 self.assertTrue(strings["knowledge_models_" + name])
+
+
+    def test_decision_review_essential_evidence_stays_visible_and_actions_are_anchored(self):
+        layout = xml("res/layout/knowledge__decision_detail.xml")
+        views = {e.get(A + "id", "").removeprefix("@+id/"): e
+                 for e in layout.iter() if e.get(A + "id")}
+        def contains(parent, child):
+            return views[child] in list(views[parent].iter())
+        scroll = views["knowledge_decision_detail_scroll"]
+        self.assertEqual("0dp", scroll.get(A + "layout_height"))
+        self.assertEqual("1", scroll.get(A + "layout_weight"))
+        for name in ("source", "interpretation", "conflicts"):
+            node = "knowledge_decision_detail_" + name
+            self.assertTrue(contains("knowledge_decision_detail_scroll", node))
+            self.assertFalse(contains("knowledge_decision_evidence_panel", node))
+            self.assertFalse(contains("knowledge_decision_history_panel", node))
+        for name in ("formal", "provenance"):
+            self.assertTrue(contains("knowledge_decision_evidence_panel",
+                                     "knowledge_decision_detail_" + name))
+        self.assertTrue(contains("knowledge_decision_history_panel",
+                                 "knowledge_decision_detail_history"))
+        for name in ("evidence", "history"):
+            self.assertEqual("gone", views["knowledge_decision_" + name + "_panel"].get(
+                A + "visibility"))
+            self.assertEqual("false", views["knowledge_decision_" + name + "_toggle"].get(
+                A + "enabled"))
+        for action in ("review_action", "manage_action"):
+            node = "knowledge_decision_" + action
+            self.assertTrue(contains("knowledge_decision_action_bar", node))
+            self.assertFalse(contains("knowledge_decision_detail_scroll", node))
+            self.assertEqual("48dp", views[node].get(A + "minHeight"))
+        self.assertFalse(contains("knowledge_decision_detail_scroll", "knowledge_decision_action_bar"))
+
+    def test_decision_detail_clears_old_content_and_checks_generation_before_actions(self):
+        hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        reset = hub.split("private void resetDecisionDetail()", 1)[1].split(
+            "private void bindDecisionDisclosure(", 1)[0]
+        for name in ("source", "interpretation", "formal", "provenance", "conflicts", "history"):
+            self.assertIn("R.id.knowledge_decision_detail_" + name, reset)
+        self.assertIn('.setText("");', reset)
+        self.assertIn(".setOnClickListener(null)", reset)
+        self.assertIn("R.id.knowledge_decision_action_bar).setVisibility(View.GONE)", reset)
+        guard = hub.split("private boolean canActOnDecisionDetail(", 1)[1].split(
+            "private void renderDecisionDetail(", 1)[0]
+        for marker in ("!isAppAccessLocked()", "workspaceNavigation.detailOpen()",
+                       "decisionGeneration.get() == generation"):
+            self.assertIn(marker, guard)
+        render = hub.split("private void renderDecisionDetail(", 1)[1].split(
+            "private void closeDecisionDetail()", 1)[0]
+        self.assertEqual(3, render.count("canActOnDecisionDetail(generation)"))
+        for marker in ("openIndexedNote(path)", 'previewFragment(path, item.optString("fragment_id"))',
+                       'chooseKnowledgeAction(item.optString("id"), role)',
+                       'item.optBoolean("conflicts_available")', "knowledge_decision_not_audited",
+                       "knowledge_decision_zero_conflicts"):
+            self.assertIn(marker, render)
+        self.assertIn("resetDecisionDetail();", hub.split("private void closeDecisionDetail()", 1)[1])
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("evidence_show", "evidence_hide", "history_show", "history_hide"):
+                self.assertTrue(strings["knowledge_decision_" + name])
