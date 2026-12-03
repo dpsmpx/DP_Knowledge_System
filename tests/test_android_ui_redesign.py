@@ -680,3 +680,30 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("preview -> revoke(preview, decision, back)", version)
         self.assertIn("setNegativeButton(android.R.string.cancel, "
                       "back == null ? null : (d, w) -> back.run())", version)
+
+    def test_specialized_return_and_error_recovery_never_replay_writes(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        session = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        cancel = session.split("AlertDialog.Builder builder(final Runnable back)", 1)[1].split(
+            "void error(", 1)[0]
+        self.assertIn("setOnCancelListener", cancel)
+        self.assertIn("if (allowed() && current == dialog) back.run()", cancel)
+        error = session.split("void error(", 1)[1].split("AlertDialog.Builder builder()", 1)[0]
+        for marker in ("if (!allowed()) return;", "knowledge_review_error_check_journal",
+                       "knowledge_review_reload_journal", "(d, w) -> recovery.run()"):
+            self.assertIn(marker, error)
+        self.assertNotIn("KnowledgePythonBridge", error)
+        self.assertNotIn("setOnCancelListener", error)
+        for name, route in (("KnowledgeEntityReviewDialog", "this::activeDecisions"),
+                            ("KnowledgeSourceReviewDialog", "this::history"),
+                            ("KnowledgeSourceAssessmentDialog", "this::history"),
+                            ("KnowledgeVersionReviewDialog", "back"),
+                            ("KnowledgePolicyRegistryDialog", "this::show")):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("session.builder(" + route + ")", source)
+            self.assertIn("session.error(", source)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("knowledge_review_reload_journal", "knowledge_review_error_check_journal",
+                         "knowledge_review_error_unknown"):
+                self.assertTrue(strings[name])

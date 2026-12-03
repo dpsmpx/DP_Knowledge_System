@@ -71,10 +71,8 @@ final class KnowledgeVersionReviewDialog {
                 // Never put original note text, paths or journal content in logs.
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) {
-                        session.builder()
-                                .setTitle(R.string.knowledge_version_error)
-                                .setMessage(R.string.knowledge_version_error_detail)
-                                .setPositiveButton(android.R.string.ok, null).show();
+                        session.error(R.string.knowledge_version_error,
+                                R.string.knowledge_version_error_detail, relation == null ? this::history : null);
                     }
                 });
             }
@@ -227,7 +225,7 @@ final class KnowledgeVersionReviewDialog {
         if (!event.optString("reason").isEmpty()) {
             details.append("\n").append(event.optString("reason"));
         }
-        session.builder()
+        session.builder(this::history)
                 .setTitle(R.string.knowledge_version_event)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, details),
@@ -238,7 +236,7 @@ final class KnowledgeVersionReviewDialog {
 
     private void showActive(final JSONObject record, final Runnable back) {
         final String decision = record.optString("journal_id");
-        session.builder()
+        session.builder(back)
                 .setTitle(R.string.knowledge_version_history)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, activity.getString(R.string.knowledge_version_offline_warning)),
@@ -259,7 +257,7 @@ final class KnowledgeVersionReviewDialog {
     }
 
     private void revoke(final JSONObject preview, final String decision, final Runnable back) {
-        session.builder()
+        session.builder(back)
                 .setTitle(R.string.knowledge_version_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, activity.getString(R.string.knowledge_version_revoke_warning)),

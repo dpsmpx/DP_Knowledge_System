@@ -72,7 +72,7 @@
     <string name="knowledge_source_lineage_none">Решений о происхождении источников пока нет.</string>
     <string name="knowledge_source_lineage_invalid">Укажите два разных относительных пути Markdown и причину длиной от 1 до 500 символов.</string>
     <string name="knowledge_source_lineage_error">Проверка происхождения не завершена</string>
-    <string name="knowledge_source_lineage_error_detail">Новое решение не подтверждено. Проверьте пути, папку библиотеки, хеши файлов, индекс и журнал; изменённые заметки нужно переиндексировать.</string>
+    <string name="knowledge_source_lineage_error_detail">Проверьте пути, папку библиотеки, хеши файлов, индекс и журнал; изменённые заметки нужно переиндексировать.</string>
     <string name="knowledge_source_lineage_saved">Решение об источниках записано в закрытый журнал.</string>
     <string name="knowledge_source_lineage_choose_candidate">Выберите второй файл из индекса для проверки</string>
     <string name="knowledge_source_lineage_manual_path">Ввести путь другого файла вручную</string>
@@ -97,7 +97,7 @@
     <string name="knowledge_source_assessment_none">Решений о типах источников пока нет.</string>
     <string name="knowledge_source_assessment_invalid">Укажите точный относительный путь и причину длиной 1–500 символов.</string>
     <string name="knowledge_source_assessment_error">Оценка источника не завершена</string>
-    <string name="knowledge_source_assessment_error_detail">Решение не подтверждено. Проверьте путь, индекс, папку библиотеки, хеш файла и состояние журнала; изменённую заметку нужно переиндексировать.</string>
+    <string name="knowledge_source_assessment_error_detail">Проверьте путь, индекс, папку библиотеки, хеш файла и состояние журнала; изменённую заметку нужно переиндексировать.</string>
     <string name="knowledge_source_assessment_saved">Описание источника записано в закрытый журнал.</string>
     <string name="knowledge_source_lineage_evidence_counts">Прямые ручные решения об общем источнике: актуальны %1$d · исторические/не проверены %2$d. Это не оценка истины или независимости.</string>
     <string name="knowledge_source_lineage_evidence_current">Связь источников подтверждена человеком; оба хеша совпадают с моментом решения</string>
@@ -293,7 +293,7 @@
     <string name="knowledge_version_withdrawn">Оценка отозвана, история сохранена.</string>
     <string name="knowledge_version_invalid">Введите объяснение длиной от 1 до 500 символов.</string>
     <string name="knowledge_version_error">Проверка версий недоступна</string>
-    <string name="knowledge_version_error_detail">Источник, индекс или журнал изменились. Откройте заметки и повторите проверку. Ничего не сохранено.</string>
+    <string name="knowledge_version_error_detail">Источник, индекс или журнал изменились. Откройте заметки и проверьте журнал перед повторной проверкой.</string>
     <string name="knowledge_version_action">Оценить временную связь</string>
     <string name="knowledge_version_annotation">Решение человека: %1$s (%2$s). Это не утверждённый факт.</string>
     <string name="knowledge_version_current">текущая пара источников</string>
@@ -1106,4 +1106,7 @@
     <string name="knowledge_review_event_id">ID события журнала</string>
     <string name="knowledge_review_recorded_at">Время записи</string>
     <string name="knowledge_review_recorded_reason">Записанное обоснование</string>
+    <string name="knowledge_review_reload_journal">Обновить журнал</string>
+    <string name="knowledge_review_error_check_journal">Перед повтором операции проверьте актуальный журнал. Автоматический повтор не выполняется.</string>
+    <string name="knowledge_review_error_unknown">Не удалось проверить результат операции.</string>
 </resources>

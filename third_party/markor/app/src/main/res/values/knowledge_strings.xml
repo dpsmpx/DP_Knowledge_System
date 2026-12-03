@@ -72,7 +72,7 @@
     <string name="knowledge_source_lineage_none">No source-origin decisions recorded.</string>
     <string name="knowledge_source_lineage_invalid">Enter two different relative Markdown paths and a reason of 1–500 characters.</string>
     <string name="knowledge_source_lineage_error">Source review was not completed</string>
-    <string name="knowledge_source_lineage_error_detail">No new decision was confirmed. Check the exact paths, notebook root, current file hashes, index and journal state; re-analyze changed notes.</string>
+    <string name="knowledge_source_lineage_error_detail">Check the exact paths, notebook root, current file hashes, index and journal state; re-analyze changed notes.</string>
     <string name="knowledge_source_lineage_saved">Source decision recorded in the private journal.</string>
     <string name="knowledge_source_lineage_choose_candidate">Choose the other indexed file to review</string>
     <string name="knowledge_source_lineage_manual_path">Enter another file path manually</string>
@@ -97,7 +97,7 @@
     <string name="knowledge_source_assessment_none">No source-type decisions yet.</string>
     <string name="knowledge_source_assessment_invalid">Enter an exact relative path and reason of 1–500 characters.</string>
     <string name="knowledge_source_assessment_error">Source assessment not completed</string>
-    <string name="knowledge_source_assessment_error_detail">No decision was confirmed. Check paths, indexed original, notebook, current SHA-256 and journal head; re-analyze changed notes.</string>
+    <string name="knowledge_source_assessment_error_detail">Check paths, indexed original, notebook, current SHA-256 and journal head; re-analyze changed notes.</string>
     <string name="knowledge_source_assessment_saved">Source assessment saved to the private journal.</string>
     <string name="knowledge_source_lineage_evidence_counts">Direct owner-reviewed common-origin links: %1$d current · %2$d historical/unverified. Not a truth or independence score.</string>
     <string name="knowledge_source_lineage_evidence_current">Human-reviewed upstream link; both file hashes still match the decision</string>
@@ -293,7 +293,7 @@
     <string name="knowledge_version_withdrawn">Review withdrawn; history retained.</string>
     <string name="knowledge_version_invalid">Enter an explanation of 1–500 characters.</string>
     <string name="knowledge_version_error">Version review unavailable</string>
-    <string name="knowledge_version_error_detail">The source, its indexing or the journal may have changed. Reopen the notes and try again; nothing has been saved.</string>
+    <string name="knowledge_version_error_detail">The source, its indexing or the journal may have changed. Reopen the notes and check the journal before trying again.</string>
     <string name="knowledge_version_action">Review this date relationship</string>
     <string name="knowledge_version_annotation">Human review: %1$s (%2$s). This is not accepted factual knowledge.</string>
     <string name="knowledge_version_current">current source pair</string>
@@ -1106,4 +1106,7 @@
     <string name="knowledge_review_event_id">Journal event ID</string>
     <string name="knowledge_review_recorded_at">Recorded at</string>
     <string name="knowledge_review_recorded_reason">Recorded reason</string>
+    <string name="knowledge_review_reload_journal">Reload journal</string>
+    <string name="knowledge_review_error_check_journal">Check the current journal before repeating an operation. No automatic retry is performed.</string>
+    <string name="knowledge_review_error_unknown">The outcome could not be verified.</string>
 </resources>

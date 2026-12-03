@@ -80,12 +80,10 @@ final class KnowledgeSourceAssessmentDialog {
                 // No private excerpts, source paths or journal data in logs.
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) {
-                        session.builder()
-                                .setTitle(R.string.knowledge_source_assessment_error)
-                                .setMessage(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
+                        session.error(R.string.knowledge_source_assessment_error,
+                                error instanceof KnowledgeBookReviewGuard.SourceVerificationException
                                         ? R.string.knowledge_book_source_unverified
-                                        : R.string.knowledge_source_assessment_error_detail)
-                                .setPositiveButton(android.R.string.ok, null).show();
+                                        : R.string.knowledge_source_assessment_error_detail, this::history);
                     }
                 });
             }
@@ -234,7 +232,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private void showHistoryEvent(final JSONObject event) {
-        session.builder()
+        session.builder(this::history)
                 .setTitle(R.string.knowledge_source_assessment_history)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, event.optString("op") + " · " + event.optString("path")),
@@ -260,7 +258,7 @@ final class KnowledgeSourceAssessmentDialog {
                 record.optString("reason")));
         if (source != null) evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
                 R.string.knowledge_decision_source_title, sourceDetail(source)));
-        final AlertDialog.Builder dialog = session.builder()
+        final AlertDialog.Builder dialog = session.builder(back)
                 .setTitle(R.string.knowledge_source_assessment_history)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
@@ -280,7 +278,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private void confirmRevocation(final JSONObject preview) {
-        session.builder()
+        session.builder(this::history)
                 .setTitle(R.string.knowledge_source_assessment_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_source_assessment_revoke_warning)),
@@ -302,8 +300,8 @@ final class KnowledgeSourceAssessmentDialog {
         final JSONArray ids = response.optJSONArray("journal_ids");
         if (!expected.equals(response.optString("decision"))
                 || ids == null || ids.length() != 1) {
-            Toast.makeText(activity, R.string.knowledge_source_assessment_error,
-                    Toast.LENGTH_LONG).show();
+            session.error(R.string.knowledge_source_assessment_error,
+                    R.string.knowledge_review_error_unknown, this::history);
             return;
         }
         Toast.makeText(activity, R.string.knowledge_source_assessment_saved,

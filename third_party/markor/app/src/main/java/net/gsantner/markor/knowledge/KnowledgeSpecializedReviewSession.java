@@ -118,6 +118,29 @@ final class KnowledgeSpecializedReviewSession {
         }
     }
 
+    /** Cancel gestures follow the same read-only return route as explicit Back.
+     * Programmatic dismissal (including lock or pause) never navigates. */
+    AlertDialog.Builder builder(final Runnable back) {
+        final AlertDialog.Builder builder = builder();
+        if (back != null) builder.setOnCancelListener(dialog -> {
+            if (allowed() && current == dialog) back.run();
+        });
+        return builder;
+    }
+
+    /** Never retries a failed write; only explicit navigation to a fresh read. */
+    void error(final int title, final int message, final Runnable recovery) {
+        if (!allowed()) return;
+        final AlertDialog.Builder dialog = builder()
+                .setTitle(title)
+                .setMessage(activity.getString(message) + "\n\n"
+                        + activity.getString(R.string.knowledge_review_error_check_journal));
+        if (recovery == null) dialog.setPositiveButton(android.R.string.ok, null);
+        else dialog.setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_review_reload_journal, (d, w) -> recovery.run());
+        dialog.show();
+    }
+
     AlertDialog.Builder builder() {
         return new MaterialAlertDialogBuilder(activity) {
             private DialogInterface.OnClickListener guarded(final DialogInterface.OnClickListener action) {

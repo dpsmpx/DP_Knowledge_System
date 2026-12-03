@@ -87,10 +87,8 @@ final class KnowledgeEntityReviewDialog {
                 // No private source text, filenames or Python traces in logs.
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) {
-                        session.builder()
-                                .setTitle(R.string.knowledge_entity_error)
-                                .setMessage(R.string.knowledge_entity_error_detail)
-                                .setPositiveButton(android.R.string.ok, null).show();
+                        session.error(R.string.knowledge_entity_error,
+                                R.string.knowledge_entity_error_detail, this::activeDecisions);
                     }
                 });
             }
@@ -260,7 +258,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void showHistoryEvent(final JSONObject item) {
-        session.builder()
+        session.builder(this::activeDecisions)
                 .setTitle(R.string.knowledge_entity_history)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, item.optString("op") + " · "
@@ -292,7 +290,7 @@ final class KnowledgeEntityReviewDialog {
                         R.string.knowledge_decision_source_title, sourceDescription(source)));
             }
         }
-        final AlertDialog.Builder dialog = session.builder()
+        final AlertDialog.Builder dialog = session.builder(this::activeDecisions)
                 .setTitle(R.string.knowledge_entity_active)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
@@ -311,7 +309,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void confirmRevocation(final JSONObject preview) {
-        session.builder()
+        session.builder(this::activeDecisions)
                 .setTitle(R.string.knowledge_entity_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_entity_revoke_warning)),
@@ -334,7 +332,8 @@ final class KnowledgeEntityReviewDialog {
         final JSONArray ids = response.optJSONArray("journal_ids");
         if (!expectedOp.equals(response.optString("decision"))
                 || ids == null || ids.length() != 1) {
-            Toast.makeText(activity, R.string.knowledge_entity_error, Toast.LENGTH_LONG).show();
+            session.error(R.string.knowledge_entity_error,
+                    R.string.knowledge_review_error_unknown, this::activeDecisions);
             return;
         }
         Toast.makeText(activity, R.string.knowledge_entity_saved, Toast.LENGTH_LONG).show();

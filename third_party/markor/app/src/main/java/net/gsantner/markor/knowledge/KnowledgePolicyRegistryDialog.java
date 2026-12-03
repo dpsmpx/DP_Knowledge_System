@@ -46,7 +46,7 @@ final class KnowledgePolicyRegistryDialog {
     private interface Task { JSONObject run() throws Exception; }
 
     private void error() {
-        Toast.makeText(activity, R.string.knowledge_policy_error, Toast.LENGTH_LONG).show();
+        session.error(R.string.knowledge_policy_title, R.string.knowledge_policy_error, this::show);
     }
 
     private void async(Task task, Consumer<JSONObject> done) {
@@ -112,7 +112,7 @@ final class KnowledgePolicyRegistryDialog {
 
     private void showRecord(JSONObject record) {
         if (record == null) { error(); return; }
-        final AlertDialog.Builder builder = session.builder()
+        final AlertDialog.Builder builder = session.builder(this::show)
                 .setTitle(R.string.knowledge_policy_title)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_warning)),
@@ -196,7 +196,10 @@ final class KnowledgePolicyRegistryDialog {
                         async(() -> KnowledgePythonBridge.previewPolicyGrant(activity, workspace,
                                 notebook.getAbsolutePath(), serialized, expected),
                                 preview -> confirmGrant(preview, serialized, expected));
-                    } catch (Exception invalid) { error(); }
+                    } catch (Exception invalid) {
+                        // Keep the editable fields available for local input corrections.
+                        Toast.makeText(activity, R.string.knowledge_policy_error, Toast.LENGTH_LONG).show();
+                    }
                 }));
         session.show(form);
     }
@@ -236,7 +239,7 @@ final class KnowledgePolicyRegistryDialog {
                     if (!"policy_revoke".equals(preview.optString("operation"))
                             || !preview.optBoolean("read_only")
                             || !preview.optBoolean("requires_human_confirmation")) { error(); return; }
-                    session.builder()
+                    session.builder(this::show)
                             .setTitle(R.string.knowledge_policy_revoke)
                             .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                                     new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_revoke_warning)),
