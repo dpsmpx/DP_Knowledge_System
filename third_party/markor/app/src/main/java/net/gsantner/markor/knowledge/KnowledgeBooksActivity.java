@@ -87,6 +87,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button compareBooks;
     private Button libraryQuestionWorksheetButton;
     private AlertDialog activeLibraryQuestionDialog;
+    private AlertDialog activeReaderStatus;
+    private PopupMenu activeReaderMenu;
     private String activeCollectionQuery = "";
     private boolean collectionQuestionMode;
     private String activeLibraryEvidenceQuestion = "";
@@ -443,7 +445,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void showSearchModes(final View anchor, final boolean wholeCollection) {
         if (busy || isAppAccessLocked()) return;
-        final PopupMenu menu = new PopupMenu(this, anchor);
+        final PopupMenu menu = readerMenu(anchor);
         addAction(menu, wholeCollection ? "Буквальный поиск по коллекции" : "Буквальный поиск по книге",
                 wholeCollection ? this::searchCollection : this::search);
         addAction(menu, "Подобрать фрагменты по вопросу (без ИИ)",
@@ -453,7 +455,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
 
     private void showReaderTools(final View anchor) {
         if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
-        final PopupMenu menu = new PopupMenu(this, anchor);
+        final PopupMenu menu = readerMenu(anchor);
         addAction(menu, "Разделы книги · перейти", this::showSections);
         if (!extracted.toc.isEmpty()) {
             addAction(menu, "Оглавление EPUB · перейти", this::showEpubToc);
@@ -477,8 +479,25 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             message += "\n\n" + epubTocCoverageLabel(extracted)
                     + "\n" + epubPageCoverageLabel(extracted);
         }
-        new AlertDialog.Builder(this).setTitle("Статус чтения и навигации")
-                .setMessage(message).setPositiveButton(android.R.string.ok, null).show();
+        activeReaderStatus = new AlertDialog.Builder(this).setTitle("Статус чтения и навигации")
+                .setMessage(message).setPositiveButton(android.R.string.ok, null).create();
+        activeReaderStatus.setOnDismissListener(dialog -> activeReaderStatus = null);
+        activeReaderStatus.show();
+    }
+
+    private PopupMenu readerMenu(final View anchor) {
+        if (activeReaderMenu != null) activeReaderMenu.dismiss();
+        final PopupMenu menu = new PopupMenu(this, anchor);
+        activeReaderMenu = menu;
+        menu.setOnDismissListener(dismissed -> {
+            if (activeReaderMenu == dismissed) activeReaderMenu = null;
+        });
+        return menu;
+    }
+
+    private void dismissReaderChrome() {
+        if (activeReaderMenu != null) activeReaderMenu.dismiss();
+        if (activeReaderStatus != null) activeReaderStatus.dismiss();
     }
 
     private void addAction(final PopupMenu menu, final String title, final Runnable action) {
@@ -488,11 +507,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         });
     }
 
-    private Button menuButton(final String title, final java.util.function.Consumer<View> action) {
+    private Button menuButton(final String title, final View.OnClickListener action) {
         final Button result = new Button(this);
         result.setText(title);
         result.setMinHeight(dp(48));
-        result.setOnClickListener(action::accept);
+        result.setOnClickListener(action);
         return result;
     }
 
@@ -2457,6 +2476,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     private void showShelf() {
+        dismissReaderChrome();
         dismissLibraryQuestionDialog();
         if (busy) {
             visibleResultStatus("Дождитесь завершения текущей операции.");
@@ -2576,6 +2596,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     @Override protected void onStop() {
+        dismissReaderChrome();
         dismissLibraryQuestionDialog();
         // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
         clearAnnotationDraft();
@@ -2606,6 +2627,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     @Override protected void onDestroy() {
+        dismissReaderChrome();
         dismissLibraryQuestionDialog();
         ++generation;
         clearAnnotationDraft();
