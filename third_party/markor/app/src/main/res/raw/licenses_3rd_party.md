@@ -20,6 +20,14 @@
 * asciidoctor-skins
 ~° Copyright asciidoctor-skins authors
 
+* ONNX Runtime for Android (`com.microsoft.onnxruntime:onnxruntime-android:1.31.1`)
+~° Copyright (c) Microsoft Corporation
+~° Source and MIT license: https://github.com/microsoft/onnxruntime/blob/main/LICENSE
+
+* Chaquopy Python SDK for Android
+~° Copyright (c) 2017–2025 Chaquo Ltd and contributors
+~° Source and MIT license: https://github.com/chaquo/chaquopy/blob/master/LICENSE.txt
+
 
 `---------------`  
 <small>Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -63,6 +71,14 @@ Version 2.0, January 2004
 
 * gene-rate
 ~° Copyright 2017 Pixplicity
+
+* PdfBox-Android (`com.tom-roush:pdfbox-android:2.0.27.0`)
+~° Apache-2.0 main code; original PDFBox and component notices are retained by their respective rightsholders
+~° Source and license inventory: https://github.com/TomRoush/PdfBox-Android/blob/master/LICENSE.txt
+
+* EpubParser (`com.github.mertakdut:EpubParser:1.0.95`)
+~° Apache-2.0; original author and contributors retain their rights
+~° Source and license: https://github.com/mertakdut/EpubParser/blob/master/LICENSE.txt
 
 `---------------`  
 <small>Licensed under the Apache License, Version 2.0 (the "License");

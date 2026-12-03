@@ -266,6 +266,10 @@ public class AppSettings extends GsSharedPreferencesPropertyBackend {
         return getBool(R.string.pref_key__is_disallow_screenshots, false);
     }
 
+    public void setDisallowScreenshots(final boolean disallow) {
+        setBool(R.string.pref_key__is_disallow_screenshots, disallow);
+    }
+
     public String getLanguage() {
         return getString(R.string.pref_key__language, "");
     }

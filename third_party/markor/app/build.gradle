@@ -7,19 +7,24 @@
  *
 #########################################################*/
 apply plugin: 'com.android.application'
+apply plugin: 'com.chaquo.python'
 if (enable_plugin_kotlin) {
     apply plugin: 'kotlin-android'
     apply plugin: 'kotlin-android-extensions'
     apply plugin: 'kotlin-kapt'
 }
 
-rootProject.ext.version_minSdk = 21
+// Chaquopy 17.2 needs API 24; Android 7.0 and newer are supported.
+rootProject.ext.version_minSdk = 24
 
 android {
     buildToolsVersion rootProject.ext.version_buildTools
     compileSdkVersion rootProject.ext.version_compileSdk
 
     defaultConfig {
+        ndk {
+            abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'
+        }
         resValue "string", "manifest_package_id", "net.gsantner.markor"
         applicationId "net.gsantner.markor"
         versionName "2026.10.0"
@@ -33,6 +38,7 @@ android {
         buildConfigField "String", "BUILD_DATE", "\"${getBuildDate()}\""
         buildConfigField "String", "GITHASH", "\"${getGitHash}\""
         buildConfigField "String", "GITMSG", "\"${getGitLastCommitMessage}\""
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     base {
         archivesName = "${defaultConfig.applicationId}-v${defaultConfig.versionCode}-${defaultConfig.versionName}"
@@ -40,8 +46,15 @@ android {
     flavorDimensions = ["default"]
     productFlavors {
         flavorAtest {
-            applicationId "net.gsantner.markor_test"
-            versionCode = Integer.parseInt(new Date().format('yyMMdd'))
+            // DP Knowledge System prerelease is independently installable.
+            // Java source namespace remains upstream Markor for attribution.
+            applicationId "com.dpsmpx.dpks"
+            resValue "string", "manifest_package_id", "com.dpsmpx.dpks"
+            // Signed GitHub releases provide a strictly increasing run-based
+            // code. Local/debug builds retain the historical date fallback.
+            def releaseCode = System.getenv('DPKS_RELEASE_VERSION_CODE')
+            versionCode = releaseCode ? Integer.parseInt(releaseCode)
+                    : Integer.parseInt(new Date().format('yyMMdd'))
             versionName = defaultConfig.versionName + "-" + new Date().format('HHmm')
             buildConfigField "boolean", "IS_TEST_BUILD", "true"
         }
@@ -72,6 +85,13 @@ android {
         buildConfig = true
     }
     packagingOptions {
+        // Keep all four supported ABIs and every native dependency in the
+        // universal APK, but ZIP-compress their .so entries. Android extracts
+        // them at install time. This is lossless and avoids shipping ~178 MB
+        // of uncompressed ONNX/Chaquopy libraries in the download.
+        jniLibs {
+            useLegacyPackaging true
+        }
         resources {
             excludes += ['META-INF/LICENSE-LGPL-2.1.txt', 'META-INF/LICENSE-LGPL-3.txt', 'META-INF/LICENSE-W3C-TEST']
         }
@@ -89,10 +109,66 @@ android {
 
 }
 
+// Single source of truth: the Python engine stays in repository-root ksys/.
+// Build a generated, disposable package rather than maintaining a second copy
+// in the Android tree or accidentally packaging demo/private vault data.
+def stageKnowledgePython = tasks.register('stageKnowledgePython', Sync) {
+    from("${rootProject.projectDir}/../../ksys") {
+        include '**/*.py'
+        exclude '**/__pycache__/**'
+        into 'ksys'
+    }
+    from("${rootProject.projectDir}/../../schemas") {
+        include '**/*.json'
+        into 'schemas'
+    }
+    into(layout.buildDirectory.dir('generated/python'))
+}
+chaquopy {
+    defaultConfig {
+        version = '3.11'
+        // KnowledgeBase reads its own source for deterministic cache fingerprints.
+        extractPackages('ksys')
+    }
+    productFlavors {
+        getByName('flavorAtest') {
+            // The official Chaquopy Android wheels for native SentencePiece
+            // 0.2.1 currently target CPython 3.10, not CPython 3.11.
+            // Keep upstream Markor flavors on their existing Python version.
+            version = '3.10'
+            pip {
+                install 'sentencepiece==0.2.1'
+            }
+        }
+    }
+    sourceSets {
+        getByName('main') {
+            srcDir(layout.buildDirectory.dir('generated/python').get().asFile)
+        }
+    }
+}
+tasks.configureEach { task ->
+    if (task.name != 'stageKnowledgePython' && task.name.toLowerCase().contains('python')) {
+        task.dependsOn(stageKnowledgePython)
+    }
+}
+
 dependencies {
+    // Offline text-layer PDF parsing (Apache-2.0); OCR/image models are not bundled.
+    implementation 'com.tom-roush:pdfbox-android:2.0.27.0'
     // Testing
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.assertj:assertj-core:3.27.7'
+    // JVM mock-server tests exercise request serialization: Android's org.json
+    // framework classes are stubs in local unit tests. Test-only, not in APK.
+    testImplementation 'org.json:json:20240303'
+    androidTestImplementation 'androidx.test:runner:1.7.0'
+    androidTestImplementation 'androidx.test.ext:junit:1.3.0'
+
+    // DPKS-only local CPU backend. No model weights are bundled. Upstream
+    // Markor flavors stay free of the native ONNX Runtime dependency.
+    // Pinned stable Maven Central release; never use latest.release in CI.
+    flavorAtestImplementation 'com.microsoft.onnxruntime:onnxruntime-android:1.31.1'
 
     // Android standard libs
     implementation 'androidx.appcompat:appcompat:1.7.1'          // 1.8+    -> minSdk23
@@ -102,6 +178,8 @@ dependencies {
     implementation 'androidx.recyclerview:recyclerview:1.4.0'
     implementation 'androidx.preference:preference:1.2.1'
     implementation 'androidx.legacy:legacy-preference-v14:1.0.0'
+    // Explicitly opt-in, durable local-vault checks. No cloud scheduler or model API.
+    implementation 'androidx.work:work-runtime:2.11.2'
 
     // Markdown convertor (Flexmark) - https://github.com/vsch/flexmark-java/releases
     ext.version_library_flexmark = "0.64.8"

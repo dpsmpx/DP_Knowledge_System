@@ -45,8 +45,13 @@ class Workspace:
     def init(self, vault: str | None = None) -> None:
         for d in (self.journal_path.parent, self.db_path.parent, self.reports_dir):
             d.mkdir(parents=True, exist_ok=True)
-        if not self.journal_path.exists():
-            self.journal_path.write_text("", encoding="utf-8")
+        # Exclusive creation cannot truncate a journal created by another
+        # writer between an existence check and initialization.
+        try:
+            with self.journal_path.open("x", encoding="utf-8"):
+                pass
+        except FileExistsError:
+            pass
         cfg = self.config()
         if vault is not None:
             cfg["vault"] = vault

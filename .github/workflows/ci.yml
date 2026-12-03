@@ -1,7 +1,13 @@
 name: Python tests
 on:
   push:
+    branches:
+      - main
   pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -10,11 +16,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.11', '3.12', '3.13']
+        # A PR gets the minimum supported version; main/manual gets the full matrix.
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11"]' || '["3.11","3.12","3.13"]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Unit tests
         run: python -m unittest discover -s tests -t .
+      - name: CORE-09 synthetic 20k import and search (opt-in)
+        if: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'qa:core09-scale') }}
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          python scripts/benchmark_core09_import.py
+          python scripts/benchmark_core09_import.py --memory

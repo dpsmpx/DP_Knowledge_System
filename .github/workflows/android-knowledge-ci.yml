@@ -1,0 +1,163 @@
+name: Android knowledge integration checks
+
+on:
+  push:
+    branches:
+      - 'feature/knowledge-android*'
+  pull_request:
+    paths:
+      - '.github/workflows/android-knowledge-ci.yml'
+      - 'third_party/markor/**'
+      - 'ksys/**'
+      - 'schemas/**'
+      - 'scripts/ci_verify_apk_privacy.py'
+      - 'scripts/ci_verify_apk_packaging.py'
+  workflow_dispatch:
+
+# Keep only the latest unmerged candidate running when the PR changes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull_request's github.sha is a synthetic merge commit. The APK
+          # handed to physical QA must identify the exact integration HEAD.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Confirm exact source commit for QA build
+        env:
+          DPKS_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DPKS_SOURCE_SHA"
+          echo "Building exact source commit $DPKS_SOURCE_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          problem-matcher: true
+          # Reuse Gradle dependency/wrapper caches across compatible PR runs.
+          # The official action scopes caches to GitHub's branch/PR rules.
+          cache: gradle
+          cache-dependency-path: |
+            third_party/markor/**/*.gradle
+            third_party/markor/**/*.gradle.kts
+            third_party/markor/**/gradle.properties
+            third_party/markor/gradle/wrapper/gradle-wrapper.properties
+            third_party/markor/**/libs.versions.toml
+            third_party/markor/**/gradle.lockfile
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-python@v7
+        with:
+          # DPKS SentencePiece Android wheel is available for CPython 3.10;
+          # the upstream Markor flavor still uses the preceding Python 3.11.
+          python-version: '3.10'
+      - uses: android-actions/setup-android@v4
+      - name: Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests and unsigned debug build
+        working-directory: third_party/markor
+        env:
+          # gradlew defaults to a 64 MiB launcher heap; the Gradle protocol
+          # response for this multi-flavor build can exhaust that heap.
+          GRADLE_OPTS: -Xms128m -Xmx768m
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          # Keep job logs compact enough for offline/mobile troubleshooting.
+          # Preserve the full Gradle log only on the ephemeral CI runner.
+          log="$RUNNER_TEMP/dpks-gradle-ci.log"
+          run_gradle() {
+            ./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
+              :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
+              --no-daemon --no-parallel --max-workers=2 --stacktrace > "$log" 2>&1
+          }
+          result=0
+          run_gradle || result=$?
+          # One bounded retry only for a repository HTTP 429. Never retry
+          # compiler or test failures, and never turn a failed retry green.
+          if [ "$result" -ne 0 ] && grep -q 'Received status code 429 from server' "$log" \
+              && ! grep -qE '^> Task .*FAILED|Compilation failed|[[:space:]]error:' "$log"; then
+            echo '::warning::Dependency repository rate limit (HTTP 429); retrying once after 30 seconds'
+            sleep 30
+            result=0
+            run_gradle || result=$?
+          fi
+          if [ "$result" -ne 0 ]; then
+            echo '::group::Compiler errors and failing Gradle tasks'
+            grep -nE 'error:|Compilation failed|FAILURE:|What went wrong|Execution failed|^> Task .*FAILED' \
+              "$log" | tail -n 90 || true
+            echo '::endgroup::'
+            echo '::group::Failing JVM test names (synthetic tests; no fixtures)'
+            python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          import re
+          for path in sorted(glob.glob('app/build/test-results/test*UnitTest/TEST-*.xml')):
+              try:
+                  suite = ET.parse(path).getroot()
+              except ET.ParseError:
+                  continue
+              for case in suite.iter('testcase'):
+                  if case.find('failure') is not None or case.find('error') is not None:
+                      print(f"{case.get('classname', '?')}#{case.get('name', '?')}")
+                      issue = case.find('failure')
+                      if issue is None:
+                          issue = case.find('error')
+                      line = re.search(r'([A-Za-z0-9_]+Test\.java):(\d+)',
+                                       issue.text or '') if issue is not None else None
+                      if line is not None:
+                          print(f"  JUnit assertion at {line.group(1)}:{line.group(2)}")
+          PY
+            echo '::endgroup::'
+            echo '::group::Final Gradle lines'
+            tail -n 40 "$log"
+            echo '::endgroup::'
+            exit 1
+          fi
+          tail -n 24 "$log"
+      - name: Confirm standalone DP Knowledge package ID
+        run: |
+          set -euo pipefail
+          apk=$(find third_party/markor/app/build/outputs/apk/flavorAtest/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          package_name="$("${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools/35.0.0/aapt" \
+            dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          test "$package_name" = 'com.dpsmpx.dpks'
+      - name: Reject user data, secret keys and downloaded models in debug APK
+        run: python3 scripts/ci_verify_apk_privacy.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
+      - name: Verify compressed APK size and every supported native ABI
+        run: python3 scripts/ci_verify_apk_packaging.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
+      - name: Verify embedded Python runtime payload
+        run: |
+          apk=$(find third_party/markor/app/build/outputs/apk/flavorDefault/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -Z1 "$apk" | grep -q '^assets/chaquopy/'
+      - name: Package verified integration debug APK for device QA
+        run: |
+          set -euo pipefail
+          apk_dir=third_party/markor/app/build/outputs/apk/flavorAtest/debug
+          mapfile -d '' apks < <(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 1
+          output="$RUNNER_TEMP/dpks-integration-device-qa"
+          mkdir -p "$output"
+          cp -- "${apks[0]}" "$output/dpks-integration-debug.apk"
+          (cd "$output" && sha256sum dpks-integration-debug.apk > SHA256SUMS)
+          printf '%s\n' "$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"
+      - name: Upload verified debug QA candidate (not a release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: dpks-integration-debug-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/dpks-integration-device-qa/
+          if-no-files-found: error
+          retention-days: 7

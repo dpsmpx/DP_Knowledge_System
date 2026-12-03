@@ -10,9 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..core.enums import Confidence, EpistemicStatus
-from ..core.errors import Diagnostic, ErrorKind, Severity
+from ..core.errors import Diagnostic, ErrorKind, KSError, Severity
 from ..ir.nodes import Claim, Hypothesis, Node, node_from_dict
+from ..ir.validate import check_node
 from .journal import Entry
+from .policy_registry import transition, verify_registered_item
 
 ROLE_STATUS = {"claim": EpistemicStatus.CLAIMED, "hypothesis": EpistemicStatus.UNKNOWN}
 
@@ -32,6 +34,7 @@ class Record:
     supersedes: list = field(default_factory=list)
     superseded_by: str | None = None
     obsoleted_by: str | None = None   # J:-решение, сделавшее запись OBSOLETE
+    superseded_by_many: list = field(default_factory=list)  # split → all successor record ids
 
     @property
     def authoritative(self) -> bool:
@@ -42,7 +45,8 @@ class Record:
                 "knowledge_type": self.knowledge_type, "confidence": self.confidence.value,
                 "provenance": self.provenance, "created_at": self.created_at, "updated_at": self.updated_at,
                 "journal": self.journal, "supersedes": self.supersedes, "superseded_by": self.superseded_by,
-                "obsoleted_by": self.obsoleted_by, "ksf": self.node.ksf()}
+                "obsoleted_by": self.obsoleted_by, "superseded_by_many": self.superseded_by_many,
+                "ksf": self.node.ksf()}
 
 
 @dataclass
@@ -65,7 +69,9 @@ class KnowledgeState:
         self.labels: dict[str, str] = {}
         self.auto_labels: dict[str, str] = {}       # поверхностные формы из принятых текстов
         self.aliases: dict[str, str] = {}
+        self.alias_decisions: dict[str, tuple[str, str, str]] = {}
         self.schema_ext: list = []
+        self.review_policies: dict[str, dict] = {}
         self.head: str | None = None
         self.entries: list[Entry] = []
         self.diagnostics: list[Diagnostic] = []
@@ -100,6 +106,41 @@ class KnowledgeState:
         return r is not None and r.status in (EpistemicStatus.HUMAN_ACCEPTED, EpistemicStatus.CLAIMED,
                                               EpistemicStatus.UNKNOWN)
 
+    def validate_reviewed_batch(self, items: list[dict]) -> list[Node]:
+        """Validate all v2 items before any replay mutation or journal write."""
+        if not isinstance(items, list) or not 2 <= len(items) <= 8:
+            raise KSError(ErrorKind.LOGIC_ERROR, "invalid reviewed batch size")
+        nodes = []
+        for item in items:
+            if (not isinstance(item, dict)
+                    or set(item) != {"node", "role", "provenance", "confidence", "candidates"}
+                    or not isinstance(item["node"], dict)
+                    or not isinstance(item["provenance"], dict) or not item["provenance"]
+                    or not all(isinstance(k, str) and k for k in item["provenance"])
+                    or item["candidates"] != []):
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid reviewed batch item")
+            node = node_from_dict(item["node"])
+            if (node.TYPE not in ("fact", "claim", "hypothesis")
+                    or node.TYPE != item["role"] or node.id in self.records
+                    or node.id in self.rejected
+                    or any(d.severity == Severity.ERROR for d in check_node(node))):
+                raise KSError(ErrorKind.LOGIC_ERROR, "invalid reviewed batch node")
+            try:
+                if item["confidence"] is not None:
+                    Confidence(item["confidence"])
+            except (TypeError, ValueError) as exc:
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid reviewed batch confidence") from exc
+            for other in nodes:
+                a, b = node.assertion, other.assertion
+                if a.id == b.id or node.id == other.id:
+                    raise KSError(ErrorKind.LOGIC_ERROR, "duplicate assertion in reviewed batch")
+                if (a.atom == b.atom and a.negated != b.negated
+                        and (a.context is None or b.context is None or a.context == b.context)
+                        and a.interval.intersect(b.interval) is not None):
+                    raise KSError(ErrorKind.LOGIC_ERROR, "opposite assertions in reviewed batch")
+            nodes.append(node)
+        return nodes
+
     def apply(self, e: Entry) -> Change:
         ch = Change(e)
         d = e.data
@@ -114,6 +155,51 @@ class KnowledgeState:
                 self.rejected.pop(node.id, None)
                 for key, text in (d.get("surface") or {}).items():
                     self.auto_labels.setdefault(key, text)
+                # New journals may record disambiguation in the same hashed
+                # event as acceptance. Old standalone `resolve` entries below
+                # remain replayable without migration.
+                choice = d.get("reading_choice")
+                if choice is not None:
+                    if (isinstance(choice, dict)
+                            and isinstance(choice.get("origin"), str) and choice["origin"]
+                            and isinstance(choice.get("reading_id"), str) and choice["reading_id"]):
+                        self.choices[choice["origin"]] = choice["reading_id"]
+                    else:
+                        self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                           "invalid accepted reading choice", location=e.id))
+        elif e.op == "batch_accept" and "version" in d:
+            try:
+                if type(d["version"]) is not int or d["version"] != 2:
+                    raise KSError(ErrorKind.JOURNAL_ERROR, "unsupported batch version")
+                items = d.get("items")
+                nodes = self.validate_reviewed_batch(items)
+                for node, item in zip(nodes, items):
+                    verify_registered_item(self.review_policies, item, node, e.actor)
+                    meta = item["provenance"].get("review_policy")
+                    if isinstance(meta, dict) and "grant_id" in meta:
+                        grant = self.review_policies[meta["id"]]
+                        if len(items) > grant["policy"]["max_batch"]:
+                            raise KSError(ErrorKind.QUERY_ERROR, "registered policy batch exceeds budget")
+            except (KSError, TypeError, ValueError, KeyError, AttributeError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid reviewed batch acceptance", location=e.id))
+            else:
+                for node, item in zip(nodes, items):
+                    self._accept(node, item, e, ch)
+        elif e.op == "batch_accept":
+            # A single, human-authorized journal event activates the entire
+            # bounded batch. Each record retains its own source provenance.
+            items = d.get("items", [])
+            nodes = [node_from_dict(item["node"]) for item in items]
+            if (not 2 <= len(nodes) <= 8
+                    or len({node.id for node in nodes}) != len(nodes)
+                    or any(node.TYPE != "claim" or node.id in self.records
+                           or node.id in self.rejected for node in nodes)):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid atomic batch acceptance", location=e.id))
+            else:
+                for node, item in zip(nodes, items):
+                    self._accept(node, item, e, ch)
         elif e.op == "reject":
             for cid in d.get("candidates", []):
                 self.rejected_candidates[cid] = e.id
@@ -136,6 +222,34 @@ class KnowledgeState:
             else:
                 self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR, f"revise of unknown {d['target']}",
                                                    location=e.id))
+        elif e.op == "split":
+            target = d["target"]
+            nodes = [node_from_dict(item) for item in d["nodes"]]
+            if self.active(target) and len(nodes) == 2 and len({node.id for node in nodes}) == 2 \
+                    and all(node.id not in self.records and node.id not in self.rejected for node in nodes):
+                self._obsolete(target, e, ch, nodes[0].id)
+                self.records[target].superseded_by_many = [node.id for node in nodes]
+                for node in nodes:
+                    self._accept(node, d, e, ch, supersedes=target)
+            else:
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "split target inactive or successors invalid", location=e.id))
+        elif e.op == "merge":
+            targets = d["targets"]
+            node = node_from_dict(d["node"])
+            if len(targets) == 2 and len(set(targets)) == 2 \
+                    and all(self.active(target) for target in targets) \
+                    and len({self.records[target].role for target in targets}) == 1 \
+                    and node.TYPE == self.records[targets[0]].role \
+                    and node.id not in self.records and node.id not in self.rejected:
+                for target in targets:
+                    self._obsolete(target, e, ch, node.id)
+                    self.records[target].superseded_by_many = [node.id]
+                self._accept(node, d, e, ch)
+                self.records[node.id].supersedes.extend(targets)
+            else:
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "merge targets or successor invalid", location=e.id))
         elif e.op == "resolve":
             self.choices[d["origin"]] = d["reading_id"]
         elif e.op == "bind":
@@ -143,7 +257,29 @@ class KnowledgeState:
         elif e.op == "label":
             self.labels[d["key"]] = d["label"]
         elif e.op == "alias":
+            if self.aliases.get(d["alias"]) != d["canonical"]:
+                self.alias_decisions[d["alias"]] = (d["canonical"], e.id, e.actor)
             self.aliases[d["alias"]] = d["canonical"]
+        elif e.op == "unalias":
+            # The matching owner and original decision ID are mandatory.
+            # Imported/foreign or stale revocations have no effect on replay.
+            if self.alias_decisions.get(d.get("alias")) == (
+                    d.get("canonical"), d.get("decision_id"), e.actor):
+                self.aliases.pop(d["alias"], None)
+                self.alias_decisions.pop(d["alias"], None)
+        elif e.op in ("source_link", "source_unlink", "source_assess", "source_unassess",
+                      "version_review", "version_unreview"):
+            # A separate human provenance annotation. Never change claims,
+            # alias identity, authoritative facts or inference engines.
+            pass
+        elif e.op in ("policy_grant", "policy_revoke"):
+            try:
+                replacement = transition(self.review_policies, e.op, d, e.actor, e.id)
+            except (KSError, TypeError, ValueError, KeyError, AttributeError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid policy registry event", location=e.id))
+            else:
+                self.review_policies[replacement["policy"]["id"]] = replacement
         elif e.op == "schema":
             self.schema_ext.append(d["schema"])
         self.head = e.id

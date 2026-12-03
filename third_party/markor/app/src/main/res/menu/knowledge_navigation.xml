@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DP Knowledge System contributors, 2026. SPDX-License-Identifier: Apache-2.0 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/knowledge_nav_library"
+        android:icon="@drawable/ic_dpks_nav_library"
+        android:title="@string/knowledge_page_library" />
+    <item
+        android:id="@+id/knowledge_nav_decisions"
+        android:icon="@drawable/ic_dpks_nav_decisions"
+        android:title="@string/knowledge_page_decisions" />
+    <item
+        android:id="@+id/knowledge_nav_processes"
+        android:icon="@drawable/ic_dpks_nav_processes"
+        android:title="@string/knowledge_page_processes" />
+    <item
+        android:id="@+id/knowledge_nav_manage"
+        android:icon="@drawable/ic_dpks_nav_manage"
+        android:title="@string/knowledge_page_manage" />
+</menu>

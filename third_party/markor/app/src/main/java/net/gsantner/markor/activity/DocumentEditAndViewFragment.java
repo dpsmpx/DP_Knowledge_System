@@ -347,11 +347,17 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
     public void onCreateOptionsMenu(Menu menu, MenuInflater inflater) {
         super.onCreateOptionsMenu(menu, inflater);
         inflater.inflate(R.menu.document__edit__menu, menu);
+        final boolean isText = !_document.isBinaryFileNoTextLoading();
+        final boolean dpksEditor = getActivity() instanceof
+                net.gsantner.markor.knowledge.KnowledgeDocumentActivity;
+        if (dpksEditor && isText) {
+            compactKnowledgeEditorMenu(menu);
+            organizeKnowledgeEditorExport(menu);
+        }
         _cu.tintMenuItems(menu, true, _cu.rcolor(getContext(), R.color.dark__primary_text));
         _cu.setSubMenuIconsVisibility(menu, true);
 
         final boolean isExperimentalFeaturesEnabled = _appSettings.isExperimentalFeaturesEnabled();
-        final boolean isText = !_document.isBinaryFileNoTextLoading();
 
         menu.findItem(R.id.action_undo).setVisible(isText && _appSettings.isEditorHistoryEnabled());
         menu.findItem(R.id.action_redo).setVisible(isText && _appSettings.isEditorHistoryEnabled());
@@ -362,9 +368,20 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         _redoMenuItem = menu.findItem(R.id.action_redo).setVisible(isText && !_isPreviewVisible);
         _saveMenuItem = menu.findItem(R.id.action_save).setVisible(isText && !_isPreviewVisible);
 
-        // Edit / Preview switch
-        menu.findItem(R.id.action_edit).setVisible(isText && _isPreviewVisible);
-        menu.findItem(R.id.action_preview).setVisible(isText && !_isPreviewVisible);
+        // DPKS already has an Edit/Preview switch. Retain the engine and
+        // keyboard commands; do not duplicate the visible mode controls.
+        menu.findItem(R.id.action_edit).setVisible(!dpksEditor && isText && _isPreviewVisible);
+        menu.findItem(R.id.action_preview).setVisible(!dpksEditor && isText && !_isPreviewVisible);
+        if (dpksEditor) {
+            // save(true) differs from guarded DPKS save(false): preserve
+            // the explicit force-empty/short-note save in the overflow.
+            _saveMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+            _saveMenuItem.setTitle(R.string.knowledge_editor_force_save);
+            // Keep search directly accessible; history actions use available
+            // toolbar width and remain in overflow on narrow screens.
+            _undoMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+            _redoMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM);
+        }
         final MenuItem searchMenuItem = menu.findItem(R.id.action_search);
         searchMenuItem.setVisible(isText && !_isPreviewVisible);
         if (_format != null && _format.getActions().isSearchActive()) {
@@ -388,6 +405,83 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         updateMenuToggleStates(_document.getFormat());
         checkTextChangeState();
         updateUndoRedoIconStates();
+    }
+
+    /** DPKS-only presentation: use the existing engine IDs and dispatch.
+     * Keep binary-file controls at their original level, since their tools
+     * submenu is hidden. Markor's own menu is not changed. */
+    private static void compactKnowledgeEditorMenu(final Menu menu) {
+        final MenuItem parent = menu.findItem(R.id.submenu_tools);
+        if (parent == null || !parent.hasSubMenu()) return;
+        final SubMenu tools = parent.getSubMenu();
+        parent.setTitle(R.string.knowledge_editor_document_tools);
+        tools.setHeaderTitle(R.string.knowledge_editor_document_tools);
+        int order = 100;
+        for (final int id : new int[]{R.id.action_show_file_browser, R.id.action_info,
+                R.id.action_reload}) {
+            final MenuItem original = menu.findItem(id);
+            if (original == null) continue;
+            final int group = original.getGroupId();
+            final CharSequence title = original.getTitle();
+            final Drawable icon = original.getIcon();
+            final boolean visible = original.isVisible();
+            final boolean enabled = original.isEnabled();
+            menu.removeItem(id);
+            tools.add(group, id, order++, title).setIcon(icon)
+                    .setVisible(visible).setEnabled(enabled)
+                    .setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+        }
+    }
+
+    /** Keep every export on one submenu level, ordered by source, rendered
+     * output and integration. Preserve the existing action IDs and handlers. */
+    private static void organizeKnowledgeEditorExport(final Menu menu) {
+        final MenuItem settings = menu.findItem(R.id.submenu_per_file_settings);
+        if (settings != null) settings.setTitle(R.string.knowledge_editor_appearance_format);
+        final MenuItem format = menu.findItem(R.id.submenu_format_selection);
+        if (format != null) format.setTitle(R.string.knowledge_editor_document_format);
+        final MenuItem epub = menu.findItem(R.id.action_load_epub);
+        if (epub != null) epub.setTitle(R.string.knowledge_editor_import_epub_text);
+        final MenuItem speedRead = menu.findItem(R.id.action_speed_read);
+        if (speedRead != null) speedRead.setTitle(R.string.knowledge_editor_speed_read);
+
+        final MenuItem parent = menu.findItem(R.id.submenu_share);
+        if (parent == null || !parent.hasSubMenu()) return;
+        final SubMenu share = parent.getSubMenu();
+        final int[][] groups = {
+                {R.id.action_share_file, R.id.action_share_text, R.id.action_share_path,
+                        R.id.action_share_html_source},
+                {R.id.action_share_html, R.id.action_share_pdf, R.id.action_share_image,
+                        R.id.action_share_screenshot},
+                {R.id.action_share_calendar_event}
+        };
+        // Do not partially rebuild an unexpected menu. Every legacy action
+        // must be present before moving any of them.
+        for (final int[] group : groups) {
+            for (final int id : group) {
+                if (share.findItem(id) == null) return;
+            }
+        }
+        parent.setTitle(R.string.knowledge_editor_share_export);
+        share.setHeaderTitle(R.string.knowledge_editor_share_export);
+        int order = 0;
+        for (int group = 0; group < groups.length; group++) {
+            for (final int id : groups[group]) {
+                final MenuItem original = share.findItem(id);
+                final CharSequence title = original.getTitle();
+                final Drawable icon = original.getIcon();
+                final boolean visible = original.isVisible();
+                final boolean enabled = original.isEnabled();
+                share.removeItem(id);
+                share.add(group + 1, id, order++, title).setIcon(icon)
+                        .setVisible(visible).setEnabled(enabled);
+            }
+        }
+        androidx.core.view.MenuCompat.setGroupDividerEnabled(share, true);
+        share.findItem(R.id.action_share_image).setTitle(R.string.knowledge_editor_export_full_image);
+        share.findItem(R.id.action_share_screenshot).setTitle(R.string.knowledge_editor_export_viewport);
+        share.findItem(R.id.action_share_html).setTitle(R.string.knowledge_editor_export_html);
+        share.findItem(R.id.action_share_html_source).setTitle(R.string.knowledge_editor_export_html_source);
     }
 
     public void showMoreOptionsMenu() {

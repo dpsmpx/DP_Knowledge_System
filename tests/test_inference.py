@@ -87,6 +87,68 @@ class BulkLoadTests(unittest.TestCase):
         self.assertEqual(inc.snapshot(), bulk.snapshot())
 
 
+class SpeculativeForkTests(unittest.TestCase):
+    def test_fork_isolates_every_mutable_index_and_support(self):
+        e = engine_with("q(X) :- p(X).", [A("p", "a"), A("p", "b")])
+        before = e.snapshot()
+        trial = e.fork()
+        for name in ("items", "rules", "just", "base", "by_concl", "by_prem",
+                     "index", "index_a0", "index_a1"):
+            original, cloned = getattr(e, name), getattr(trial, name)
+            self.assertEqual(original, cloned)
+            self.assertIsNot(original, cloned)
+            for key, value in original.items():
+                if isinstance(value, set):
+                    self.assertIsNot(value, cloned[key])
+                else:
+                    self.assertIs(value, cloned[key])
+        p = A("p", "a")
+        trial.add_bases([(p, "alternate"), (A("p", "c"), "new")])
+        trial.remove_base(p.id, "F:" + p.id[2:])
+        self.assertIn(p.id, trial.items)
+        trial.remove_base(p.id, "alternate")
+        self.assertNotIn(p.id, trial.items)
+        self.assertFalse(holds(trial, "q", "a"))
+        (rule,) = tuple(trial.rules)
+        trial.remove_rule(rule)
+        self.assertFalse(holds(trial, "q", "b"))
+        self.assertEqual(before, e.snapshot())
+        self.assertTrue(holds(e, "q", "a"))
+        self.assertTrue(holds(e, "q", "b"))
+        self.assertFalse(holds(e, "p", "c"))
+
+    def test_combined_delta_matches_sequential_additions(self):
+        base = engine_with("#transitive edge.\nreach(X,Y) :- edge(X,Y).\n"
+                           "not isolated(X) :- edge(X,Y).", [A("edge", "a", "b")])
+        additions = [(A("edge", "b", "c"), "s1"),
+                     (A("edge", "c", "d"), "s2"),
+                     (A("edge", "a", "b"), "s3"),
+                     (A("edge", "b", "c"), "s4")]
+        expected = base.fork()
+        delta = set()
+        for assertion, source in additions:
+            delta.update(expected.add_base(assertion, source).added)
+        actual = base.fork()
+        self.assertEqual(delta, actual.add_bases(additions).added)
+        self.assertEqual(expected.snapshot(), actual.snapshot())
+        self.assertEqual(set(), actual.add_bases([]).added)
+
+    def test_large_synthetic_graph_fork_and_batch(self):
+        e = Engine()
+        e.add_bases((A("background", f"n{i}"), "synthetic") for i in range(20_000))
+        (rule,) = list(iter_rules(parse_ksf("q(X) :- p(X), r(X).")))
+        e.add_rule(rule.id, rule)
+        before = e.snapshot()
+        trial = e.fork()
+        trial.max_items = 20_003
+        delta = trial.add_bases([(A("p", "a"), "s1"), (A("r", "a"), "s2")])
+        self.assertEqual({A("p", "a").id, A("r", "a").id, A("q", "a").id}, delta.added)
+        self.assertEqual(20_003, len(trial.items))
+        self.assertEqual(before, e.snapshot())
+        self.assertEqual(20_000, len(e.items))
+        self.assertEqual(2_000_000, e.max_items)
+
+
 class TmsTests(unittest.TestCase):
     def test_retraction_invalidates_chain(self):
         e = engine_with("f2(X) :- f1(X).\nf3(X) :- f2(X).", [A("f1", "a")])

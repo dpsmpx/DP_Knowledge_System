@@ -190,6 +190,21 @@ def cmd_validate(args) -> int:
     return 1 if errors else 0
 
 
+def cmd_journal_recovery(args) -> int:
+    from ..store.journal_recovery import inspect_journal, export_recovery
+    path = workspace(args).journal_path
+    if args.export is not None:
+        if not args.expected_sha256:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "recovery export requires --expected-sha256")
+        report = export_recovery(path, Path(args.export), args.expected_sha256)
+    else:
+        if args.expected_sha256 is not None:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "--expected-sha256 requires --export")
+        report = inspect_journal(path)
+    out(args, report)
+    return 0 if report["status"] in ("missing", "ok") or report.get("exported") else 1
+
+
 def cmd_stats(args) -> int:
     kb = open_kb(args)
     from ..export.reports import Reporter
@@ -284,7 +299,7 @@ def cmd_export(args) -> int:
     kb = open_kb(args)
     target = Path(args.out) if args.out else kb.ws.root / "data" / "formal" / "export" / args.format
     fn = {"jsonl": export_jsonl, "ttl": export_turtle, "obsidian": export_obsidian}[args.format]
-    m = fn(kb, target)
+    m = fn(kb, target, Path(args.vault) if args.vault else None)
     out(args, {k: v for k, v in m.items() if k != "basis"},
         f"exported {args.format} → {target}\nknowledge_commit {m['knowledge_commit']} basis_hash {m['basis_hash']}")
     return 0
@@ -293,9 +308,10 @@ def cmd_export(args) -> int:
 def cmd_stale(args) -> int:
     from ..export.canonical import stale
     kb = open_kb(args)
-    s = stale(kb, Path(args.manifest))
+    s = stale(kb, Path(args.manifest), Path(args.vault) if args.vault else None)
     out(args, s, ("STALE" if s["stale"] else "UP-TO-DATE") + f" (exported at {s['exported_at_commit']}, "
-                 f"now {s['current_commit']}); removed {len(s['removed_basis'])}, added {len(s['added_basis'])}")
+                 f"now {s['current_commit']}); removed {len(s['removed_basis'])}, added {len(s['added_basis'])}; "
+                 f"source snapshot changed={s['source_snapshot_changed']}; sources need review={s['sources_need_review']}")
     return 1 if s["stale"] else 0
 
 
@@ -455,6 +471,43 @@ def cmd_chat(args) -> int:
     return 0
 
 
+def cmd_review_policy(args) -> int:
+    from ..store.kb import KnowledgeBase
+    from ..store.review_policy import apply_policy_batch, load_request, preview_policy_batch
+
+    if args.apply != (args.expected_preview_sha256 is not None):
+        raise KSError(ErrorKind.QUERY_ERROR, "--apply requires --expected-preview-sha256")
+    request = load_request(Path(args.request))
+    kb = KnowledgeBase(workspace(args), clock_from_env(), use_cache=False)
+    vault = Path(args.vault)
+    result = (apply_policy_batch(kb, vault, request, args.expected_preview_sha256,
+                                 confirmed=True) if args.apply
+              else preview_policy_batch(kb, vault, request))
+    out(args, result)
+    return 0
+
+
+def cmd_policy_registry(args) -> int:
+    from ..store.kb import KnowledgeBase
+    from ..store.review_policy import (apply_registry_change, list_policy_grants,
+                                       load_request, preview_registry_change)
+
+    kb = KnowledgeBase(workspace(args), clock_from_env(), use_cache=False)
+    if args.registry_action == "list":
+        out(args, list_policy_grants(kb))
+        return 0
+    if args.apply != (args.expected_preview_sha256 is not None):
+        raise KSError(ErrorKind.QUERY_ERROR, "--apply requires --expected-preview-sha256")
+    op = "policy_" + args.registry_action
+    kwargs = ({"policy": load_request(Path(args.policy)), "vault": Path(args.vault)}
+              if args.registry_action == "grant" else {"policy_id": args.policy_id})
+    result = (apply_registry_change(kb, op, args.expected_preview_sha256,
+                                    confirmed=True, **kwargs) if args.apply
+              else preview_registry_change(kb, op, **kwargs))
+    out(args, result)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="knowledge", description="Детерминированная формальная персональная база знаний")
     p.add_argument("--home", default=os.environ.get("KS_HOME", str(DEFAULT_HOME)), help="рабочее пространство")
@@ -484,6 +537,28 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--fragment")
     s.set_defaults(fn=cmd_formalize)
     sub.add_parser("validate", help="журнал, схема, ограничения").set_defaults(fn=cmd_validate)
+    s = sub.add_parser("journal-recovery", help="диагностика журнала без изменения оригинала")
+    s.add_argument("--export", help="новый файл с проверенным префиксом (явное восстановление)")
+    s.add_argument("--expected-sha256", help="SHA-256 исходного журнала из отчёта")
+    s.set_defaults(fn=cmd_journal_recovery)
+    s = sub.add_parser("review-policy", help="строгий пакет утверждений по политике (dry-run)")
+    s.add_argument("request", help="локальный JSON политики и выбранных фрагментов")
+    s.add_argument("--vault", required=True, help="явно выбранный корень vault")
+    s.add_argument("--apply", action="store_true", help="явно подтвердить один пакет утверждений")
+    s.add_argument("--expected-preview-sha256", help="отпечаток проверенного dry-run")
+    s.set_defaults(fn=cmd_review_policy)
+    registry = sub.add_parser("policy-registry", help="локальные полномочия строгих политик")
+    actions = registry.add_subparsers(dest="registry_action", required=True)
+    actions.add_parser("list").set_defaults(fn=cmd_policy_registry)
+    grant = actions.add_parser("grant", help="создать или обновить полномочие (dry-run)")
+    grant.add_argument("policy", help="JSON одной политики")
+    grant.add_argument("--vault", required=True)
+    revoke = actions.add_parser("revoke", help="отозвать текущее полномочие (dry-run)")
+    revoke.add_argument("policy_id")
+    for action in (grant, revoke):
+        action.add_argument("--apply", action="store_true")
+        action.add_argument("--expected-preview-sha256")
+        action.set_defaults(fn=cmd_policy_registry)
     sub.add_parser("stats", help="статистика знания").set_defaults(fn=cmd_stats)
     s = sub.add_parser("query", help="вопрос на естественном языке")
     s.add_argument("question")
@@ -525,10 +600,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.set_defaults(fn=cmd_define)
     s = sub.add_parser("export", help="канонический экспорт")
     s.add_argument("--format", choices=["jsonl", "ttl", "obsidian"], default="jsonl")
+    s.add_argument("--vault", help="явный корень vault для проверки ревизий источников")
     s.add_argument("--out")
     s.set_defaults(fn=cmd_export)
     s = sub.add_parser("stale", help="устарел ли экспорт (по манифесту)")
     s.add_argument("manifest")
+    s.add_argument("--vault", help="тот же корень vault, что при export")
     s.set_defaults(fn=cmd_stale)
     sub.add_parser("reports", help="перегенерировать отчёты").set_defaults(fn=cmd_reports)
     sub.add_parser("history", help="журнал решений (knowledge commits)").set_defaults(fn=cmd_history)
