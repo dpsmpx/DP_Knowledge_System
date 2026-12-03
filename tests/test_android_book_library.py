@@ -452,7 +452,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         sections = (JAVA / "KnowledgeBookSections.java").read_text()
         parser = (JAVA / "KnowledgeBookText.java").read_text()
-        for invariant in ('reader.addView(button("Разделы книги · перейти", this::showSections))',
+        for invariant in ('addAction(menu, "Разделы книги · перейти", this::showSections)',
                           "KnowledgeBookSections.page(sections, pageIndex)",
                           "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)",
                           "store.verify(book)", "KnowledgeBookReader.extract(",
@@ -474,8 +474,8 @@ class AndroidBookLibraryTests(unittest.TestCase):
         activity = (JAVA / "KnowledgeBooksActivity.java").read_text()
         parser = (JAVA / "KnowledgeBookText.java").read_text()
         for invariant in (
-                'button("Оглавление EPUB · перейти", this::showEpubToc)',
-                "opened.text.toc.isEmpty() ? View.GONE : View.VISIBLE",
+                'addAction(menu, "Оглавление EPUB · перейти", this::showEpubToc)',
+                "if (!extracted.toc.isEmpty())",
                 "store.verify(book)", "showEpubTocPage(",
                 "openPassageIndex(book, text,",
                 "KnowledgeBookNoteLink.findVerifiedPassage(checked, reference)"):
@@ -763,7 +763,7 @@ class AndroidBookLibraryTests(unittest.TestCase):
         books = (JAVA / "KnowledgeBooksActivity.java").read_text()
         metadata = (JAVA / "KnowledgeBookMetadata.java").read_text()
         parser = (JAVA / "KnowledgeBookText.java").read_text()
-        self.assertIn('button("Библиографическая карточка", this::showBibliography)', books)
+        self.assertIn('addAction(menu, "Библиографическая карточка", this::showBibliography)', books)
         self.assertIn('store.verify(book)', books)
         self.assertIn('KnowledgeBookMetadata.read(book.file, book.extension)', books)
         self.assertIn('не принимает как ', books)
