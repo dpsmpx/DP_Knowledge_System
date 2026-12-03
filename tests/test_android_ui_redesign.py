@@ -126,3 +126,63 @@ class RedesignTests(unittest.TestCase):
         for icon in nav_icons:
             self.assertTrue(icon.startswith("@drawable/ic_dpks_nav_"))
             xml("res/drawable/" + icon.removeprefix("@drawable/") + ".xml")
+
+
+    def test_book_reader_controls_consolidated_without_losing_routes(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeBooksActivity.java").read_text()
+        reader = source.split("        reader = column();", 1)[1].split(
+            "        collectionResults = column();", 1)[0]
+        self.assertIn("this::resumeReading", reader)
+        self.assertIn("this::showReaderTools", reader)
+        self.assertIn("showSearchModes(anchor, false)", reader)
+        self.assertIn("showSearchModes(anchor, true)", source)
+        self.assertIn("reader.addView(resultList, new LinearLayout.LayoutParams(-1, 0, 1))", reader)
+        tools = source.split("    private void showReaderTools(", 1)[1].split(
+            "    private void showReaderStatus(", 1)[0]
+        for handler in ("showSections", "showEpubToc", "showEpubPages", "showBookmarks",
+                        "showReadThroughActions", "showReaderStatus", "showBibliography",
+                        "showRelatedNotes", "showStudyOutline"):
+            self.assertIn("this::" + handler, tools)
+            self.assertNotIn("this::" + handler, reader)
+        self.assertIn("!extracted.toc.isEmpty()", tools)
+        self.assertIn("!extracted.publisherPages.isEmpty()", tools)
+        status = source.split("    private void showReaderStatus(", 1)[1].split(
+            "    private PopupMenu readerMenu(", 1)[0]
+        for label in ("readingPosition", "readThroughPosition", "epubTocCoverageLabel",
+                      "epubPageCoverageLabel"):
+            self.assertIn(label, status)
+        modes = source.split("    private void showSearchModes(", 1)[1].split(
+            "    private void showReaderTools(", 1)[0]
+        for handler in ("searchCollection", "searchCollectionQuestion", "search",
+                        "searchQuestionEvidence"):
+            self.assertIn("this::" + handler, modes)
+        self.assertIn("!busy && !isAppAccessLocked()", source)
+        for lifecycle in ("onStop()", "onDestroy()"):
+            self.assertIn(lifecycle + " {\n        dismissReaderChrome();", source)
+
+
+    def test_collection_actions_follow_current_results_and_mode(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeBooksActivity.java").read_text()
+        screen = source.split("        collectionResults = column();", 1)[1].split(
+            "        outer.addView(shelf", 1)[0]
+        self.assertIn("this::showCollectionTools", screen)
+        self.assertEqual(1, screen.count("collectionResults.addView(collectionTools)"))
+        menu = source.split("    private void showCollectionTools(", 1)[1].split(
+            "    private void showCollectionComparison(", 1)[0]
+        question, literal = menu.split("        } else {", 1)
+        self.assertIn("if (!canBuildCollectionWorksheet()) return;", question)
+        self.assertIn("this::chooseLibraryQuestionWorksheet", question)
+        self.assertNotIn("this::chooseComparisonBooks", question)
+        self.assertIn("this::showCollectionComparison", literal)
+        self.assertIn("if (canCompareCollectionBooks())", literal)
+        self.assertIn("this::chooseComparisonBooks", literal)
+        self.assertNotIn("this::chooseLibraryQuestionWorksheet", literal)
+        gates = source.split("    private boolean canBuildCollectionWorksheet()", 1)[1].split(
+            "    private void showCollectionTools(", 1)[0]
+        self.assertIn("activeLibraryEvidenceQuestion.contentEquals(collectionQuery.getText())", gates)
+        self.assertIn("count.matches > 0 && count.firstHit != null", gates)
+        self.assertIn("matching >= KnowledgeBookComparisonDraft.MIN_BOOKS", gates)
+        self.assertIn("collectionQuestionHits.addAll(summary.hits);\n                    refreshCollectionTools();", source)
+        self.assertIn("collectionBookCounts.addAll(summary.bookCounts);\n                    refreshCollectionTools();", source)
+        self.assertIn("collectionBookCounts.clear();\n        refreshCollectionTools();", source)
+        self.assertIn('if (collectionQuery != null) collectionQuery.setText("");\n            refreshCollectionTools();', source)
