@@ -269,6 +269,58 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
         }
     }
 
+    @Test public void reusedStatementsKeepSourcesAndTargetsDistinctAcrossSyncs() throws Exception {
+        final Context context = getInstrumentation().getTargetContext();
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        assertTrue(sandbox.mkdir());
+        final File vault = new File(sandbox, "vault");
+        final File database = new File(sandbox, "qa-index.sqlite");
+        final File a = new File(vault, "a.md");
+        final File b = new File(vault, "b.md");
+        final File c = new File(vault, "c.md");
+        try {
+            assertTrue(vault.mkdir());
+            write(a, "# A\n[[b]] [[b]] [[c]]");
+            write(b, "# B\n[[a]]");
+            write(c, "# C\nNo links");
+            final KnowledgeLocalIndex index = new KnowledgeLocalIndex(database);
+            assertEquals(3, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null).indexed);
+            assertEquals(3, index.healthReport().links);
+            assertEquals(3, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null).reused);
+            assertEquals(3, index.healthReport().links);
+            write(a, "# A revised\nNo links remain");
+            write(c, "# C revised\n[[a]] [[b]]");
+            final KnowledgeLocalIndex.SyncResult changed = index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null);
+            assertEquals(2, changed.indexed);
+            assertEquals(1, changed.reused);
+            assertEquals(3, index.healthReport().links);
+            try (SQLiteDatabase db = SQLiteDatabase.openDatabase(database.getPath(), null,
+                    SQLiteDatabase.OPEN_READONLY);
+                 android.database.Cursor rows = db.rawQuery(
+                         "SELECT source_path, target_key FROM links ORDER BY source_path,target_key", null)) {
+                final String[][] expected = {{"b.md", "a"}, {"c.md", "a"}, {"c.md", "b"}};
+                for (final String[] pair : expected) {
+                    assertTrue(rows.moveToNext());
+                    assertEquals(pair[0], rows.getString(0));
+                    assertEquals(pair[1], rows.getString(1));
+                }
+                assertFalse(rows.moveToNext());
+            }
+            assertEquals(3, index.healthReport().scannedBodyRows);
+            assertEquals(0, index.healthReport().unverifiedSources);
+        } finally {
+            SQLiteDatabase.deleteDatabase(database);
+            a.delete();
+            b.delete();
+            c.delete();
+            vault.delete();
+            sandbox.delete();
+        }
+    }
+
     private static void assertCoverage(final KnowledgeLocalIndex index, final int body,
                                        final int filenameOnly, final int retained) {
         final KnowledgeLocalIndex.IndexHealth health = index.healthReport();

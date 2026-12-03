@@ -343,7 +343,13 @@ public final class KnowledgeLocalIndex {
         int removed = 0;
         int unverified = 0;
         db.beginTransaction();
-        try {
+        try (SQLiteStatement markCurrent = db.compileStatement(
+                     "UPDATE notes SET generation=? WHERE id=?");
+             SQLiteStatement insertLink = db.compileStatement(
+                     "INSERT OR IGNORE INTO links(source_path, target_key) VALUES(?,?)")) {
+            // Both statements belong to this transaction only. Rebinding the
+            // varying parameters avoids a fresh statement/argument array per row.
+            markCurrent.bindString(1, generation);
             final String previousRoot = getMeta(db, "root");
             if (previousRoot != null && !previousRoot.equals(canonicalRoot)) {
                 // The old derived projection belongs to another user-selected vault.
@@ -391,8 +397,8 @@ public final class KnowledgeLocalIndex {
                     if ((existingRawSha256 != null && existingRawSha256.length == 32)
                             || note.sizeBytes > MAX_INDEX_BYTES_PER_NOTE) {
                         checkNoteUnchanged(note);
-                        db.execSQL("UPDATE notes SET generation=? WHERE id=?",
-                                new Object[]{generation, existingId});
+                        markCurrent.bindLong(2, existingId);
+                        markCurrent.executeUpdateDelete();
                         reused++;
                         // Coverage counts all current scan entries, not only
                         // newly indexed rows. An unchanged title-only note
@@ -456,14 +462,16 @@ public final class KnowledgeLocalIndex {
                 db.execSQL("INSERT INTO documents_fts(docid, path, title, body) VALUES(?,?,?,?)",
                         new Object[]{rowId, note.relativePath, title, text});
                 int insertedLinks = 0;
+                if (!parsed.possibleLinks.isEmpty()) insertLink.bindString(1, note.relativePath);
                 for (final String link : parsed.possibleLinks) {
                     if (insertedLinks > 0 && (insertedLinks & 63) == 0) {
                         checkCancelled(cancellation);
                     }
-                    db.execSQL("INSERT OR IGNORE INTO links(source_path, target_key) VALUES(?,?)",
-                            new Object[]{note.relativePath, link});
+                    insertLink.bindString(2, link);
+                    insertLink.executeInsert();
                     insertedLinks++;
                 }
+                insertLink.clearBindings();
                 indexed++;
                 if (tooLarge) {
                     oversized++;
