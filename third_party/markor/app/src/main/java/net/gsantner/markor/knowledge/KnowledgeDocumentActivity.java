@@ -133,8 +133,9 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     @Override
     protected void onCreate(@Nullable final Bundle state) {
         super.onCreate(state);
+        final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         boundNotebookRoot = KnowledgeVaultBinding.capture(_appSettings.getNotebookDirectory());
-        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot);
+        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
         knowledgeStatus = findViewById(R.id.knowledge_editor_status);
         modeButtons = findViewById(R.id.knowledge_editor_modes);
         findViewById(R.id.knowledge_editor_edit_button).setOnClickListener(view -> setMode(false));
@@ -241,7 +242,8 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     /** Canonical vault-relative paths only. Never follow symlinks outside the vault. */
     private String relativePath(final File file) throws IOException {
         final File vault = _appSettings.getNotebookDirectory();
-        if (!KnowledgeVaultBinding.matches(boundNotebookRoot, vault) || file == null) {
+        if (workspaceSession == null || !workspaceSession.selectionCurrent()
+                || !KnowledgeVaultBinding.matches(boundNotebookRoot, vault) || file == null) {
             throw new IOException("No selected source vault or vault changed");
         }
         final String root = vault.getCanonicalPath() + File.separator;
@@ -1846,7 +1848,8 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     }
 
     private boolean workspaceCurrent() {
-        return !workspaceSessionClosed && !isFinishing() && !isDestroyed()
+        return workspaceSession != null && workspaceSession.selectionCurrent()
+                && !workspaceSessionClosed && !isFinishing() && !isDestroyed()
                 && !isAppAccessLocked()
                 && KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
     }
@@ -1876,7 +1879,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
 
     KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
         closeSpecializedReview();
-        specializedReview = new KnowledgeSpecializedReviewSession(this,
+        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(),
                 () -> specializedReviewForeground && !isAppAccessLocked()
                         && reviewNotebookCurrent(expectedNotebook));
         return specializedReview;

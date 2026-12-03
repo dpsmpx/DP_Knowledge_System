@@ -299,9 +299,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             }
         });
 
+        final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         notebook = _appSettings.getNotebookDirectory();
         boundNotebookRoot = KnowledgeVaultBinding.capture(notebook);
-        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot);
+        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
         index = new KnowledgeLocalIndex(this);
         modelFiles = new KnowledgeModelFiles(new File(getFilesDir(), "dpks-models-v1"));
         modelPackages = new KnowledgeModelPackageStore(
@@ -2680,7 +2681,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private boolean notebookStillSelected() {
-        return KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
+        return workspaceSession != null && workspaceSession.selectionCurrent()
+                && KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
     }
 
     /** Do not reuse a screen or its relative paths after a legacy root change.
@@ -3964,7 +3966,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
         closeSpecializedReview();
-        specializedReview = new KnowledgeSpecializedReviewSession(this,
+        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(),
                 () -> modelManagerForeground && policyDialogAvailable(expectedNotebook));
         return specializedReview;
     }

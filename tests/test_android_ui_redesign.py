@@ -642,7 +642,7 @@ class RedesignTests(unittest.TestCase):
         import re
         java = ROOT / "java/net/gsantner/markor/knowledge"
         hub = (java / "KnowledgeHubActivity.java").read_text()
-        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot)", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
         gate = hub.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
         self.assertLess(gate.index("workspaceSessionClosed || Thread.currentThread().isInterrupted()"),
@@ -682,7 +682,7 @@ class RedesignTests(unittest.TestCase):
     def test_editor_journal_reads_use_pinned_workspace_gate(self):
         editor = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
         self.assertNotIn('"knowledge_workspace_v1"', editor)
-        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot)", editor)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", editor)
         gate = editor.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
         self.assertLess(gate.index("requireWorkspaceCurrent(counter, generation)"),
@@ -991,7 +991,7 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("&& notebookStillSelected(context, notebook)", background)
         index = (java / "KnowledgeLocalIndex.java").read_text()
         self.assertIn("checkCancelled(cancellation);\n            db.setTransactionSuccessful();", index)
-        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot)", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
         self.assertNotIn('"knowledge_workspace_v1"', hub)
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
@@ -1071,6 +1071,26 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("rootRequest.incrementAndGet()", settings)
         self.assertIn("loadBackup(context, file, context.getString(R.string.pref_key__notebook_directory))", backup)
         self.assertIn("!key.equals(localOnlyKey) && isPrefKeyAllowBackup(key)", upstream)
+
+    def test_workspace_selection_epoch_blocks_round_trip_revival(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        operations = (java / "KnowledgeWorkspaceOperations.java").read_text()
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("private static volatile long selectionEpoch", operations)
+        self.assertIn("(expectedEpoch & 1L) == 0", operations)
+        self.assertEqual(2, operations.count("selectionEpoch++;"))
+        self.assertIn("finally {", operations)
+        self.assertIn("!selectionCurrent() || !KnowledgeVaultBinding.matches(root, currentRoot)", session)
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", session)
+        for name in ("KnowledgeHubActivity.java", "KnowledgeDocumentActivity.java"):
+            source = (java / name).read_text()
+            self.assertIn("final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();", source)
+            self.assertIn("workspaceSession.selectionCurrent()", source)
+            self.assertIn("workspaceSession.selectionEpoch(),", source)
+        review = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        self.assertIn("!closed && KnowledgeWorkspaceOperations.isSelectionCurrent(selectionEpoch)", review)
+        settings = (ROOT / "java/net/gsantner/markor/activity/SettingsActivity.java").read_text()
+        self.assertIn("changeSelectedRoot(expected, expectedEpoch, requested", settings)
 
     def test_owner_confirmation_rechecks_live_selection_before_publication(self):
         owner = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeWorkspaceOwner.java").read_text()

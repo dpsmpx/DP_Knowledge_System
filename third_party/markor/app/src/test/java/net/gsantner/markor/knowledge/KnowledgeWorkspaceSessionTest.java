@@ -110,7 +110,7 @@ public class KnowledgeWorkspaceSessionTest {
             return root;
         };
         final KnowledgeWorkspaceSession session =
-                KnowledgeWorkspaceSession.openSelected(base, root, selected);
+                KnowledgeWorkspaceSession.openSelected(base, root, KnowledgeWorkspaceOperations.selectionEpoch(), selected);
         final String result = session.withPath(selected, path -> {
             assertTrue(Thread.holdsLock(KnowledgeWorkspaceOperations.LOCK));
             assertFalse(new File(path).exists());
@@ -127,7 +127,7 @@ public class KnowledgeWorkspaceSessionTest {
         final java.util.concurrent.atomic.AtomicReference<File> selected =
                 new java.util.concurrent.atomic.AtomicReference<>(a);
         final KnowledgeWorkspaceSession session =
-                KnowledgeWorkspaceSession.openSelected(base, a, selected::get);
+                KnowledgeWorkspaceSession.openSelected(base, a, KnowledgeWorkspaceOperations.selectionEpoch(), selected::get);
         final java.util.concurrent.ExecutorService worker =
                 java.util.concurrent.Executors.newSingleThreadExecutor();
         try {
@@ -147,7 +147,7 @@ public class KnowledgeWorkspaceSessionTest {
                 selected.set(b);
             }
             assertTrue(result.get(5, java.util.concurrent.TimeUnit.SECONDS));
-            refuses(() -> KnowledgeWorkspaceSession.openSelected(base, a, selected::get));
+            refuses(() -> KnowledgeWorkspaceSession.openSelected(base, a, KnowledgeWorkspaceOperations.selectionEpoch(), selected::get));
             assertEquals(0, base.list().length);
         } finally {
             worker.shutdownNow();
@@ -158,7 +158,7 @@ public class KnowledgeWorkspaceSessionTest {
         final File base = temp.newFolder("private");
         final File root = temp.newFolder("root");
         final KnowledgeWorkspaceSession session =
-                KnowledgeWorkspaceSession.openSelected(base, root, () -> root);
+                KnowledgeWorkspaceSession.openSelected(base, root, KnowledgeWorkspaceOperations.selectionEpoch(), () -> root);
         final File namespaces = new File(base, KnowledgeWorkspaceRoute.NAMESPACES);
         assertTrue(namespaces.mkdir());
         final File pending = new File(namespaces, KnowledgeWorkspaceRoute.rootKey(root)
@@ -175,7 +175,7 @@ public class KnowledgeWorkspaceSessionTest {
         final File base = temp.newFolder("private");
         final File root = temp.newFolder("root");
         final KnowledgeWorkspaceSession session =
-                KnowledgeWorkspaceSession.openSelected(base, root, () -> root);
+                KnowledgeWorkspaceSession.openSelected(base, root, KnowledgeWorkspaceOperations.selectionEpoch(), () -> root);
         final IllegalStateException failure = new IllegalStateException("synthetic");
         try {
             session.withPath(() -> root, path -> { throw failure; });

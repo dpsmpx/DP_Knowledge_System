@@ -11,6 +11,8 @@ import java.io.File;
  */
 public final class KnowledgeWorkspaceOperations {
     static final Object LOCK = new Object();
+    // Even epochs are stable; odd epochs are inside a preference publication.
+    private static volatile long selectionEpoch;
 
     private KnowledgeWorkspaceOperations() { }
 
@@ -26,24 +28,41 @@ public final class KnowledgeWorkspaceOperations {
         void write(File root);
     }
 
+    public static long selectionEpoch() {
+        return selectionEpoch;
+    }
+
+    public static boolean isSelectionCurrent(final long expectedEpoch) {
+        return (expectedEpoch & 1L) == 0 && selectionEpoch == expectedEpoch;
+    }
+
     public static boolean isHeldByCurrentThread() {
         return Thread.holdsLock(LOCK);
     }
 
     /** Worker-only. Serialize the preference write with every journal operation.
      * Return false for a stale selection or cancelled request without writing. */
-    public static boolean changeSelectedRoot(final File expected, final File requested,
+    public static boolean changeSelectedRoot(final File expected, final long expectedEpoch, final File requested,
             final Selection selection, final Access access, final RootWriter writer) {
         synchronized (LOCK) {
             if (Thread.currentThread().isInterrupted() || selection == null || access == null
                     || writer == null || !access.allowed()
+                    || !isSelectionCurrent(expectedEpoch)
                     || !KnowledgeVaultBinding.matches(expected, selection.current())) return false;
             final File root = KnowledgeVaultBinding.capture(requested);
             if (root == null || !root.isDirectory()) return false;
             if (Thread.currentThread().isInterrupted() || !access.allowed()
+                    || !isSelectionCurrent(expectedEpoch)
                     || !KnowledgeVaultBinding.matches(expected, selection.current())) return false;
-            writer.write(root);
-            return true;
+            // Invalidate before the write, including a writer that throws after
+            // changing in-memory preferences. Never revive earlier sessions.
+            selectionEpoch++;
+            try {
+                writer.write(root);
+                return true;
+            } finally {
+                selectionEpoch++;
+            }
         }
     }
 }

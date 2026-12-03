@@ -148,7 +148,7 @@ public class SettingsActivity extends MarkorBaseActivity {
     }
 
     /** Do not wait for the journal/SAF monitor on the UI thread. */
-    private void changeNotebook(final File expected, final File requested, final Runnable refresh) {
+    private void changeNotebook(final File expected, final long expectedEpoch, final File requested, final Runnable refresh) {
         if (rootPending) {
             Toast.makeText(this, R.string.knowledge_notebook_change_pending, Toast.LENGTH_SHORT).show();
             return;
@@ -160,7 +160,7 @@ public class SettingsActivity extends MarkorBaseActivity {
         rootWorker.submit(() -> {
             boolean changed = false;
             try {
-                changed = KnowledgeWorkspaceOperations.changeSelectedRoot(expected, requested,
+                changed = KnowledgeWorkspaceOperations.changeSelectedRoot(expected, expectedEpoch, requested,
                         _appSettings::getNotebookDirectory, () -> rootRequestCurrent(generation),
                         root -> {
                             _appSettings.setNotebookDirectory(root);
@@ -423,6 +423,7 @@ public class SettingsActivity extends MarkorBaseActivity {
                 case R.string.pref_key__notebook_directory: {
                     final Activity host = getActivity();
                     final boolean dpks = host instanceof SettingsActivity && AppLockManager.isDpks(host);
+                    final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
                     final File expected;
                     try {
                         expected = _appSettings.getNotebookDirectory().getCanonicalFile();
@@ -435,7 +436,7 @@ public class SettingsActivity extends MarkorBaseActivity {
                         public void onFsViewerSelected(String request, File file, final Integer lineNumber) {
                             if (dpks) {
                                 if (getActivity() != host) return;
-                                ((SettingsActivity) host).changeNotebook(expected, file, () -> {
+                                ((SettingsActivity) host).changeNotebook(expected, expectedEpoch, file, () -> {
                                     if (getActivity() == host) doUpdatePreferences();
                                 });
                             } else {

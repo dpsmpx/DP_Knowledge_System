@@ -16,6 +16,7 @@ final class KnowledgeWorkspaceSession {
         T run(String workspace) throws E;
     }
 
+    private final long selectionEpoch;
     private final File base;
     private final File root;
     private final File workspace;
@@ -23,7 +24,8 @@ final class KnowledgeWorkspaceSession {
     private final boolean legacyCompatibility;
 
     private KnowledgeWorkspaceSession(final File base, final File root,
-            final KnowledgeWorkspaceRoute.Selection route) {
+            final KnowledgeWorkspaceRoute.Selection route, final long selectionEpoch) {
+        this.selectionEpoch = selectionEpoch;
         this.base = base;
         this.root = root;
         this.workspace = route.workspace;
@@ -36,11 +38,25 @@ final class KnowledgeWorkspaceSession {
      * Never usable once any new-layout authority is present. */
     static KnowledgeWorkspaceSession captureLegacy(final File privateDirectory,
             final File selectedRoot) {
-        return new KnowledgeWorkspaceSession(KnowledgeVaultBinding.capture(privateDirectory),
-                KnowledgeVaultBinding.capture(selectedRoot));
+        return captureLegacy(privateDirectory, selectedRoot, KnowledgeWorkspaceOperations.selectionEpoch());
     }
 
-    private KnowledgeWorkspaceSession(final File base, final File root) {
+    static KnowledgeWorkspaceSession captureLegacy(final File privateDirectory,
+            final File selectedRoot, final long selectionEpoch) {
+        return new KnowledgeWorkspaceSession(KnowledgeVaultBinding.capture(privateDirectory),
+                KnowledgeVaultBinding.capture(selectedRoot), selectionEpoch);
+    }
+
+    long selectionEpoch() {
+        return selectionEpoch;
+    }
+
+    boolean selectionCurrent() {
+        return KnowledgeWorkspaceOperations.isSelectionCurrent(selectionEpoch);
+    }
+
+    private KnowledgeWorkspaceSession(final File base, final File root, final long selectionEpoch) {
+        this.selectionEpoch = selectionEpoch;
         this.base = base;
         this.root = root;
         this.workspace = base == null ? null : new File(base, KnowledgeWorkspaceRoute.LEGACY);
@@ -50,20 +66,23 @@ final class KnowledgeWorkspaceSession {
 
     static KnowledgeWorkspaceSession open(final File privateDirectory,
             final File selectedRoot) throws IOException {
+        final long epoch = KnowledgeWorkspaceOperations.selectionEpoch();
         if (privateDirectory == null) throw new IOException("Workspace storage unavailable");
         final File base = privateDirectory.getCanonicalFile();
         final File root = KnowledgeVaultBinding.capture(selectedRoot);
         final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(base, root);
         if (route.workspace == null) throw new IOException("Workspace route unavailable");
-        return new KnowledgeWorkspaceSession(base, root, route);
+        if (!KnowledgeWorkspaceOperations.isSelectionCurrent(epoch)) throw new IOException("Selected vault changed");
+        return new KnowledgeWorkspaceSession(base, root, route, epoch);
     }
 
     /** The caller supplies its previously captured canonical root, not a new
      * selection obtained after a queued operation starts. No directory writes. */
     static KnowledgeWorkspaceSession openSelected(final File privateDirectory,
-            final File expectedRoot, final RootSelection selection) throws IOException {
+            final File expectedRoot, final long expectedEpoch, final RootSelection selection) throws IOException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
-            if (selection == null || !KnowledgeVaultBinding.matches(expectedRoot, selection.current())) {
+            if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
+                    || selection == null || !KnowledgeVaultBinding.matches(expectedRoot, selection.current())) {
                 throw new IOException("Selected vault changed before activation");
             }
             return open(privateDirectory, expectedRoot);
@@ -85,7 +104,7 @@ final class KnowledgeWorkspaceSession {
     }
 
     String requirePath(final File currentRoot) throws IOException {
-        if (!KnowledgeVaultBinding.matches(root, currentRoot)) {
+        if (!selectionCurrent() || !KnowledgeVaultBinding.matches(root, currentRoot)) {
             throw new IOException("Selected vault changed");
         }
         if (legacyCompatibility) {

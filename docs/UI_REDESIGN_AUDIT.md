@@ -947,3 +947,20 @@ operation already commits. The legacy JSON import still has its upstream
 process-exit behavior and is not a transactional migration. Root A→B→A
 session generation and production namespace activation remain to address.
 No main merge, release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.8 — Notebook selection epoch
+
+A process-local even/odd selection epoch invalidates existing workspace
+sessions before a coordinated preference write and again in its finally
+block, including partial writer failures. Captures during publication are
+never valid. Hub/editor capture the epoch before reading the selected root;
+specialized review inherits the parent epoch. Pinned sessions, queued
+activation and settings picker requests reject an older epoch even if the
+canonical root has returned to the original path (A→B→A).
+
+Two JVM regressions cover round-trip invalidation of legacy/scoped sessions,
+queued picker/activation and failed writer/in-flight captures. Static checks
+cover production guards. Owner confirmation and portable preflight/recovery
+still require explicit epoch propagation before activation; external writers
+and process death are not tracked by this process-local counter. No main
+merge, migration, release or physical QA. CI pending.

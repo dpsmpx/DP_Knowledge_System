@@ -29,11 +29,13 @@ import java.util.function.BooleanSupplier;
 /** One transient human-review flow; no decision or source authority. */
 final class KnowledgeSpecializedReviewSession {
     private final Activity activity;
+    private final long selectionEpoch;
     private final BooleanSupplier access;
     private volatile boolean closed;
     private AlertDialog current;
 
-    KnowledgeSpecializedReviewSession(final Activity activity, final BooleanSupplier access) {
+    KnowledgeSpecializedReviewSession(final Activity activity, final long selectionEpoch, final BooleanSupplier access) {
+        this.selectionEpoch = selectionEpoch;
         this.activity = activity;
         this.access = access;
     }
@@ -45,17 +47,17 @@ final class KnowledgeSpecializedReviewSession {
         if (activity instanceof KnowledgeDocumentActivity) {
             return ((KnowledgeDocumentActivity) activity).beginSpecializedReview(notebook);
         }
-        return new KnowledgeSpecializedReviewSession(activity, () -> false);
+        return new KnowledgeSpecializedReviewSession(activity, -1L, () -> false);
     }
 
     /** UI thread only: also checks current foreground, lock and selected notebook. */
     boolean allowed() {
-        return !closed && !activity.isFinishing() && !activity.isDestroyed() && access.getAsBoolean();
+        return isOpen() && !activity.isFinishing() && !activity.isDestroyed() && access.getAsBoolean();
     }
 
     /** Worker-side cancellation gate: do not touch views or lifecycle off the UI thread. */
     boolean isOpen() {
-        return !closed;
+        return !closed && KnowledgeWorkspaceOperations.isSelectionCurrent(selectionEpoch);
     }
 
     /** Worker-only: recheck closure after waiting on the workspace monitor.
