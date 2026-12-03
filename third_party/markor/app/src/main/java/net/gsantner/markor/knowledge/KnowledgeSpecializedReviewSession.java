@@ -60,8 +60,8 @@ final class KnowledgeSpecializedReviewSession {
 
     /** Worker-only: recheck closure after waiting on the workspace monitor.
      * The operation receives the path only for synchronous use. */
-    <T, E extends Exception> T runWorkspace(final KnowledgeWorkspaceSession workspace,
-            final KnowledgeWorkspaceSession.Operation<T, E> operation) throws IOException, E {
+    <T> T runWorkspace(final KnowledgeWorkspaceSession workspace,
+            final KnowledgeWorkspaceSession.Operation<T, Exception> operation) throws Exception {
         return workspace.withPath(() -> AppSettings.get(activity).getNotebookDirectory(), path -> {
             if (!isOpen()) throw new IOException("Review session closed");
             return operation.run(path);
