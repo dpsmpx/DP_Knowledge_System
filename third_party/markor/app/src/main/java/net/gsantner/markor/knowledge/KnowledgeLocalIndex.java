@@ -149,6 +149,10 @@ public final class KnowledgeLocalIndex {
         public final int scannedBodyRows;
         public final int scannedFilenameOnlyRows;
         public final int scannedMissingFts;
+        public final int vectorComplete;
+        public final int vectorTruncated;
+        public final int vectorIncomplete;
+        public final int vectorNotCurrent;
         public final long lastScanMillis;
         public final int lastScanCount;
         public final boolean lastScanIncomplete;
@@ -198,6 +202,42 @@ public final class KnowledgeLocalIndex {
                     scannedBodyRows = 0;
                     scannedFilenameOnlyRows = 0;
                     scannedMissingFts = 0;
+                }
+            }
+            // Classification of stored metadata across all model keys, not a
+            // live source check or proof of retrieval coverage for one model.
+            // Legacy indexes without byte seals cannot establish current vectors.
+            if (lastGeneration == null || db.getVersion() < SCHEMA_VERSION) {
+                vectorComplete = 0;
+                vectorTruncated = 0;
+                vectorIncomplete = 0;
+                vectorNotCurrent = scannedBodyRows;
+            } else {
+                try (Cursor c = db.rawQuery(
+                        "SELECT COUNT(CASE WHEN coverage=1 THEN 1 END), "
+                        + "COUNT(CASE WHEN coverage=2 THEN 1 END), "
+                        + "COUNT(CASE WHEN coverage=3 THEN 1 END), "
+                        + "COUNT(CASE WHEN coverage=0 THEN 1 END) FROM ("
+                        + "SELECT CASE WHEN e.path IS NULL OR e.completed<0 "
+                        + "OR e.completed>e.chunks OR e.chunks<1 OR e.chunks>? "
+                        + "OR e.truncated NOT IN (0,1) "
+                        + "OR (e.completed>0 AND e.dimension<=0) THEN 0 "
+                        + "WHEN e.completed<e.chunks THEN 3 WHEN e.truncated=1 THEN 2 "
+                        + "ELSE 1 END AS coverage FROM notes n "
+                        + "JOIN documents_fts f ON f.docid=n.id LEFT JOIN embedding_notes e "
+                        + "ON e.path=n.path AND e.modified=n.modified AND e.size=n.size "
+                        + "AND length(n.raw_sha256)=32 AND n.raw_sha256=e.source_sha256 "
+                        + "AND e.chunker_version=? WHERE n.generation=? AND n.oversized=0)",
+                        new String[]{Integer.toString(KnowledgeEmbeddingChunks.MAX_CHUNKS_PER_NOTE),
+                                Integer.toString(KnowledgeEmbeddingChunks.CHUNKER_VERSION),
+                                lastGeneration})) {
+                    if (!c.moveToFirst()) {
+                        throw new IllegalStateException("Missing vector coverage aggregate");
+                    }
+                    vectorComplete = c.getInt(0);
+                    vectorTruncated = c.getInt(1);
+                    vectorIncomplete = c.getInt(2);
+                    vectorNotCurrent = c.getInt(3);
                 }
             }
             textRows = count(db, "SELECT COUNT(*) FROM documents_fts");

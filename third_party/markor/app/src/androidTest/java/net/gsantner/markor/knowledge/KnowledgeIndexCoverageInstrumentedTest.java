@@ -74,6 +74,11 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
         assertEquals(0, health.scannedMissingFts);
         assertEquals(retained, health.unverifiedSources);
         assertEquals(body + filenameOnly, health.lastScanCount);
+        // No embeddings were generated for this fixture.
+        assertEquals(0, health.vectorComplete);
+        assertEquals(0, health.vectorTruncated);
+        assertEquals(0, health.vectorIncomplete);
+        assertEquals(body, health.vectorNotCurrent);
     }
 
     private static void write(final File file, final String text) throws Exception {

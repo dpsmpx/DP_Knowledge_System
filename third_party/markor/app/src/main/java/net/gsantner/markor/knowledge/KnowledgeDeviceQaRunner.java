@@ -429,6 +429,10 @@ public final class KnowledgeDeviceQaRunner {
                 + ", missingFts=" + health.missingTextRows
                 + ", orphanFts=" + health.orphanTextRows
                 + ", embeddedNotes=" + health.embeddedNotes
+                + ", vectorComplete=" + health.vectorComplete
+                + ", vectorTruncated=" + health.vectorTruncated
+                + ", vectorIncomplete=" + health.vectorIncomplete
+                + ", vectorNotCurrent=" + health.vectorNotCurrent
                 + ", chunks=" + health.embeddedChunks
                 + ", lsh=" + health.lshRows
                 + ", orphanEmbeddings=" + health.orphanEmbeddingNotes

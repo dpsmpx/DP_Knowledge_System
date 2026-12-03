@@ -6058,7 +6058,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         + "\n\n" + getString(R.string.knowledge_index_health_vectors,
                         health.embeddedNotes, health.embeddedChunks, health.lshRows,
                         health.incompleteEmbeddings, health.truncatedEmbeddings,
-                        health.orphanEmbeddingNotes, health.orphanChunks, health.orphanLsh);
+                        health.orphanEmbeddingNotes, health.orphanChunks, health.orphanLsh)
+                        + "\n\n" + getString(R.string.knowledge_index_vector_coverage,
+                        health.vectorComplete, health.vectorTruncated,
+                        health.vectorIncomplete, health.vectorNotCurrent);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != generation) {
                         return;
