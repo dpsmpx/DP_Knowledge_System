@@ -29,11 +29,27 @@ public final class KnowledgeMigrationInventory {
 
     public static List<KnowledgeMigrationPackage.Source> collect(final Context context)
             throws IOException {
-        KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(context.getNoBackupFilesDir());
+        return collect(context, AppSettings.get(context).getNotebookDirectory(), false);
+    }
+
+    /** Caller pins the selected root and holds the workspace barrier through export. */
+    static List<KnowledgeMigrationPackage.Source> collectPortable(final Context context,
+            final File selectedRoot) throws IOException {
+        if (!KnowledgeWorkspaceOperations.isHeldByCurrentThread()
+                || !KnowledgeVaultBinding.matches(selectedRoot,
+                        AppSettings.get(context).getNotebookDirectory())) {
+            throw new IOException("Portable inventory requires pinned selected root");
+        }
+        return collect(context, selectedRoot, true);
+    }
+
+    private static List<KnowledgeMigrationPackage.Source> collect(final Context context,
+            final File selectedRoot, final boolean portable) throws IOException {
+        if (!portable) KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(context.getNoBackupFilesDir());
         final AppSettings settings = AppSettings.get(context);
         final List<KnowledgeMigrationPackage.Source> items = new ArrayList<>();
         final Set<String> seenPaths = new HashSet<>();
-        final File notes = settings.getNotebookDirectory();
+        final File notes = selectedRoot;
         if (notes.isDirectory()) walk(notes, "notebook/", "open", items, seenPaths,
                 Collections.emptySet());
 
@@ -53,6 +69,11 @@ public final class KnowledgeMigrationInventory {
         derived.add("knowledge_index_v1.sqlite");
         derived.add("knowledge_index_v1.sqlite-wal");
         derived.add("knowledge_index_v1.sqlite-shm");
+        if (portable) {
+            derived.add(KnowledgeWorkspaceRoute.LEGACY);
+            derived.add(KnowledgeWorkspaceRoute.NAMESPACES);
+            derived.add(KnowledgeWorkspaceRoute.OWNER);
+        }
         if (noBackup.isDirectory()) walk(noBackup, "nobackup/", "open", items,
                 seenPaths, derived);
 
@@ -75,7 +96,10 @@ public final class KnowledgeMigrationInventory {
         // The quicknote and todo may deliberately live outside the notebook.
         standalone(settings.getQuickNoteFile(), "standalone/quicknote", notes, items, seenPaths);
         standalone(settings.getTodoFile(), "standalone/todo", notes, items, seenPaths);
-        KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(noBackup);
+        if (!portable) KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(noBackup);
+        else if (!KnowledgeVaultBinding.matches(selectedRoot, settings.getNotebookDirectory())) {
+            throw new IOException("Selected notebook changed during inventory");
+        }
         items.sort(Comparator.comparing(item -> item.path));
         if (items.size() >= KnowledgeMigrationPackage.MAX_FILES - 3) {
             throw new IOException("User-state inventory exceeds migration limit");
