@@ -30,6 +30,8 @@ import com.google.android.material.color.DynamicColors;
 import net.gsantner.markor.R;
 import net.gsantner.markor.format.FormatRegistry;
 import net.gsantner.markor.knowledge.KnowledgeDocumentActivity;
+import net.gsantner.markor.knowledge.KnowledgeNotesMode;
+import net.gsantner.markor.knowledge.KnowledgeEditorRoute;
 import net.gsantner.markor.frontend.textview.TextViewUtils;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.model.Document;
@@ -103,7 +105,14 @@ public class DocumentActivity extends MarkorBaseActivity {
         if (GsFileUtils.isDirectory(file)) {
             intent = new Intent(activity, MainActivity.class);
         } else {
-            intent = new Intent(activity, activity instanceof KnowledgeDocumentActivity
+            // Retire the duplicate legacy editor route for existing shared-vault
+            // Markdown opened through this internal launcher. External intents,
+            // other formats and Markor's own flavor keep their existing routes.
+            final boolean knowledgeEditor = activity instanceof KnowledgeDocumentActivity
+                    || (AppLockManager.isDpks(activity)
+                    && !KnowledgeNotesMode.isPrivate(activity)
+                    && KnowledgeEditorRoute.isSharedVaultMarkdown(as.getNotebookDirectory(), file));
+            intent = new Intent(activity, knowledgeEditor
                     ? KnowledgeDocumentActivity.class : DocumentActivity.class);
 
             final boolean lollipop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP;

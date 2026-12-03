@@ -707,3 +707,27 @@ class RedesignTests(unittest.TestCase):
             for name in ("knowledge_review_reload_journal", "knowledge_review_error_check_journal",
                          "knowledge_review_error_unknown"):
                 self.assertTrue(strings[name])
+
+    def test_legacy_internal_markdown_launcher_routes_only_shared_dpks_vault(self):
+        java = ROOT / "java/net/gsantner/markor"
+        document = (java / "activity/DocumentActivity.java").read_text()
+        launch = document.split("private static void launch(", 1)[1].split(
+            "public static void askUserIfWantsToOpenFileInThisApp", 1)[0]
+        for marker in ("activity instanceof KnowledgeDocumentActivity",
+                       "AppLockManager.isDpks(activity)", "!KnowledgeNotesMode.isPrivate(activity)",
+                       "KnowledgeEditorRoute.isSharedVaultMarkdown(as.getNotebookDirectory(), file)",
+                       "KnowledgeDocumentActivity.class : DocumentActivity.class",
+                       "new Intent(activity, MainActivity.class)", "FormatRegistry.isFileSupported(file)",
+                       "Document.EXTRA_FILE_LINE_NUMBER", "Document.EXTRA_DO_PREVIEW",
+                       "intent.putExtra(Document.EXTRA_FILE, file)", "activity.startActivity(intent)"):
+            self.assertIn(marker, launch)
+        route = (java / "knowledge/KnowledgeEditorRoute.java").read_text()
+        for marker in ("notebook.getCanonicalFile()", "candidate.getCanonicalFile()",
+                       "!root.isDirectory() || !target.isFile()", "path.startsWith(prefix)",
+                       'lower.endsWith(".md")', 'lower.endsWith(".markdown")'):
+            self.assertIn(marker, route)
+        manifest = xml("AndroidManifest.xml")
+        activities = {e.get(A + "name"): e for e in manifest.iter("activity")}
+        self.assertEqual("true", activities[".activity.DocumentActivity"].get(A + "exported"))
+        self.assertEqual("false", activities[".knowledge.KnowledgeDocumentActivity"].get(A + "exported"))
+        self.assertEqual("true", activities[".activity.MainActivity"].get(A + "exported"))
