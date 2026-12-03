@@ -192,6 +192,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeModelPolicy.Role pendingModelImportRole;
     private String pendingModelPackageKey;
     private boolean modelImportActive;
+    private KnowledgeModelSettingsDialog modelManager;
+    private boolean modelManagerForeground;
     private boolean modelBenchmarkActive;
     private Button analysisButton;
     private Button auditButton;
@@ -299,15 +301,20 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         findViewById(R.id.knowledge_models_open).setOnClickListener(view -> {
             if (modelImportActive) {
                 cancelModelImport();
-            } else {
-                new KnowledgeModelSettingsDialog(this, modelFiles, modelPackages,
-                        this::pickModelFile, this::pickModelPackage,
-                        this::downloadModel, this::auditModelPackage,
-                        this::prepareOnnxFiles, this::runOnnxCpuSmoke,
-                        this::runOnnxFdSmoke, this::runSyntheticModelBenchmark,
-                        this::inspectOnnxCpuSession, this::runE5TokenizerGoldenQa,
-                        this::runE5OnnxMetadataCheck, this::pickOfficialE5Companions,
-                        this::verifyE5FdOnly, this::runLocalE5Smoke).show();
+            } else if (modelManagerForeground && !isAppAccessLocked()) {
+                if (modelManager == null) {
+                    modelManager = new KnowledgeModelSettingsDialog(this, modelFiles, modelPackages,
+                            this::pickModelFile, this::pickModelPackage,
+                            this::downloadModel, this::auditModelPackage,
+                            this::prepareOnnxFiles, this::runOnnxCpuSmoke,
+                            this::runOnnxFdSmoke, this::runSyntheticModelBenchmark,
+                            this::inspectOnnxCpuSession, this::runE5TokenizerGoldenQa,
+                            this::runE5OnnxMetadataCheck, this::pickOfficialE5Companions,
+                            this::verifyE5FdOnly, this::runLocalE5Smoke);
+                    modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive
+                            && !isAppAccessLocked() && !isFinishing() && !isDestroyed());
+                }
+                modelManager.show();
             }
         });
         final TextView root = findViewById(R.id.knowledge_root);
@@ -2509,8 +2516,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        modelManagerForeground = true;
         if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
+    }
+
+    @Override
+    protected void onPause() {
+        modelManagerForeground = false;
+        if (modelManager != null) modelManager.close();
+        super.onPause();
     }
 
     @Override
@@ -6661,6 +6676,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     @Override
     protected void onDestroy() {
+        modelManagerForeground = false;
+        if (modelManager != null) modelManager.close();
         modelGeneration.incrementAndGet();
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
