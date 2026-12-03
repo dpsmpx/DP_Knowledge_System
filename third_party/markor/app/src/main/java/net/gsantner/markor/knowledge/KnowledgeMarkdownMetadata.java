@@ -116,9 +116,11 @@ public final class KnowledgeMarkdownMetadata {
                 || value.startsWith("mailto:") || value.startsWith("data:")) {
             return "";
         }
-        while (value.startsWith("./")) {
-            value = value.substring(2);
+        int prefix = 0;
+        while (value.startsWith("./", prefix)) {
+            prefix += 2;
         }
+        if (prefix > 0) value = value.substring(prefix);
         value = value.toLowerCase(Locale.ROOT);
         if (value.endsWith(".markdown")) {
             value = value.substring(0, value.length() - ".markdown".length());
@@ -130,26 +132,23 @@ public final class KnowledgeMarkdownMetadata {
 
     /** Safe FTS4 prefix query: only letter/digit tokens, with quoted terms. */
     public static String ftsQuery(final String userInput) {
-        final List<String> tokens = new ArrayList<>();
+        final StringBuilder query = new StringBuilder();
         final StringBuilder token = new StringBuilder();
+        int count = 0;
         for (int i = 0; i < userInput.length(); i++) {
             final char c = userInput.charAt(i);
             if (Character.isLetterOrDigit(c)) {
                 token.append(Character.toLowerCase(c));
             } else if (token.length() > 0) {
-                tokens.add(token.toString());
+                if (query.length() > 0) query.append(' ');
+                query.append('"').append(token).append('"').append('*');
+                if (++count == 8) return query.toString();
                 token.setLength(0);
             }
         }
         if (token.length() > 0) {
-            tokens.add(token.toString());
-        }
-        final StringBuilder query = new StringBuilder();
-        for (final String part : tokens.subList(0, Math.min(tokens.size(), 8))) {
-            if (query.length() > 0) {
-                query.append(' ');
-            }
-            query.append('"').append(part).append('"').append('*');
+            if (query.length() > 0) query.append(' ');
+            query.append('"').append(token).append('"').append('*');
         }
         return query.toString();
     }

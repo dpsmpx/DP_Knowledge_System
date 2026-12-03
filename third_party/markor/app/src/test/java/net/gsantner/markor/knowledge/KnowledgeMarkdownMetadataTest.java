@@ -36,6 +36,27 @@ public class KnowledgeMarkdownMetadataTest {
     }
 
     @Test
+    public void longRelativePrefixesNormalizeWithoutRepeatedCopies() {
+        final StringBuilder prefix = new StringBuilder();
+        for (int i = 0; i < 500000; i++) prefix.append("./");
+        assertEquals("folder/target", KnowledgeMarkdownMetadata.linkKey(
+                prefix.toString() + "Folder/Target.md#Heading"));
+        assertEquals("", KnowledgeMarkdownMetadata.linkKey(prefix.toString()));
+        assertEquals("../folder/note", KnowledgeMarkdownMetadata.linkKey("./../Folder/Note.md"));
+    }
+
+    @Test
+    public void ftsQueryStopsAtEightCompleteTerms() {
+        final String first = "ONE two ТРИ four five six seven eight";
+        final String expected = "\"one\"* \"two\"* \"три\"* \"four\"* \"five\"* \"six\"* \"seven\"* \"eight\"*";
+        assertEquals(expected, KnowledgeMarkdownMetadata.ftsQuery(first));
+        final StringBuilder longQuery = new StringBuilder(first).append(' ');
+        for (int i = 0; i < 200000; i++) longQuery.append("ignored ");
+        assertEquals(expected, KnowledgeMarkdownMetadata.ftsQuery(longQuery.toString()));
+        assertEquals("\"one\"* \"two\"*", KnowledgeMarkdownMetadata.ftsQuery("one, TWO"));
+    }
+
+    @Test
     public void searchSyntaxCannotInjectFtsOperators() {
         assertEquals("\"hello\"* \"or\"* \"world\"*", KnowledgeMarkdownMetadata.ftsQuery("hello OR world"));
         assertEquals("\"drop\"* \"table\"*", KnowledgeMarkdownMetadata.ftsQuery("DROP; TABLE"));
