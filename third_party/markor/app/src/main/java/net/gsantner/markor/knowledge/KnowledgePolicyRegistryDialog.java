@@ -238,8 +238,10 @@ final class KnowledgePolicyRegistryDialog {
                             || !preview.optBoolean("requires_human_confirmation")) { error(); return; }
                     new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.knowledge_policy_revoke)
-                            .setView(scrollText(details(record) + "\n\n"
-                                    + s(R.string.knowledge_policy_revoke_warning)))
+                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_revoke_warning)),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, grant),
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, details(record))))
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.knowledge_policy_revoke, (d, w) ->
                                     async(() -> KnowledgePythonBridge.confirmPolicyRevoke(activity,

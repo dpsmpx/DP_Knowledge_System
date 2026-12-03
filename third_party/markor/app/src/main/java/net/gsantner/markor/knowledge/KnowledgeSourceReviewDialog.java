@@ -234,10 +234,11 @@ final class KnowledgeSourceReviewDialog {
                     final JSONObject record = recent.optJSONObject(i - count);
                     if (record != null) new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.knowledge_source_lineage_history)
-                            .setMessage(record.optString("op") + " · "
-                                    + pair(record.optJSONArray("paths")) + "\n"
-                                    + record.optString("time") + "\n"
-                                    + record.optString("journal_id"))
+                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, record.optString("op") + " · "
+                                            + pair(record.optJSONArray("paths"))),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, record.optString("time")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, record.optString("journal_id"))))
                             .setPositiveButton(android.R.string.ok, null).show();
                 }
             });
@@ -279,9 +280,11 @@ final class KnowledgeSourceReviewDialog {
     private void confirmRevocation(final JSONObject preview) {
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_source_lineage_revoke)
-                .setMessage(pair(preview.optJSONArray("paths")) + "\n"
-                        + preview.optString("decision_id") + "\n\n"
-                        + s(R.string.knowledge_source_lineage_revoke_warning))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_source_lineage_revoke_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, pair(preview.optJSONArray("paths"))),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
+                                preview.optString("decision_id"))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_source_lineage_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.confirmSourceUnlink(activity,

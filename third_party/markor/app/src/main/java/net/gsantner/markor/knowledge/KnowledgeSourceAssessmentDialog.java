@@ -250,9 +250,10 @@ final class KnowledgeSourceAssessmentDialog {
                     final JSONObject event = recent.optJSONObject(i - count);
                     if (event != null) new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.knowledge_source_assessment_history)
-                            .setMessage(event.optString("op") + " · " + event.optString("path")
-                                    + "\n" + event.optString("time")
-                                    + "\n" + event.optString("journal_id"))
+                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, event.optString("op") + " · " + event.optString("path")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, event.optString("time")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, event.optString("journal_id"))))
                             .setPositiveButton(android.R.string.ok, null).show();
                 }
             });
@@ -286,9 +287,11 @@ final class KnowledgeSourceAssessmentDialog {
     private void confirmRevocation(final JSONObject preview) {
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_source_assessment_revoke)
-                .setMessage(preview.optString("path") + "\n"
-                        + preview.optString("decision_id") + "\n\n"
-                        + s(R.string.knowledge_source_assessment_revoke_warning))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_source_assessment_revoke_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, preview.optString("path")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
+                                preview.optString("decision_id"))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_source_assessment_revoke,
                         (d, w) -> async(() -> KnowledgePythonBridge.confirmSourceUnassessment(

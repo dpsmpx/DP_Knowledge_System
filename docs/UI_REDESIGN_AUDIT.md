@@ -375,3 +375,17 @@ rather than the old inline setTextIsSelectable call (PR #307 Python CI:
 invariants. Existing commit callbacks, source verification and token checks
 remain unchanged. Remaining: structure historical/revocation details,
 review-session lifecycle, list/navigation and physical QA.
+
+## Slice 5b.2b.1 — Explicit revocation identity and history events (2026-12-03)
+
+All five specialized revocation confirmations now use the shared structured
+scroll body, with the original warning first and the exact journal event ID
+labelled separately (including version review and policy grant revocation).
+The four read-only historical event dialogs separate timestamp and event ID
+from the operation and existing details. Added EN/RU headings and static
+regressions for warnings, identity, cancellation and original confirmation
+routes. No changes to bridge arguments, preview-token or head validation,
+journal authority, policy execution or note contents. Active record details
+retain their existing scroll presentation for now; next slice will structure
+those details before common review-session lifecycle/navigation. Physical QA
+and new Android/Python CI remain separate.

@@ -273,11 +273,11 @@ final class KnowledgeEntityReviewDialog {
                     final JSONObject item = recent.optJSONObject(index - count);
                     if (item != null) new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.knowledge_entity_history)
-                            .setMessage(item.optString("op") + " · "
-                                    + item.optString("alias") + " → "
-                                    + item.optString("canonical") + "\n"
-                                    + item.optString("time") + "\n"
-                                    + item.optString("journal_id"))
+                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, item.optString("op") + " · "
+                                            + item.optString("alias") + " → " + item.optString("canonical")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, item.optString("time")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, item.optString("journal_id"))))
                             .setPositiveButton(android.R.string.ok, null).show();
                 }
             });
@@ -320,10 +320,12 @@ final class KnowledgeEntityReviewDialog {
     private void confirmRevocation(final JSONObject preview) {
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_entity_revoke)
-                .setMessage(preview.optString("alias") + " → "
-                        + preview.optString("canonical") + "\n"
-                        + preview.optString("journal_id") + "\n\n"
-                        + s(R.string.knowledge_entity_revoke_warning))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_entity_revoke_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0,
+                                preview.optString("alias") + " → " + preview.optString("canonical")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
+                                preview.optString("journal_id"))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.confirmEntityUnalias(
