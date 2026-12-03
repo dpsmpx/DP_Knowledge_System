@@ -1063,4 +1063,14 @@
     <string name="knowledge_editor_force_save">Принудительно сохранить (включая пустую заметку)</string>
     <string name="knowledge_automation_settings">Автоматизация</string>
     <string name="knowledge_journal_tools">Операции с журналом</string>
+    <string name="dpks_private_heading">Личные зашифрованные заметки</string>
+    <string name="dpks_private_closed">Хранилище закрыто. Общая папка Obsidian не изменяется.</string>
+    <string name="dpks_private_new_note">Новая заметка</string>
+    <string name="dpks_private_tools">Инструменты</string>
+    <string name="dpks_private_import">Импорт заметок</string>
+    <string name="dpks_private_export">Экспорт зашифрованного архива</string>
+    <string name="dpks_private_settings">Настройки хранения и защиты</string>
+    <string name="dpks_private_info">О хранении и защите</string>
+    <string name="dpks_private_shared">Переключиться на общую папку (Obsidian)</string>
+    <string name="dpks_private_info_body">ZIP и папка импортируются через системный выбор файлов (SAF). Открытые исходники после импорта остаются на месте. В этом режиме доступны текстовые заметки; интеграция с индексом знаний не включена, чтобы он не хранил открытый текст. Экспорт использует зашифрованный формат .dpksn.</string>
 </resources>
