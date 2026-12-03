@@ -658,6 +658,27 @@ class RedesignTests(unittest.TestCase):
         self.assertTrue(all(name.startswith("journal") for name in re.findall(
             r"KnowledgePythonBridge\.(\w+)\(\s*this,\s*workspacePath\(", hub)))
 
+    def test_hub_journal_transfer_stays_pinned_across_picker_and_confirmation(self):
+        hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        self.assertNotIn("workspacePath()", hub)
+        gate = hub.split(" T runJournalTransfer(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspaceSession.withPath(", gate)
+        self.assertLess(gate.index("!journalTransferCurrent(scan)"), gate.index("operation.run(workspace)"))
+        snapshot = hub.split("private void prepareJournalExport(", 1)[1].split(
+            "private void requestJournalImport(", 1)[0]
+        for marker in ("plaintext = runJournalTransfer(scan", "journalExportInfo(this, workspace)",
+                       "journalRecoveryCandidate(", "readLimited(in,", "sha256Hex(snapshotBytes)",
+                       "Arrays.fill(snapshotBytes, (byte) 0)", "pendingExportScan = scan"):
+            self.assertIn(marker, snapshot)
+        self.assertLess(snapshot.index("sha256Hex(snapshotBytes)"),
+                        snapshot.index("KnowledgeJournalCrypto.encrypt("))
+        for marker in ("pendingImportScan = scan", "final int scan = pendingImportScan;",
+                       "final int scan = pendingExportScan;", "confirmJournalImport(journalText, preview, scan)",
+                       "runJournalTransfer(scan, workspace -> KnowledgePythonBridge.journalRestoreCommit"):
+            self.assertIn(marker, hub)
+        self.assertIn("workspace -> KnowledgePythonBridge.journalRestorePreview", hub)
+        self.assertIn("workspace -> KnowledgePythonBridge.journalRecoveryInspect", hub)
+
     def test_specialized_workers_use_typed_workspace_gate(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
         shared = (java / "KnowledgeSpecializedReviewSession.java").read_text()
@@ -943,7 +964,8 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("&& notebookStillSelected(context, notebook)", background)
         index = (java / "KnowledgeLocalIndex.java").read_text()
         self.assertIn("checkCancelled(cancellation);\n            db.setTransactionSuccessful();", index)
-        self.assertIn('"knowledge_workspace_v1"', hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot)", hub)
+        self.assertNotIn('"knowledge_workspace_v1"', hub)
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             self.assertTrue(strings["knowledge_vault_changed_reopen"])

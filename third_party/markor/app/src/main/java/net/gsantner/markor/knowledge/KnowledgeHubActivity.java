@@ -238,6 +238,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     // Prepared only after verifying and encrypting the existing journal.
     // No SAF destination is created for an empty or unreadable journal.
     private byte[] pendingExportEnvelope;
+    private int pendingExportScan = -1;
+    private int pendingImportScan = -1;
     private boolean deferredInitialKnowledgeSetup;
     private Bundle deferredInitialKnowledgeState;
 
@@ -3991,9 +3993,21 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    // Only the remaining journal transfer flow uses this transitional raw path.
-    private String workspacePath() {
-        return new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath();
+    /** UI and worker checks for the same transfer, including across SAF. */
+    private boolean journalTransferCurrent(final int scan) {
+        return !workspaceSessionClosed && !isFinishing() && !isDestroyed()
+                && !isAppAccessLocked() && scanGeneration.get() == scan && notebookStillSelected();
+    }
+
+    /** Worker-only: revalidate after waiting for the common workspace monitor. */
+    private <T> T runJournalTransfer(final int scan,
+            final KnowledgeWorkspaceSession.Operation<T, Exception> operation) throws Exception {
+        return workspaceSession.withPath(() -> _appSettings.getNotebookDirectory(), workspace -> {
+            if (!journalTransferCurrent(scan) || Thread.currentThread().isInterrupted()) {
+                throw new IOException("Journal transfer cancelled");
+            }
+            return operation.run(workspace);
+        });
     }
 
     private void chooseFragment(final String relativePath, final JSONObject inspection) {
@@ -6505,16 +6519,15 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void requestJournalRecovery() {
-        if (isAppAccessLocked()) return;
-        final String workspace = workspacePath();
         final int scan = scanGeneration.get();
+        if (!journalTransferCurrent(scan)) return;
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             try {
-                final JSONObject report = KnowledgePythonBridge.journalRecoveryInspect(this, workspace);
+                final JSONObject report = runJournalTransfer(scan,
+                        workspace -> KnowledgePythonBridge.journalRecoveryInspect(this, workspace));
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || isAppAccessLocked()
-                            || scanGeneration.get() != scan || !workspace.equals(workspacePath())) return;
+                    if (!journalTransferCurrent(scan)) return;
                     final String state = report.optString("status");
                     final int explanation;
                     switch (state) {
@@ -6535,9 +6548,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             .setNegativeButton(android.R.string.cancel, null);
                     if (recoverable) {
                         dialog.setPositiveButton(R.string.knowledge_recovery_export, (d, which) -> {
-                            if (!isAppAccessLocked() && scanGeneration.get() == scan
-                                    && workspace.equals(workspacePath())) {
-                                promptJournalExportPassword(workspace, report.optString("sha256"));
+                            if (journalTransferCurrent(scan)) {
+                                promptJournalExportPassword(scan, report.optString("sha256"));
                             }
                         });
                     }
@@ -6545,8 +6557,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && !isAppAccessLocked()
-                            && scanGeneration.get() == scan) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_failed);
                     }
                 });
@@ -6555,17 +6566,35 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void requestJournalExport() {
-        final File journal = new File(workspacePath(), "data/formal/journal.jsonl");
-        if (!journal.isFile() || journal.length() == 0L) {
-            status.setText(R.string.knowledge_backup_export_empty);
-            Toast.makeText(this, R.string.knowledge_backup_export_empty,
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        promptJournalExportPassword(workspacePath(), null);
+        final int scan = scanGeneration.get();
+        if (!journalTransferCurrent(scan)) return;
+        status.setText(R.string.knowledge_backup_working);
+        worker.submit(() -> {
+            try {
+                final boolean available = runJournalTransfer(scan, workspace -> {
+                    final File journal = new File(workspace, "data/formal/journal.jsonl");
+                    return journal.isFile() && journal.length() > 0L;
+                });
+                runOnUiThread(() -> {
+                    if (!journalTransferCurrent(scan)) return;
+                    if (available) promptJournalExportPassword(scan, null);
+                    else showEmptyJournalExport();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (journalTransferCurrent(scan)) status.setText(R.string.knowledge_backup_failed);
+                });
+            }
+        });
     }
 
-    private void promptJournalExportPassword(final String workspace, final String recoverySha) {
+    private void showEmptyJournalExport() {
+        status.setText(R.string.knowledge_backup_export_empty);
+        Toast.makeText(this, R.string.knowledge_backup_export_empty, Toast.LENGTH_LONG).show();
+    }
+
+    private void promptJournalExportPassword(final int scan, final String recoverySha) {
+        if (!journalTransferCurrent(scan)) return;
         final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
         fields.setOrientation(android.widget.LinearLayout.VERTICAL);
         fields.setPadding(24, 0, 24, 0);
@@ -6587,59 +6616,60 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
-                    if (!isAppAccessLocked() && workspace.equals(workspacePath())) {
-                        prepareJournalExport(first.toCharArray(), workspace, recoverySha);
+                    if (journalTransferCurrent(scan)) {
+                        prepareJournalExport(first.toCharArray(), scan, recoverySha);
                     }
                 })
                 .show();
     }
 
-    private void prepareJournalExport(final char[] password, final String workspace,
+    private void prepareJournalExport(final char[] password, final int scan,
                                       final String recoverySha) {
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             byte[] plaintext = null;
             byte[] envelope = null;
             try {
-                final File journal = new File(workspace, "data/formal/journal.jsonl");
-                if (recoverySha != null) {
-                    final JSONObject candidate = KnowledgePythonBridge.journalRecoveryCandidate(
-                            this, workspace, recoverySha);
-                    plaintext = candidate.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                    if (candidate.optInt("count") < 1
-                            || plaintext.length > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES
-                            || !sha256Hex(plaintext).equals(candidate.getString("sha256"))) {
-                        throw new IOException("Invalid recovery candidate");
-                    }
-                } else {
-                    if (!journal.isFile() || journal.length() == 0L) {
-                        runOnUiThread(() -> {
-                            if (!isFinishing() && !isDestroyed()) {
-                                status.setText(R.string.knowledge_backup_export_empty);
-                                Toast.makeText(this, R.string.knowledge_backup_export_empty,
-                                        Toast.LENGTH_LONG).show();
+                plaintext = runJournalTransfer(scan, workspace -> {
+                    byte[] snapshotBytes = null;
+                    boolean verified = false;
+                    try {
+                        final File journal = new File(workspace, "data/formal/journal.jsonl");
+                        final JSONObject metadata;
+                        if (recoverySha != null) {
+                            metadata = KnowledgePythonBridge.journalRecoveryCandidate(
+                                    this, workspace, recoverySha);
+                            snapshotBytes = metadata.getString("text").getBytes(
+                                    java.nio.charset.StandardCharsets.UTF_8);
+                        } else {
+                            if (!journal.isFile() || journal.length() == 0L) return null;
+                            metadata = KnowledgePythonBridge.journalExportInfo(this, workspace);
+                            try (FileInputStream in = new FileInputStream(journal)) {
+                                snapshotBytes = readLimited(in, KnowledgeJournalCrypto.MAX_JOURNAL_BYTES);
                             }
-                        });
-                        return;
+                        }
+                        if (metadata.optInt("count", 0) < 1
+                                || snapshotBytes.length > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES
+                                || !sha256Hex(snapshotBytes).equals(metadata.getString("sha256"))) {
+                            throw new IOException("Invalid journal snapshot");
+                        }
+                        verified = true;
+                        return snapshotBytes;
+                    } finally {
+                        if (!verified && snapshotBytes != null) Arrays.fill(snapshotBytes, (byte) 0);
                     }
-                    final JSONObject metadata = KnowledgePythonBridge.journalExportInfo(
-                            this, workspace);
-                    if (metadata.optInt("count", 0) < 1) {
-                        throw new IOException("No journal decisions to export");
-                    }
-                    try (FileInputStream in = new FileInputStream(journal)) {
-                        plaintext = readLimited(in, KnowledgeJournalCrypto.MAX_JOURNAL_BYTES);
-                    }
-                    if (!sha256Hex(plaintext).equals(metadata.getString("sha256"))) {
-                        throw new IOException("Journal changed while preparing backup");
-                    }
+                });
+                if (plaintext == null) {
+                    runOnUiThread(() -> {
+                        if (journalTransferCurrent(scan)) showEmptyJournalExport();
+                    });
+                    return;
                 }
                 envelope = KnowledgeJournalCrypto.encrypt(plaintext, password);
                 final byte[] prepared = envelope;
                 envelope = null;
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || isAppAccessLocked()
-                            || !workspace.equals(workspacePath())) {
+                    if (!journalTransferCurrent(scan)) {
                         Arrays.fill(prepared, (byte) 0);
                         return;
                     }
@@ -6647,6 +6677,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         Arrays.fill(pendingExportEnvelope, (byte) 0);
                     }
                     pendingExportEnvelope = prepared;
+                    pendingExportScan = scan;
                     final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("application/octet-stream");
@@ -6657,12 +6688,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     } catch (RuntimeException unavailable) {
                         Arrays.fill(prepared, (byte) 0);
                         pendingExportEnvelope = null;
+                        pendingExportScan = -1;
                         status.setText(R.string.knowledge_backup_failed);
                     }
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_failed);
                         Toast.makeText(this, R.string.knowledge_backup_failed,
                                 Toast.LENGTH_LONG).show();
@@ -6677,15 +6709,24 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void requestJournalImport() {
+        final int scan = scanGeneration.get();
+        if (!journalTransferCurrent(scan)) return;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_backup_import)
                 .setMessage(R.string.knowledge_backup_import_warning)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_backup_import, (dialog, which) -> {
+                    if (!journalTransferCurrent(scan)) return;
                     final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("application/octet-stream");
-                    startActivityForResult(intent, REQUEST_IMPORT_JOURNAL);
+                    pendingImportScan = scan;
+                    try {
+                        startActivityForResult(intent, REQUEST_IMPORT_JOURNAL);
+                    } catch (RuntimeException unavailable) {
+                        pendingImportScan = -1;
+                        status.setText(R.string.knowledge_backup_failed);
+                    }
                 })
                 .show();
     }
@@ -6723,19 +6764,26 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             }
         } else if (requestCode == REQUEST_EXPORT_JOURNAL) {
             final byte[] envelope = pendingExportEnvelope;
+            final int scan = pendingExportScan;
             pendingExportEnvelope = null;
+            pendingExportScan = -1;
             if (envelope == null) {
                 status.setText(R.string.knowledge_backup_export_incomplete);
                 return;
             }
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                exportJournalToUri(data.getData(), envelope);
+            if (journalTransferCurrent(scan) && resultCode == RESULT_OK
+                    && data != null && data.getData() != null) {
+                exportJournalToUri(data.getData(), envelope, scan);
             } else {
                 Arrays.fill(envelope, (byte) 0);
             }
-        } else if (requestCode == REQUEST_IMPORT_JOURNAL
-                && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            promptJournalImportPassword(data.getData());
+        } else if (requestCode == REQUEST_IMPORT_JOURNAL) {
+            final int scan = pendingImportScan;
+            pendingImportScan = -1;
+            if (journalTransferCurrent(scan) && resultCode == RESULT_OK
+                    && data != null && data.getData() != null) {
+                promptJournalImportPassword(data.getData(), scan);
+            }
         }
     }
 
@@ -6762,11 +6810,12 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         return result.toString();
     }
 
-    private void exportJournalToUri(final Uri destination, final byte[] envelope) {
+    private void exportJournalToUri(final Uri destination, final byte[] envelope, final int scan) {
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             try {
-                KnowledgeJournalExportWriter.writeAndVerify(
+                runJournalTransfer(scan, workspace -> {
+                    KnowledgeJournalExportWriter.writeAndVerify(
                         new KnowledgeJournalExportWriter.Destination() {
                             @Override public OutputStream openWrite() throws IOException {
                                 return getContentResolver().openOutputStream(destination, "wt");
@@ -6775,8 +6824,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 return getContentResolver().openInputStream(destination);
                             }
                         }, envelope);
+                    return null;
+                });
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_exported);
                         Toast.makeText(this, R.string.knowledge_backup_exported,
                                 Toast.LENGTH_LONG).show();
@@ -6787,7 +6838,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_export_incomplete);
                         Toast.makeText(this, R.string.knowledge_backup_export_incomplete,
                                 Toast.LENGTH_LONG).show();
@@ -6799,7 +6850,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    private void promptJournalImportPassword(final Uri source) {
+    private void promptJournalImportPassword(final Uri source, final int scan) {
+        if (!journalTransferCurrent(scan)) return;
         final EditText password = passwordInput(this);
         password.setHint(R.string.knowledge_backup_password);
         new AlertDialog.Builder(this)
@@ -6807,13 +6859,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setView(password)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_backup_decrypt,
-                        (dialog, which) -> importJournalFromUri(source,
-                                password.getText().toString().toCharArray()))
+                        (dialog, which) -> {
+                            if (journalTransferCurrent(scan)) importJournalFromUri(source,
+                                    password.getText().toString().toCharArray(), scan);
+                        })
                 .show();
     }
 
-    private void importJournalFromUri(final Uri source, final char[] password) {
-        final int scan = scanGeneration.get();
+    private void importJournalFromUri(final Uri source, final char[] password, final int scan) {
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             byte[] decrypted = null;
@@ -6828,16 +6881,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 decrypted = KnowledgeJournalCrypto.decrypt(payload, password);
                 final String journalText = new String(decrypted,
                         java.nio.charset.StandardCharsets.UTF_8);
-                final JSONObject preview = KnowledgePythonBridge.journalRestorePreview(
-                        this, workspacePath(), journalText);
+                final JSONObject preview = runJournalTransfer(scan,
+                        workspace -> KnowledgePythonBridge.journalRestorePreview(this, workspace, journalText));
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        confirmJournalImport(journalText, preview);
+                    if (journalTransferCurrent(scan)) {
+                        confirmJournalImport(journalText, preview, scan);
                     }
                 });
             } catch (Exception ignored) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_failed);
                     }
                 });
@@ -6850,21 +6903,22 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    private void confirmJournalImport(final String journalText, final JSONObject preview) {
+    private void confirmJournalImport(final String journalText, final JSONObject preview, final int scan) {
+        if (!journalTransferCurrent(scan)) return;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_backup_import)
                 .setMessage(getString(R.string.knowledge_backup_import_details,
                         preview.optInt("count"), preview.optString("head")))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_backup_confirm_import, (dialog, which) -> {
-                    final int scan = scanGeneration.get();
+                    if (!journalTransferCurrent(scan)) return;
                     status.setText(R.string.knowledge_backup_working);
                     worker.submit(() -> {
                         try {
-                            KnowledgePythonBridge.journalRestoreCommit(this, workspacePath(),
-                                    journalText, preview.getString("sha256"));
+                            runJournalTransfer(scan, workspace -> KnowledgePythonBridge.journalRestoreCommit(
+                                    this, workspace, journalText, preview.getString("sha256")));
                             runOnUiThread(() -> {
-                                if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                                if (journalTransferCurrent(scan)) {
                                     Toast.makeText(this, R.string.knowledge_backup_imported,
                                             Toast.LENGTH_LONG).show();
                                     if (syncResult != null && snapshot != null) {
@@ -6874,7 +6928,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             });
                         } catch (Exception ignored) {
                             runOnUiThread(() -> {
-                                if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                                if (journalTransferCurrent(scan)) {
                                     status.setText(R.string.knowledge_backup_failed);
                                 }
                             });

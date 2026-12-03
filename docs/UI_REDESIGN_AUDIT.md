@@ -873,3 +873,25 @@ operation cannot undo a committed write. Next: coordinate journal
 transfer, editor routes and then shared activation/owner confirmation.
 Static regression enumerates converted methods and rejects raw semantic
 path calls. No main merge, release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.4 — Hub journal transfer routing
+
+Removed the raw Hub workspace path. Legacy journal availability, recovery
+inspection, validated snapshot read, restore preview/commit and destination
+write/readback are now worker callbacks under the pinned workspace monitor.
+The snapshot read and metadata digest validation are coordinated together;
+encryption follows outside the monitor, and unsuccessful snapshot byte
+arrays are cleared. The existing encrypted backup format is unchanged.
+
+A transfer carries its original scan generation across password dialogs,
+SAF results and restore confirmation. Worker gate rechecks root, layout,
+session closure, app lock and cancellation; UI callbacks check transfer
+currency. No implicit recapture of the generation on restore confirmation.
+The destination is still user-selected and export readback is retained.
+A running write cannot be undone by a later preference or lock change.
+SAF I/O holds the process monitor during export, so other journal calls
+may wait. No cross-process or power-loss durability guarantee.
+
+Static regression covers route removal, snapshot verification and generation
+propagation. Editor migration and coordinated production activation remain.
+No release, main merge or physical QA. CI pending.
