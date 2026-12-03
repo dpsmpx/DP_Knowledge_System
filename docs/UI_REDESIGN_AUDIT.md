@@ -193,3 +193,35 @@ handoff, no-overwrite imports and app-lock behavior are retained. Static
 regression checks route parity, lifecycle, resources and control budget.
 Physical SAF/lock/IME/TalkBack and rendering QA remain open; no format or
 cryptographic changes, no automatic backup, no signed release.
+
+
+## Slice 4a — Full-screen model shelf and role selection (2026-12-03)
+
+Replace the initial role-selection and per-role model-list dialogs with one
+full-screen Material DayNight workspace. A role selector changes the installed
+list in place; all four independent optional roles, Off, preferred SHA, model
+name and file size remain visible. A scrollable ListView header keeps import,
+catalog, custom HTTPS URL, manual synthetic benchmark, ONNX diagnostics and
+safety information accessible without a fixed-height toolbar crowding the list.
+The role selection stays in memory while the Hub instance is alive. No weights
+are downloaded or executed by displaying the shelf. An unavailable shelf
+disables its acquisition/test buttons and clears model rows.
+
+The Hub still owns SAF results, model workers, operation progress/cancellation,
+all existing consent and detailed dialogs, preference keys, SHA verification,
+catalog, package import/audit/removal, E5 diagnostics and native smoke tests.
+Before delegating to an existing operation/dialog, the shelf closes, so the
+Hub's existing progress and cancel button remains accessible. The new
+workspace is an Activity-owned full-screen Dialog, not a separate Activity;
+a foreground/unlocked/not-busy access guard and FLAG_SECURE protect the new
+surface, and Hub onPause/onDestroy closes it and the new information dialog.
+Legacy detailed-dialog lifecycle is not comprehensively migrated in this
+slice. Three new EN/RU resource pairs and static route/lifecycle regression
+checks added.
+
+Remaining slice 4b: integrate model detail, preferred/delete, package and
+diagnostic summaries into the workspace; improve persistent progress/return
+navigation and measured per-model results without inventing performance
+scores. Review old dialog lifecycle, exact source approvals, large-font,
+landscape, physical SAF/ONNX cancellation and TalkBack. Do not equate static
+checks with a rendered device acceptance or introduce automatic downloads.
