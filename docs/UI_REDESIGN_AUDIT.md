@@ -605,3 +605,24 @@ owner confirmation and atomic marker persistence, then migrate ALL
 workspace call sites together (including journal transfer) before exposing
 folder switching. A root hash is a routing identifier, not encryption.
 CI and device acceptance pending.
+
+## Slice 6c.3b.2a — Atomic explicit legacy owner marker (2026-12-03)
+
+Added an isolated confirmation primitive that requires the exact digest of
+the explicitly confirmed canonical root, rejects a competing scoped store,
+and refuses to claim an empty or unavailable legacy workspace. An existing
+valid binding to that same root is idempotent. The exact 64 ASCII bytes
+are staged privately and file-synced before atomic no-replace publication
+using Android Os.link (API 21+, app minSdk 24). No fallback to overwrite or
+copy; concurrent confirmations cannot replace the winning marker.
+Only the unique staging file is cleaned up; journal contents and locations
+are unchanged. A failure after publication requires inspection, not marker
+rollback. File sync is not a guarantee of directory-entry durability across
+power loss; process-death staging leftovers are inert. JVM cases cover
+stale confirmation, competing store, failure, idempotency and racing owners.
+
+This is not yet a production route or owner-confirmation UI. Before enabling
+the feature, coordinate all workspace activation and writes (including
+legacy writers and journal import/export) with the confirmation flow and
+switch every call site together. No new folder picker, storage migration,
+main merge or release. Android CI and physical-device QA pending.
