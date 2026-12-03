@@ -169,3 +169,27 @@ new menu routes after PR #300 Python CI identified them; source/provenance
 assertions were retained. Added mode and reset regression checks. CI/device
 acceptance remains separate. Private notes, full styling/localization and
 accessible alternatives to long-press actions remain subsequent slices.
+
+
+## Slice 3c — Private encrypted notebook (2026-12-03)
+
+The private notebook's primary layout now contains two Material controls
+(New note and Notebook tools), down from five independent buttons. The
+weighted list remains the main surface. Import, encrypted .dpksn export,
+storage/privacy settings, information and explicit switch to shared Obsidian
+folder retain their existing handlers. Privacy information explains unchanged
+plaintext originals and disabled knowledge index; the switch confirmation
+and password-screen fallback remain intact. Added EN/RU resources for the
+primary shell and the information disclosure; existing editor/password and
+other dialog strings are not fully localized yet.
+
+Actions and note opening require a foreground unlocked session and no active
+operation; new menu and import callbacks bind to the session epoch. The shared
+folder confirmation remains available from the password screen without
+decrypting notes, but refuses a stale/background/locked callback. New menu,
+information, shared-switch and import dialogs are dismissed on stop/destroy.
+Existing note-buffer/password wiping, encrypted store, SAF picker, quote
+handoff, no-overwrite imports and app-lock behavior are retained. Static
+regression checks route parity, lifecycle, resources and control budget.
+Physical SAF/lock/IME/TalkBack and rendering QA remain open; no format or
+cryptographic changes, no automatic backup, no signed release.

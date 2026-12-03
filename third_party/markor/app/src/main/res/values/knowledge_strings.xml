@@ -1063,4 +1063,14 @@
     <string name="knowledge_editor_force_save">Force save (including empty note)</string>
     <string name="knowledge_automation_settings">Automation</string>
     <string name="knowledge_journal_tools">Journal operations</string>
+    <string name="dpks_private_heading">Private encrypted notes</string>
+    <string name="dpks_private_closed">Notebook locked. The shared Obsidian folder is unchanged.</string>
+    <string name="dpks_private_new_note">New note</string>
+    <string name="dpks_private_tools">Notebook tools</string>
+    <string name="dpks_private_import">Import notes</string>
+    <string name="dpks_private_export">Export encrypted archive</string>
+    <string name="dpks_private_settings">Storage and privacy settings</string>
+    <string name="dpks_private_info">Storage and privacy information</string>
+    <string name="dpks_private_shared">Switch to shared folder (Obsidian)</string>
+    <string name="dpks_private_info_body">ZIP and folder imports use the system file picker (SAF). Original unencrypted files remain in place after import. Only text notes are supported in this mode. The knowledge index is disabled here so it does not store unencrypted text. Export uses the encrypted .dpksn format.</string>
 </resources>
