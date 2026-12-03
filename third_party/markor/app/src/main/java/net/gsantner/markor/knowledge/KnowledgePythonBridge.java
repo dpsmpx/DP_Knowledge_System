@@ -500,6 +500,12 @@ public final class KnowledgePythonBridge {
         return invoke(context, "portable_journal_install", workspace, text, expectedSha);
     }
 
+    /** Mixed v2 journal publication retains the package-bound pending marker. */
+    static JSONObject portableJournalPrepareCoordinated(final Context context, final String workspace,
+            final String text, final String expectedSha, final String packageSha) throws JSONException {
+        return invoke(context, "portable_journal_prepare_coordinated", workspace, text, expectedSha, packageSha);
+    }
+
     static JSONObject portableRestorePendingInspect(final Context context, final String workspace)
             throws JSONException {
         return invoke(context, "portable_restore_pending_inspect", workspace);

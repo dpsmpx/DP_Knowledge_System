@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT / "third_party" / "markor" / "app" / "src" / "main" 
 from ksys_android_bridge import (journal_export_info, journal_restore_preview, journal_restore_commit,
                                  journal_recovery_inspect, journal_recovery_candidate,
                                  portable_journal_validate, portable_journal_install,
-                                 portable_restore_pending_inspect, portable_restore_pending_finish)
+                                 portable_restore_pending_inspect, portable_restore_pending_finish,
+                                 portable_journal_prepare_coordinated)
 from ksys.core.clock import FixedClock
 from ksys.store.kb import KnowledgeBase
 from ksys.store.workspace import Workspace
@@ -279,6 +280,47 @@ class BackupTest(unittest.TestCase):
             portable_restore_pending_finish(str(target), expected, report["head"], report["count"])
         self.assertTrue(pending.exists())
         self.assertEqual(self.original.encode() + b"\n", path.read_bytes())
+
+    def test_coordinated_prepare_keeps_package_bound_marker_and_blocks_old_finish(self):
+        target = self._portable_target()
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = hashlib.sha256(b"synthetic authenticated manifest").hexdigest()
+        result = json.loads(portable_journal_prepare_coordinated(
+            str(target), self.original, sha, package))
+        pending = target.with_name(target.name + ".restore-pending")
+        self.assertEqual("coordinated_pending", result["status"])
+        self.assertEqual(package, result["package_sha256"])
+        self.assertEqual("v2:" + sha + ":" + package, pending.read_text())
+        self.assertEqual(self.original.encode(), Workspace(target).journal_path.read_bytes())
+        self.assertEqual("coordinated_pending", json.loads(
+            portable_restore_pending_inspect(str(target)))["status"])
+        with self.assertRaises(ValueError):
+            portable_restore_pending_finish(str(target), sha, result["head"], result["count"])
+        with self.assertRaises(ValueError):
+            portable_journal_install(str(target), self.original, sha)
+        self.assertTrue(pending.exists())
+        self.assertFalse(Workspace(target).config_path.exists())
+
+    def test_coordinated_prepare_rejects_bad_package_binding_before_writes(self):
+        target = self._portable_target()
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        with self.assertRaises(ValueError):
+            portable_journal_prepare_coordinated(str(target), self.original, sha, "invalid")
+        self.assertFalse(target.parent.exists())
+
+    def test_coordinated_prepare_readback_failure_remains_blocked(self):
+        from unittest.mock import patch
+        target = self._portable_target()
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = "b" * 64
+        with patch("ksys.store.journal_recovery.inspect_complete_journal",
+                   side_effect=ValueError("synthetic readback failure")), self.assertRaises(ValueError):
+            portable_journal_prepare_coordinated(str(target), self.original, sha, package)
+        pending = target.with_name(target.name + ".restore-pending")
+        self.assertEqual("v2:" + sha + ":" + package, pending.read_text())
+        self.assertEqual("coordinated_pending", json.loads(
+            portable_restore_pending_inspect(str(target)))["status"])
+        self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
 
     def test_portable_install_refuses_redirected_namespace(self):
         import hashlib

@@ -24,8 +24,8 @@ final class KnowledgePortableRestorePreview {
     final KnowledgePortableNotebookPlan notebook;
     final KnowledgePortablePrivatePlan privateData;
     final KnowledgePortableSourceReport sources;
-    private final String workspace;
-    private final long selectionEpoch;
+    final String workspace;
+    final long selectionEpoch;
 
     private KnowledgePortableRestorePreview(final String rootKey,
             final KnowledgePortableWorkspacePlan plan, final String head, final int count,

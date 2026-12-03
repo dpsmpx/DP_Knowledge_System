@@ -3260,6 +3260,25 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
     derived SQLite, config or legacy owner marker are copied. A failure
     after reservation may leave a blocked workspace requiring inspection.
     """
+    return _portable_journal_publish(workspace_dir, content, expected_sha256, None)
+
+
+def portable_journal_prepare_coordinated(workspace_dir: str, content: str,
+                                         expected_sha256: str, package_sha256: str) -> str:
+    """Reserve and publish a journal without activating a mixed v2 restore.
+
+    The marker is bound to the entire authenticated package. Even a complete
+    journal cannot be activated by the old journal-only recovery operation.
+    The future mixed recovery gate must revalidate all required payloads.
+    """
+    import re
+    if not isinstance(package_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", package_sha256) is None:
+        raise ValueError("Invalid coordinated package binding")
+    return _portable_journal_publish(workspace_dir, content, expected_sha256, package_sha256)
+
+
+def _portable_journal_publish(workspace_dir: str, content: str,
+                              expected_sha256: str, package_sha256: str | None) -> str:
     import os
     import re
     from ksys.store.journal import journal_write_lock
@@ -3294,7 +3313,9 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
         # Reserve a sibling marker BEFORE exposing a workspace directory.
         # Even an empty or malformed marker blocks activation after a crash.
         with pending.open("xb") as marker:
-            marker.write(info["sha256"].encode("ascii"))
+            binding = info["sha256"] if package_sha256 is None else (
+                "v2:" + info["sha256"] + ":" + package_sha256)
+            marker.write(binding.encode("ascii"))
             marker.flush()
             os.fsync(marker.fileno())
         workspace.mkdir()  # Exclusive reservation, including empty workspaces.
@@ -3309,10 +3330,15 @@ def portable_journal_install(workspace_dir: str, content: str, expected_sha256: 
                 raise ValueError("Portable journal outcome requires inspection")
             # Keep the marker on every failure, including failure after link.
             # Only successful readback permits route activation.
-            pending.unlink()
+            if restored["count"] != info["count"]:
+                raise ValueError("Portable journal count changed")
+            if package_sha256 is None:
+                pending.unlink()
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+    if package_sha256 is not None:
+        info.update(status="coordinated_pending", package_sha256=package_sha256)
     return json.dumps(info, sort_keys=True)
 
 
@@ -3341,14 +3367,19 @@ def _portable_pending_snapshot(workspace_dir: str):
     marker_stamp = None
     try:
         before = pending.lstat()
-        if not stat.S_ISREG(before.st_mode) or before.st_size != 64:
+        if not stat.S_ISREG(before.st_mode) or before.st_size not in (64, 132):
             return report, pending, path, None
         marker_stamp = Journal._stat_stamp(before)
         with pending.open("rb") as source:
-            raw = source.read(65)
+            raw = source.read(133)
             if (Journal._stat_stamp(os.fstat(source.fileno())) != marker_stamp
                     or Journal._stat_stamp(pending.lstat()) != marker_stamp):
                 return report, pending, path, None
+        if re.fullmatch(rb"v2:[0-9a-f]{64}:[0-9a-f]{64}", raw) is not None:
+            # Journal-only inspect/finish deliberately cannot promote mixed
+            # restores, even if the journal itself is complete and replayable.
+            report["status"] = "coordinated_pending"
+            return report, pending, path, marker_stamp
         if re.fullmatch(rb"[0-9a-f]{64}", raw) is None:
             return report, pending, path, None
         expected = raw.decode("ascii")

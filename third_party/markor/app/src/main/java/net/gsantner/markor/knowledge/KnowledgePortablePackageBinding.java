@@ -1,0 +1,49 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/** Canonical digest of every authenticated manifest entry, not ZIP metadata.
+ * Entries are sorted; fields cannot contain separators. No file reads/writes. */
+final class KnowledgePortablePackageBinding {
+    private KnowledgePortablePackageBinding() { }
+
+    static String digest(final KnowledgeMigrationPackage.Verified verified) throws IOException {
+        if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
+            throw new IOException("Portable package required");
+        }
+        try {
+            final MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            digest.update((verified.format + "\n").getBytes(StandardCharsets.UTF_8));
+            final List<KnowledgeMigrationPackage.Entry> entries = new ArrayList<>(verified.entries);
+            entries.sort(Comparator.comparing(e -> e.path));
+            final Set<String> seen = new HashSet<>();
+            for (KnowledgeMigrationPackage.Entry e : entries) {
+                if (Thread.currentThread().isInterrupted() || !KnowledgeMigrationPackage.validPath(e.path)
+                        || !seen.add(e.path) || e.bytes < 0 || e.sha256 == null
+                        || !e.sha256.matches("[0-9a-f]{64}") || e.kind == null
+                        || !e.kind.matches("open|opaque|trained|encrypted")) {
+                    throw new IOException("Invalid portable package binding");
+                }
+                digest.update((e.path + "\n" + e.kind + "\n" + e.bytes + "\n" + e.sha256 + "\n")
+                        .getBytes(StandardCharsets.UTF_8));
+            }
+            final StringBuilder out = new StringBuilder(64);
+            for (byte b : digest.digest()) {
+                out.append(Character.forDigit((b >>> 4) & 15, 16));
+                out.append(Character.forDigit(b & 15, 16));
+            }
+            return out.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IOException("SHA-256 unavailable", impossible);
+        }
+    }
+}

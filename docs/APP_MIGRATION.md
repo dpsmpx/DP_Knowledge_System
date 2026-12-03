@@ -155,3 +155,14 @@ payload, но не являются кандидатами на автомати
 SQLite, не полный детектор произвольных DB и не snapshot; согласованный
 offline backup/restore БД требует отдельного механизма. UI показывает счётчики.
 Никакие настройки или БД не применяются; restore v2 пока diagnostic-only.
+
+Срез 6c.3b.2b.4c.4a: worker-only подготовка mixed v2 под общим monitor.
+Подтверждённый digest всех manifest entries (path/kind/length/SHA, sorted)
+и исходный preview повторно проверяются; при конфликтах запись запрещена.
+Новый Python primitive публикует journal исключительно в свежий scoped
+workspace, оставляет sibling marker v2:<journal SHA>:<package SHA> даже
+после успешного readback. Старый journal-only inspect возвращает
+coordinated_pending и finish не может снять этот marker. При сбое marker
+остаётся; не реализованы запись остальных файлов, resume и mixed finish.
+UI не вызывает prepare; DB/settings deferred. Нет гарантии power-loss
+или защиты от прямых внешних writers, device QA не проводилась.
