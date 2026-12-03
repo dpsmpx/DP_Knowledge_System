@@ -631,3 +631,32 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("specializedReviewForeground && !isAppAccessLocked()", editor)
         self.assertIn("reviewNotebookCurrent(expectedNotebook)", editor)
         self.assertIn("resetDockNavigation() {\n        closeSpecializedReview();", editor)
+
+    def test_specialized_history_rows_keep_exact_record_identity_and_return_routes(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        session = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        block = session.split("void historyList(", 1)[1].split(
+            "AlertDialog.Builder builder()", 1)[0]
+        for marker in ("if (!allowed()) return;", "knowledge_decisions_active",
+                       "knowledge_decisions_history", "if (record == null) continue;",
+                       "label.apply(record)", "actions.add(() -> open.accept(record))",
+                       "index >= 0 && index < actions.size()", "actions.get(index).run()",
+                       "if (labels.isEmpty()) list.setMessage(emptyMessage)"):
+            self.assertIn(marker, block)
+        for name, reload in (("KnowledgeEntityReviewDialog", "activeDecisions"),
+                             ("KnowledgeSourceReviewDialog", "history"),
+                             ("KnowledgeSourceAssessmentDialog", "history"),
+                             ("KnowledgeVersionReviewDialog", "history")):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("session.historyList(", source)
+            self.assertIn('optJSONArray("active")', source)
+            self.assertIn('optJSONArray("recent")', source)
+            self.assertIn("this::showHistoryEvent", source)
+            self.assertIn("knowledge_editor_dock_back, (d, w) -> " + reload + "()", source)
+        for name in ("KnowledgeSourceAssessmentDialog", "KnowledgeVersionReviewDialog"):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("record -> showActive(record, this::history)", source)
+            self.assertIn("showActive(record, null)", source)
+            self.assertIn("back == null ? android.R.string.cancel", source)
+        policy = (java / "KnowledgePolicyRegistryDialog.java").read_text()
+        self.assertIn("knowledge_editor_dock_back, (d, w) -> show()", policy)

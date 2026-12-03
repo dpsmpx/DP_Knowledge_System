@@ -206,49 +206,25 @@ final class KnowledgeSourceReviewDialog {
     }
 
     private void history() {
-        async(() -> KnowledgePythonBridge.sourceLineageDecisions(activity, workspace), result -> {
-            final JSONArray active = result.optJSONArray("active");
-            final JSONArray recent = result.optJSONArray("recent");
-            final int count = active == null ? 0 : active.length();
-            final int history = recent == null ? 0 : recent.length();
-            final String[] labels = new String[count + history];
-            for (int i = 0; i < count; i++) {
-                final JSONObject record = active.optJSONObject(i);
-                if (record != null) labels[i] = s(R.string.knowledge_source_lineage_active)
-                        + " · " + pair(record.optJSONArray("paths"));
-            }
-            for (int i = 0; i < history; i++) {
-                final JSONObject record = recent.optJSONObject(i);
-                if (record != null) labels[count + i] = record.optString("time")
-                        + " · " + record.optString("op") + " · "
-                        + pair(record.optJSONArray("paths"));
-            }
-            final AlertDialog.Builder dialog = session.builder()
-                    .setTitle(R.string.knowledge_source_lineage_history)
-                    .setNegativeButton(android.R.string.cancel, null);
-            if (labels.length == 0) dialog.setMessage(R.string.knowledge_source_lineage_none);
-            else dialog.setItems(labels, (d, i) -> {
-                if (i < count) {
-                    final JSONObject record = active.optJSONObject(i);
-                    if (record != null) showActive(record);
-                } else {
-                    final JSONObject record = recent.optJSONObject(i - count);
-                    if (record != null) session.builder()
-                            .setTitle(R.string.knowledge_source_lineage_history)
-                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
-                                    new KnowledgeDecisionReviewDialog.Evidence(0, record.optString("op") + " · "
-                                            + pair(record.optJSONArray("paths"))),
-                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, record.optString("time")),
-                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, record.optString("journal_id"))))
-                            .setPositiveButton(android.R.string.ok, null).show();
-                }
-            });
-            dialog.show();
-        });
+        async(() -> KnowledgePythonBridge.sourceLineageDecisions(activity, workspace), result ->
+                session.historyList(s(R.string.knowledge_source_lineage_history),
+                        R.string.knowledge_source_lineage_none, result.optJSONArray("active"),
+                        result.optJSONArray("recent"),
+                        record -> pair(record.optJSONArray("paths")),
+                        record -> record.optString("time") + " · " + record.optString("op")
+                                + " · " + pair(record.optJSONArray("paths")),
+                        this::showActive, this::showHistoryEvent));
     }
 
-    private String pair(final JSONArray paths) {
-        return paths == null ? "?" : paths.optString(0) + " ↔ " + paths.optString(1);
+    private void showHistoryEvent(final JSONObject record) {
+        session.builder()
+                .setTitle(R.string.knowledge_source_lineage_history)
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, record.optString("op") + " · " + pair(record.optJSONArray("paths"))),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, record.optString("time")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, record.optString("journal_id"))))
+                .setPositiveButton(R.string.knowledge_editor_dock_back, (d, w) -> history())
+                .show();
     }
 
     private void showActive(final JSONObject record) {
@@ -273,7 +249,7 @@ final class KnowledgeSourceReviewDialog {
                 .setTitle(R.string.knowledge_source_lineage_active)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.knowledge_editor_dock_back, (d, w) -> history())
                 .setPositiveButton(R.string.knowledge_source_lineage_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.previewSourceUnlink(
                                         activity, workspace, record.getString("journal_id")),

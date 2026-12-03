@@ -13,7 +13,15 @@ import androidx.appcompat.app.AlertDialog;
 
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import net.gsantner.markor.R;
+
 import java.io.File;
+import java.util.ArrayList;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.BooleanSupplier;
 
 /** One transient human-review flow; no decision or source authority. */
@@ -70,6 +78,44 @@ final class KnowledgeSpecializedReviewSession {
             if (current == dialog) current = null;
         });
         dialog.show();
+    }
+
+    /** Snapshot row identity is retained even if the input contains malformed entries.
+     * Active decisions and historical events share presentation, not action handlers. */
+    void historyList(final CharSequence title, final int emptyMessage,
+                     final JSONArray active, final JSONArray recent,
+                     final Function<JSONObject, String> activeLabel,
+                     final Function<JSONObject, String> eventLabel,
+                     final Consumer<JSONObject> openActive,
+                     final Consumer<JSONObject> openEvent) {
+        if (!allowed()) return;
+        final ArrayList<CharSequence> labels = new ArrayList<>();
+        final ArrayList<Runnable> actions = new ArrayList<>();
+        appendRows(active, R.string.knowledge_decisions_active, activeLabel, openActive,
+                labels, actions);
+        appendRows(recent, R.string.knowledge_decisions_history, eventLabel, openEvent,
+                labels, actions);
+        final AlertDialog.Builder list = builder().setTitle(title)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (labels.isEmpty()) list.setMessage(emptyMessage);
+        else list.setItems(labels.toArray(new CharSequence[0]), (dialog, index) -> {
+            if (index >= 0 && index < actions.size()) actions.get(index).run();
+        });
+        list.show();
+    }
+
+    private void appendRows(final JSONArray records, final int category,
+                            final Function<JSONObject, String> label,
+                            final Consumer<JSONObject> open,
+                            final ArrayList<CharSequence> labels,
+                            final ArrayList<Runnable> actions) {
+        if (records == null) return;
+        for (int i = 0; i < records.length(); i++) {
+            final JSONObject record = records.optJSONObject(i);
+            if (record == null) continue;
+            labels.add(activity.getString(category) + " · " + label.apply(record));
+            actions.add(() -> open.accept(record));
+        }
     }
 
     AlertDialog.Builder builder() {

@@ -117,7 +117,7 @@ final class KnowledgePolicyRegistryDialog {
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_warning)),
                         new KnowledgeDecisionReviewDialog.Evidence(0, details(record))))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(R.string.knowledge_editor_dock_back, (d, w) -> show())
                 .setPositiveButton(R.string.knowledge_policy_revision, (d, w) -> edit(record));
         if (!revoked(record)) builder.setNeutralButton(R.string.knowledge_policy_revoke,
                 (d, w) -> previewRevoke(record));

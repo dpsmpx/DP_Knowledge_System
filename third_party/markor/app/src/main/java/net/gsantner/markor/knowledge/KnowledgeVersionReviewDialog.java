@@ -198,47 +198,21 @@ final class KnowledgeVersionReviewDialog {
 
     /** Works with notebook disconnected; revocation references exact decision ID. */
     void history() {
-        async(() -> KnowledgePythonBridge.versionReviewDecisions(activity, workspace), data -> {
-            final JSONArray active = data.optJSONArray("active");
-            final JSONArray recent = data.optJSONArray("recent");
-            final int activeCount = active == null ? 0 : active.length();
-            final int recentCount = recent == null ? 0 : recent.length();
-            if (activeCount + recentCount == 0) {
-                session.builder()
-                        .setTitle(R.string.knowledge_version_history)
-                        .setMessage(R.string.knowledge_version_empty)
-                        .setPositiveButton(android.R.string.ok, null).show();
-                return;
-            }
-            final String[] labels = new String[activeCount + recentCount];
-            for (int i = 0; i < activeCount; i++) {
-                final JSONObject record = active.optJSONObject(i);
-                final JSONArray sources = record == null ? null : record.optJSONArray("sources");
-                final JSONObject first = sources == null ? null : sources.optJSONObject(0);
-                final JSONObject second = sources == null ? null : sources.optJSONObject(1);
-                labels[i] = activity.getString(R.string.knowledge_version_active) + " · "
-                        + label(record == null ? "" : record.optString("choice"))
-                        + " · " + (first == null ? "?" : first.optString("path"))
-                        + " ↔ " + (second == null ? "?" : second.optString("path"));
-            }
-            for (int i = 0; i < recentCount; i++) {
-                final JSONObject event = recent.optJSONObject(i);
-                labels[activeCount + i] = activity.getString(R.string.knowledge_version_event)
-                        + " · " + (event == null ? "?" : event.optString("op"))
-                        + " · " + (event == null ? "?" : event.optString("time"));
-            }
-            session.builder()
-                    .setTitle(R.string.knowledge_version_history)
-                    .setItems(labels, (dialog, index) -> {
-                        if (index < activeCount) {
-                            final JSONObject item = active.optJSONObject(index);
-                            if (item != null) showActive(item);
-                        } else {
-                            final JSONObject event = recent.optJSONObject(index - activeCount);
-                            if (event != null) showHistoryEvent(event);
-                        }
-                    }).setNegativeButton(android.R.string.cancel, null).show();
-        });
+        async(() -> KnowledgePythonBridge.versionReviewDecisions(activity, workspace), data ->
+                session.historyList(activity.getString(R.string.knowledge_version_history),
+                        R.string.knowledge_version_empty, data.optJSONArray("active"),
+                        data.optJSONArray("recent"), this::activeLabel,
+                        event -> event.optString("op") + " · " + event.optString("time"),
+                        record -> showActive(record, this::history), this::showHistoryEvent));
+    }
+
+    private String activeLabel(final JSONObject record) {
+        final JSONArray sources = record.optJSONArray("sources");
+        final JSONObject first = sources == null ? null : sources.optJSONObject(0);
+        final JSONObject second = sources == null ? null : sources.optJSONObject(1);
+        return label(record.optString("choice"))
+                + " · " + (first == null ? "?" : first.optString("path"))
+                + " ↔ " + (second == null ? "?" : second.optString("path"));
     }
 
     private void showHistoryEvent(final JSONObject event) {
@@ -259,10 +233,10 @@ final class KnowledgeVersionReviewDialog {
                         new KnowledgeDecisionReviewDialog.Evidence(0, details),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, event.optString("time")),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, event.optString("journal_id"))))
-                .setPositiveButton(android.R.string.ok, null).show();
+                .setPositiveButton(R.string.knowledge_editor_dock_back, (d, w) -> history()).show();
     }
 
-    private void showActive(final JSONObject record) {
+    private void showActive(final JSONObject record, final Runnable back) {
         final String decision = record.optString("journal_id");
         session.builder()
                 .setTitle(R.string.knowledge_version_history)
@@ -272,11 +246,16 @@ final class KnowledgeVersionReviewDialog {
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_reason,
                                 record.optString("reason")),
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, decision)))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(back == null ? android.R.string.cancel : R.string.knowledge_editor_dock_back,
+                        back == null ? null : (d, w) -> back.run())
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.previewVersionUnreview(
                                         activity, workspace, decision),
                                 preview -> revoke(preview, decision))).show();
+    }
+
+    private void showActive(final JSONObject record) {
+        showActive(record, null);
     }
 
     private void revoke(final JSONObject preview, final String decision) {
