@@ -235,3 +235,12 @@ RU/EN; legacy path не меняется. Файлы могут остаться
 stage до результата. Отмена, отказ запуска, блокировка или смена epoch очищают
 stage; новые write approvals по-прежнему после возвращения в foreground.
 Статическая регрессия; физический SAF/app-lock QA остаётся обязательным.
+
+Срез 6c.3b.2b.4c.5a: read-only delta переносимых настроек после completed
+pending preview. Повторный ввод пароля, SHA/length encrypted payload, strict
+allowlist, сверка счётчиков и package/marker/root/epoch; сравнение только
+boolean/int UI параметров со snapshot локальной группы app. Missing, identical,
+different; несовместимый локальный тип блокирует план. Повторная сверка
+фиксирует значения, а не только счётчики. Не раскрывает остальные настройки
+в delta; password lifecycle остаётся обязанностью вызывающего. Пока без UI,
+записи preferences, изменения DB или активации; необходим отдельный commit gate.

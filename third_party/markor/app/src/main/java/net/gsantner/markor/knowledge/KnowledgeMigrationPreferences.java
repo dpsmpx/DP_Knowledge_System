@@ -168,6 +168,34 @@ public final class KnowledgeMigrationPreferences {
         }
     }
 
+    /** Project only strictly validated, allowlisted UI values. Never expose
+     * unrelated groups or secret/device-specific values to the restore plan. */
+    static Map<String, Object> portableValues(final Preview preview) throws IOException {
+        if (preview == null || preview.portableEntries < 0) {
+            throw new IOException("Strict portable settings validation required");
+        }
+        final Map<String, Object> values = new java.util.TreeMap<>();
+        try {
+            final JSONObject app = preview.data.optJSONObject("app");
+            if (app != null) {
+                for (final java.util.Iterator<String> keys = app.keys(); keys.hasNext(); ) {
+                    final String key = keys.next();
+                    final JSONObject item = app.getJSONObject(key);
+                    requireExactType(item);
+                    final String type = item.getString("type");
+                    final Object value = item.get("value");
+                    if (KnowledgePortableRestorePolicy.portablePreference("app", key, type, value)) {
+                        values.put(key, value);
+                    }
+                }
+            }
+        } catch (JSONException invalid) {
+            throw new IOException("Malformed portable settings", invalid);
+        }
+        if (values.size() != preview.portableEntries) throw new IOException("Portable settings count changed");
+        return Collections.unmodifiableMap(values);
+    }
+
     private static void requireExactType(final JSONObject item) throws JSONException, IOException {
         final Object type = item.get("type");
         final Object value = item.get("value");
