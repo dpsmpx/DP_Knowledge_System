@@ -140,7 +140,13 @@ final class KnowledgeModelSettingsDialog {
 
     void close() {
         dialogEpoch++;
-        if (manager != null) manager.dismiss();
+        final Dialog previous = manager;
+        manager = null;
+        visibleEntries.clear();
+        roleActions.clear();
+        modelRows = null;
+        shelfStatus = null;
+        if (previous != null) previous.dismiss();
         if (managerInfo != null) managerInfo.dismiss();
         for (final AlertDialog child : new ArrayList<>(childDialogs)) child.dismiss();
         childDialogs.clear();
