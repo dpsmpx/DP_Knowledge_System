@@ -1051,6 +1051,27 @@ class RedesignTests(unittest.TestCase):
         inventory = (java / "KnowledgeMigrationInventory.java").read_text()
         self.assertIn("KnowledgeWorkspaceMigrationGuard.isJournalStagingName(original.getName())", inventory)
 
+    def test_dpks_notebook_selection_uses_worker_and_preserves_local_root_on_import(self):
+        java = ROOT / "java/net/gsantner/markor"
+        operations = (java / "knowledge/KnowledgeWorkspaceOperations.java").read_text()
+        settings = (java / "activity/SettingsActivity.java").read_text()
+        model = (java / "model/AppSettings.java").read_text()
+        backup = (java / "util/BackupUtils.java").read_text()
+        upstream = (ROOT / "java/net/gsantner/opoc/util/GsBackupUtils.java").read_text()
+        change = operations.split("boolean changeSelectedRoot(", 1)[1]
+        self.assertLess(change.index("synchronized (LOCK)"), change.index("writer.write(root)"))
+        self.assertEqual(2, change.count("!KnowledgeVaultBinding.matches(expected, selection.current())"))
+        self.assertIn("!access.allowed()", change)
+        self.assertIn("!root.isDirectory()", change)
+        self.assertIn("!KnowledgeWorkspaceOperations.isHeldByCurrentThread()", model)
+        worker = settings.split("private void changeNotebook(", 1)[1].split("protected void onStop()", 1)[0]
+        self.assertLess(worker.index("rootWorker.submit"), worker.index("changeSelectedRoot"))
+        self.assertIn("() -> rootRequestCurrent(generation)", worker)
+        self.assertIn("rootWorker.shutdownNow()", settings)
+        self.assertIn("rootRequest.incrementAndGet()", settings)
+        self.assertIn("loadBackup(context, file, context.getString(R.string.pref_key__notebook_directory))", backup)
+        self.assertIn("!key.equals(localOnlyKey) && isPrefKeyAllowBackup(key)", upstream)
+
     def test_owner_confirmation_rechecks_live_selection_before_publication(self):
         owner = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeWorkspaceOwner.java").read_text()
         self.assertIn("KnowledgeWorkspaceSession.RootSelection selection", owner)

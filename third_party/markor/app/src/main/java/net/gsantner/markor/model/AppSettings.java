@@ -27,6 +27,8 @@ import net.gsantner.markor.ApplicationObject;
 import net.gsantner.markor.BuildConfig;
 import net.gsantner.markor.R;
 import net.gsantner.markor.activity.MarkorBaseActivity;
+import net.gsantner.markor.activity.AppLockManager;
+import net.gsantner.markor.knowledge.KnowledgeWorkspaceOperations;
 import net.gsantner.markor.format.FormatRegistry;
 import net.gsantner.markor.util.MarkorContextUtils;
 import net.gsantner.markor.util.ShortcutUtils;
@@ -91,6 +93,9 @@ public class AppSettings extends GsSharedPreferencesPropertyBackend {
     }
 
     public void setNotebookDirectory(final File file) {
+        if (AppLockManager.isDpks(_context) && !KnowledgeWorkspaceOperations.isHeldByCurrentThread()) {
+            throw new IllegalStateException("DPKS notebook change requires workspace barrier");
+        }
         setString(R.string.pref_key__notebook_directory, GsFileUtils.getPath(file));
     }
 

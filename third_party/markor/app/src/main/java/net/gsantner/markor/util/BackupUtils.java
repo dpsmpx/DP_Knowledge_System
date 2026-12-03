@@ -6,6 +6,7 @@ import android.content.Context;
 import androidx.fragment.app.FragmentManager;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.format.ActionButtonBase;
 import net.gsantner.markor.frontend.filebrowser.MarkorFileBrowserFactory;
 import net.gsantner.markor.model.AppSettings;
@@ -31,7 +32,12 @@ public class BackupUtils extends GsBackupUtils {
 
                         @Override
                         public void onFsViewerSelected(String request, File file, final Integer lineNumber) {
-                            loadBackup(context, file);
+                            // A backup from another device cannot select a DPKS journal root.
+                            if (AppLockManager.isDpks(context)) {
+                                loadBackup(context, file, context.getString(R.string.pref_key__notebook_directory));
+                            } else {
+                                loadBackup(context, file);
+                            }
                         }
                     }, manager, activity,
                     (c, file) -> file != null && file.exists() && file.toString().trim().toLowerCase().endsWith(".json")

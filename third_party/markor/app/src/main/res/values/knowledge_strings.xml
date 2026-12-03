@@ -1139,4 +1139,6 @@
     <string name="knowledge_portable_pending_hash">Journal hash does not match the restore marker. No files changed.</string>
     <string name="knowledge_portable_pending_ready">Complete journal verified: %1$d decisions. The marker remains intact until the new storage routes are enabled. No files changed.</string>
     <string name="knowledge_portable_pending_unavailable">Cannot verify the selected notebook or interrupted restore. No files changed.</string>
+    <string name="knowledge_notebook_change_pending">Waiting to change the notebook safely…</string>
+    <string name="knowledge_notebook_change_failed">Notebook not changed. The request is no longer current or the folder is unavailable. Try again.</string>
 </resources>

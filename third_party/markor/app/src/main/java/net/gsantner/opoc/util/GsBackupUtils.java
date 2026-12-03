@@ -172,6 +172,13 @@ public class GsBackupUtils {
      */
     @SuppressLint("ApplySharedPref")
     public static void loadBackup(final Context context, final File backupFileContainingJson) {
+        loadBackup(context, backupFileContainingJson, null);
+    }
+
+    /** Preserve a caller-specified local-only preference on every imported group. */
+    @SuppressLint("ApplySharedPref")
+    public static void loadBackup(final Context context, final File backupFileContainingJson,
+                                  final String localOnlyKey) {
         try {
             final JSONObject json = new JSONObject(GsFileUtils.readTextFileFast(backupFileContainingJson).first);
             final List<SharedPreferences.Editor> editors = new ArrayList<>();
@@ -184,7 +191,7 @@ public class GsBackupUtils {
                     final JSONObject prefJson = (JSONObject) _pref;
                     for (Iterator<String> pit = prefJson.keys(); pit.hasNext(); ) {
                         final String key = pit.next();
-                        if (isPrefKeyAllowBackup(key)) {
+                        if (!key.equals(localOnlyKey) && isPrefKeyAllowBackup(key)) {
                             final Object value = prefJson.get(key);
                             if (value instanceof Integer) {
                                 edit.putInt(key, (Integer) value);

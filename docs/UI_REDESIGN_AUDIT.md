@@ -929,3 +929,21 @@ checks the barrier and ordering. The owner UI is deliberately not wired yet:
 root preference writers still require coordination and a change after the
 last check cannot undo publication. No migration, main merge, release or
 physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.7 — Serialized notebook preference changes
+
+The known DPKS folder picker now captures the original canonical selection
+and sends the requested change to an activity worker. The shared workspace
+monitor serializes validation and preference publication with journal and
+owner operations. Pending requests are rejected on lifecycle/access or
+selection changes; the UI thread never waits for the monitor. The typed
+AppSettings setter rejects DPKS calls outside the barrier; Markor behavior
+remains unchanged. The legacy JSON settings import preserves the local
+notebook key, like the encrypted migration preference restore already does.
+
+This slice covers the known picker and legacy settings import, not arbitrary
+external SharedPreferences writers, OS restore, or root changes after an
+operation already commits. The legacy JSON import still has its upstream
+process-exit behavior and is not a transactional migration. Root A→B→A
+session generation and production namespace activation remain to address.
+No main merge, release or physical QA. CI pending.

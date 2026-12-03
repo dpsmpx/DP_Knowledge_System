@@ -1139,4 +1139,6 @@
     <string name="knowledge_portable_pending_hash">Хеш журнала не совпадает с маркером восстановления. Файлы не изменены.</string>
     <string name="knowledge_portable_pending_ready">Полный журнал проверен: решений — %1$d. Маркер сохранён до включения новых маршрутов хранения. Файлы не изменены.</string>
     <string name="knowledge_portable_pending_unavailable">Не удалось проверить выбранный блокнот или прерванное восстановление. Файлы не изменены.</string>
+    <string name="knowledge_notebook_change_pending">Ожидание безопасной смены папки блокнота…</string>
+    <string name="knowledge_notebook_change_failed">Папка не изменена: запрос устарел или папка недоступна. Повторите попытку.</string>
 </resources>
