@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 
 /**
@@ -112,7 +113,7 @@ public final class KnowledgeLocalIndex {
         public final long modifiedAtMillis;
         public final long sizeBytes;
 
-        private SemanticHit(final String path, final String displayTitle, final int offset,
+        SemanticHit(final String path, final String displayTitle, final int offset,
                             final int length, final double similarity,
                             final long modified, final long size) {
             relativePath = path;
@@ -1143,7 +1144,7 @@ public final class KnowledgeLocalIndex {
             throw new IllegalArgumentException("Invalid result limit");
         }
         final int[] probes = KnowledgeEmbeddingLsh.probes(normalizedQuestion);
-        final Map<String, SemanticHit> best = new HashMap<>();
+        final SemanticTopK best = new SemanticTopK(limit);
         final SQLiteDatabase db = open();
         final boolean temporaryExclusion =
                 candidatePolicy == CandidatePolicy.DEDUP_SAMPLE_THEN_QUOTA;
@@ -1204,7 +1205,7 @@ public final class KnowledgeLocalIndex {
                 final int accepted = memoryDedup ? inMemorySeen.size() : sampled;
                 if (sampled == rawScanLimit || accepted == candidateBudget) {
                     // The raw scan or distinct-candidate limit is spent.
-                    return rankSemanticHits(best, limit);
+                    return best.ranked();
                 }
                 final int remaining = candidateBudget - accepted;
                 final int quota = (int) Math.max(1L, remaining / completedSources);
@@ -1271,15 +1272,53 @@ public final class KnowledgeLocalIndex {
                 db.close();
             }
         }
-        return rankSemanticHits(best, limit);
+        return best.ranked();
     }
 
-    private static List<SemanticHit> rankSemanticHits(final Map<String, SemanticHit> best,
-                                                      final int limit) {
-        final List<SemanticHit> ranked = new ArrayList<>(best.values());
-        ranked.sort(Comparator.comparingDouble((SemanticHit hit) -> hit.score).reversed()
-                .thenComparing(hit -> hit.relativePath));
-        return ranked.subList(0, Math.min(ranked.size(), limit));
+    /** Keep only the best K distinct paths. The worst retained rank can only
+     * improve: an evicted path can re-enter only with a strictly better rank.
+     * Equal scores on an already retained path keep its first passage.
+     * Cosine accumulation starts at +0, so its finite zero scores are +0.
+     */
+    static final class SemanticTopK {
+        private static final Comparator<SemanticHit> ORDER =
+                Comparator.comparingDouble((SemanticHit hit) -> hit.score).reversed()
+                        .thenComparing(hit -> hit.relativePath);
+        private final int limit;
+        private final Map<String, SemanticHit> byPath = new HashMap<>();
+        private final TreeSet<SemanticHit> ordered = new TreeSet<>(ORDER);
+
+        SemanticTopK(final int limit) {
+            if (limit < 1 || limit > 40) throw new IllegalArgumentException("Invalid result limit");
+            this.limit = limit;
+        }
+
+        boolean accepts(final String path, final double score) {
+            if (!Double.isFinite(score)) return false;
+            final SemanticHit previous = byPath.get(path);
+            if (previous != null) return score > previous.score;
+            if (ordered.size() < limit) return true;
+            final SemanticHit worst = ordered.last();
+            final int comparison = Double.compare(score, worst.score);
+            return comparison > 0
+                    || (comparison == 0 && path.compareTo(worst.relativePath) < 0);
+        }
+
+        void addAccepted(final SemanticHit hit) {
+            final SemanticHit previous = byPath.get(hit.relativePath);
+            if (previous != null) {
+                ordered.remove(previous);
+            } else if (ordered.size() == limit) {
+                final SemanticHit evicted = ordered.pollLast();
+                byPath.remove(evicted.relativePath);
+            }
+            byPath.put(hit.relativePath, hit);
+            ordered.add(hit);
+        }
+
+        List<SemanticHit> ranked() {
+            return new ArrayList<>(ordered);
+        }
     }
 
     /** Return the number of grouped SQL rows inspected in this pass, or -1
@@ -1293,7 +1332,7 @@ public final class KnowledgeLocalIndex {
                                                 final float[] normalizedQuestion,
                                                 final int candidateLimit,
                                                 final int[] excludedBuckets,
-                                                final Map<String, SemanticHit> best) {
+                                                final SemanticTopK best) {
         return appendSemanticCandidatesRange(db, buckets, modelKey, normalizedQuestion,
                 candidateLimit, excludedBuckets, null, null, best);
     }
@@ -1305,7 +1344,7 @@ public final class KnowledgeLocalIndex {
                                                      final int[] excludedBuckets,
                                                      final Integer minChunk,
                                                      final Integer maxChunk,
-                                                     final Map<String, SemanticHit> best) {
+                                                     final SemanticTopK best) {
         return appendSemanticCandidatesRange(db, buckets, modelKey, normalizedQuestion,
                 candidateLimit, excludedBuckets, minChunk, maxChunk, false, false,
                 null, 0, best);
@@ -1322,7 +1361,7 @@ public final class KnowledgeLocalIndex {
                                                      final boolean excludePreviouslyInspected,
                                                      final Set<String> inMemorySeen,
                                                      final int uniqueCap,
-                                                     final Map<String, SemanticHit> best) {
+                                                     final SemanticTopK best) {
         final StringBuilder placeholders = new StringBuilder();
         final int excluded = excludedBuckets == null ? 0 : excludedBuckets.length;
         final int ranged = (minChunk == null ? 0 : 1) + (maxChunk == null ? 0 : 1);
@@ -1402,9 +1441,8 @@ public final class KnowledgeLocalIndex {
                     continue;
                 }
                 final String path = c.getString(0);
-                final SemanticHit previous = best.get(path);
-                if (previous == null || score > previous.score) {
-                    best.put(path, new SemanticHit(path, c.getString(1), c.getInt(2),
+                if (best.accepts(path, score)) {
+                    best.addAccepted(new SemanticHit(path, c.getString(1), c.getInt(2),
                             c.getInt(3), score, c.getLong(5), c.getLong(6)));
                 }
                 if (reachedUniqueCap) break;
