@@ -3130,6 +3130,68 @@ def _validate_journal_text(content: str) -> dict:
         raise ValueError("Backup is not a complete replayable journal") from exc
 
 
+def portable_journal_validate(content: str, expected_sha256: str) -> str:
+    """Check exact complete journal bytes and replay without opening a workspace."""
+    info = _validate_journal_text(content)
+    if info["sha256"] != expected_sha256:
+        raise ValueError("Portable journal changed after authentication")
+    return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
+
+
+def portable_journal_install(workspace_dir: str, content: str, expected_sha256: str) -> str:
+    """Install only into a fresh scoped workspace; never replace any journal.
+
+    Internal primitive: caller must validate root mapping and coordinate
+    workspace activation, migration and other writers. No source notes,
+    derived SQLite, config or legacy owner marker are copied. A failure
+    after reservation may leave a blocked workspace requiring inspection.
+    """
+    import os
+    import re
+    from ksys.store.journal import journal_write_lock
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    workspace = Path(workspace_dir)
+    if (not workspace.is_absolute()
+            or workspace.parent.name != "knowledge_workspaces_v2"
+            or re.fullmatch(r"[0-9a-f]{64}", workspace.name) is None
+            or workspace.resolve() != workspace
+            or not workspace.parent.parent.is_dir()):
+        raise ValueError("Invalid fresh scoped workspace")
+    if os.path.lexists(workspace):
+        raise ValueError("Portable journal requires a fresh workspace")
+
+    # Stage complete bytes in the canonical private base, before reserving
+    # the destination. A hard link publishes the file without replacement.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=workspace.parent.parent,
+                                         prefix="workspace-journal-", suffix=".tmp",
+                                         delete=False) as target:
+            temporary = Path(target.name)
+            target.write(content.encode("utf-8"))
+            target.flush()
+            os.fsync(target.fileno())
+        workspace.parent.mkdir(exist_ok=True)
+        if workspace.parent.resolve() != workspace.parent:
+            raise ValueError("Scoped workspace parent changed")
+        workspace.mkdir()  # Exclusive reservation, including empty workspaces.
+        path = Workspace(workspace).journal_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with journal_write_lock(path):
+            if path.resolve() != path or os.path.lexists(path):
+                raise ValueError("Journal appeared during portable restore")
+            os.link(temporary, path)  # Atomic no-replace publication.
+            restored = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+            if restored["sha256"] != info["sha256"] or restored["head"] != info["head"]:
+                raise ValueError("Portable journal outcome requires inspection")
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return json.dumps(info, sort_keys=True)
+
+
 def journal_restore_preview(workspace_dir: str, content: str) -> str:
     info = _validate_journal_text(content)
     kb = _kb(workspace_dir)

@@ -482,6 +482,18 @@ public final class KnowledgePythonBridge {
         return invoke(context, "journal_restore_commit", workspace, text, expectedSha);
     }
 
+    /** Read-only complete-chain and authenticated-byte validation. */
+    static JSONObject portableJournalValidate(final Context context, final String text,
+            final String expectedSha) throws JSONException {
+        return invoke(context, "portable_journal_validate", text, expectedSha);
+    }
+
+    /** Internal primitive; activation and migration must be coordinated by caller. */
+    static JSONObject portableJournalInstall(final Context context, final String workspace,
+            final String text, final String expectedSha) throws JSONException {
+        return invoke(context, "portable_journal_install", workspace, text, expectedSha);
+    }
+
     private static JSONObject invoke(final Context context, final String method,
                                      final Object... arguments) throws JSONException {
         // Shared with the optional E5 SentencePiece bridge: Chaquopy may
@@ -515,7 +527,8 @@ public final class KnowledgePythonBridge {
                 || method.startsWith("accept_")
                 || "retract_decision".equals(method) || "revise_decision".equals(method)
                 || "split_decision".equals(method) || "merge_decisions".equals(method)
-                || "journal_restore_commit".equals(method);
+                || "journal_restore_commit".equals(method)
+                || "portable_journal_install".equals(method);
     }
 
     /** Keep the Java transport allowlist in step with the Python bridge responses. */

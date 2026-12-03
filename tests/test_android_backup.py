@@ -10,7 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "third_party" / "markor" / "app" / "src" / "main" / "python"))
 from ksys_android_bridge import (journal_export_info, journal_restore_preview, journal_restore_commit,
-                                 journal_recovery_inspect, journal_recovery_candidate)
+                                 journal_recovery_inspect, journal_recovery_candidate,
+                                 portable_journal_validate, portable_journal_install)
 from ksys.core.clock import FixedClock
 from ksys.store.kb import KnowledgeBase
 from ksys.store.workspace import Workspace
@@ -123,6 +124,84 @@ class BackupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not empty"):
             journal_restore_preview(str(target.root), self.original)
         self.assertEqual(b" \n", target.journal_path.read_bytes())
+
+    def _portable_target(self, key="a"):
+        return self.root / "knowledge_workspaces_v2" / (key * 64)
+
+    def test_portable_validation_is_read_only_and_install_preserves_exact_bytes(self):
+        import hashlib
+        target = self._portable_target()
+        expected = hashlib.sha256(self.original.encode("utf-8")).hexdigest()
+        info = json.loads(portable_journal_validate(self.original, expected))
+        self.assertFalse(target.parent.exists())
+        self.assertEqual("dpksys.backup.v1", info["protocol"])
+        result = json.loads(portable_journal_install(str(target), self.original, expected))
+        self.assertEqual(info, result)
+        self.assertEqual(self.original.encode("utf-8"), Workspace(target).journal_path.read_bytes())
+        self.assertFalse(Workspace(target).config_path.exists())
+        self.assertFalse(Workspace(target).db_path.exists())
+        self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
+        with self.assertRaises(ValueError):
+            portable_journal_install(str(target), self.original, expected)
+        self.assertEqual(self.original.encode("utf-8"), Workspace(target).journal_path.read_bytes())
+
+    def test_portable_install_refuses_invalid_chain_or_hash_before_reservation(self):
+        import hashlib
+        target = self._portable_target()
+        for content, expected in ((self.original, "0" * 64),
+                                  (self.original.rstrip("\n"), hashlib.sha256(
+                                      self.original.rstrip("\n").encode()).hexdigest()),
+                                  (self.original + "{", hashlib.sha256(
+                                      (self.original + "{").encode()).hexdigest())):
+            with self.subTest(content_length=len(content)), self.assertRaises(ValueError):
+                portable_journal_install(str(target), content, expected)
+            self.assertFalse(target.parent.exists())
+        from ksys.store.journal import Journal
+        Journal(self.source.journal_path, FixedClock()).append("accept", {"invalid": "synthetic"})
+        bad = self.source.journal_path.read_text(encoding="utf-8")
+        with self.assertRaises(ValueError):
+            portable_journal_install(str(target), bad, hashlib.sha256(bad.encode()).hexdigest())
+        self.assertFalse(target.parent.exists())
+
+    def test_portable_install_rejects_existing_empty_workspace_and_wrong_route(self):
+        import hashlib
+        expected = hashlib.sha256(self.original.encode()).hexdigest()
+        target = self._portable_target()
+        target.mkdir(parents=True)
+        for path in (target, self.root / "legacy", target.parent / "invalid"):
+            with self.subTest(path=path.name), self.assertRaises(ValueError):
+                portable_journal_install(str(path), self.original, expected)
+        self.assertEqual([], list(target.iterdir()))
+        self.assertFalse((self.root / "legacy").exists())
+
+    def test_portable_install_never_replaces_journal_created_during_reservation(self):
+        import hashlib
+        from unittest.mock import patch
+        target = self._portable_target()
+        expected = hashlib.sha256(self.original.encode()).hexdigest()
+        path = Workspace(target).journal_path
+        def competing_link(source, destination):
+            self.assertEqual(path, destination)
+            destination.write_bytes(b"competing journal")
+            raise FileExistsError("already exists")
+        with patch("os.link", side_effect=competing_link), self.assertRaises(FileExistsError):
+            portable_journal_install(str(target), self.original, expected)
+        self.assertEqual(b"competing journal", path.read_bytes())
+        self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
+
+    def test_portable_install_refuses_redirected_namespace(self):
+        import hashlib
+        target = self._portable_target()
+        outside = self.root / "outside"
+        outside.mkdir()
+        try:
+            target.parent.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink unavailable")
+        with self.assertRaises(ValueError):
+            portable_journal_install(str(target), self.original,
+                                     hashlib.sha256(self.original.encode()).hexdigest())
+        self.assertEqual([], list(outside.iterdir()))
 
     def test_rejects_tampered_backup(self):
         tampered = self.original.replace('"actor":"human:me"', '"actor":"intruder"')

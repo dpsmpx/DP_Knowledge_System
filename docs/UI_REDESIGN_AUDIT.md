@@ -677,3 +677,28 @@ Multi-vault full migration requires an explicit mapping for every included
 vault; a single-vault codec must never be sold as a complete backup.
 Three added JVM methods cover codec and read-only mapping; CI/device QA
 pending. No main merge or release.
+
+## Slice 6c.3b.2b.2b — Complete-chain validation and fresh journal installation
+
+Added read-only Python portable_journal_validate using the existing complete
+hash-chain and semantic replay gate, bound to the authenticated SHA-256.
+Unlike the legacy restore preview it never opens or initializes a workspace.
+The isolated portable_journal_install primitive revalidates the bytes,
+requires a canonical digest-named scoped destination, stages and file-syncs
+the complete journal, reserves the fresh workspace exclusively and publishes
+the journal through a no-replace hard link under the existing journal lock.
+Readback checks the exact hash and head; no derived SQLite/config or note
+writes. Existing empty workspaces are refused as well. A failed operation
+after reservation may leave a blocked workspace; no automatic removal or
+retry and no guarantee of directory-entry durability across power loss.
+
+Java bridge uses the existing backup protocol and serializes the new write
+method with other journal mutations. Five synthetic Python tests cover
+validation, round trip, bad chain/hash, existing/invalid routes, redirects
+and a competing journal; JVM transport regression covers the classification.
+This is an internal primitive only, not a finished user-facing restore.
+The caller still must bind the SAF selection to the local canonical root,
+read staged bytes strictly as UTF-8, enforce explicit confirmation and
+coordinate workspace activation/migration/writes. No production call site
+enabled, no legacy data moved, no multi-vault format, main merge or release.
+CI and device QA pending.
