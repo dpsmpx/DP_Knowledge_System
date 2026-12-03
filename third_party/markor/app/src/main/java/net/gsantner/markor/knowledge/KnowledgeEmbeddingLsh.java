@@ -15,6 +15,8 @@ public final class KnowledgeEmbeddingLsh {
     public static final int PROBES = TABLES * (BITS + 1);
     private static final int SAMPLES_PER_PLANE = 24;
     private static final int SIGNATURES_PER_TABLE = 1 << BITS;
+    // Projection hashes depend only on table/plane/sample, never on a model.
+    private static final int[] PROJECTION_HASHES = projectionHashes();
 
     private KnowledgeEmbeddingLsh() {
     }
@@ -25,13 +27,13 @@ public final class KnowledgeEmbeddingLsh {
             throw new IllegalArgumentException("Invalid LSH source vector");
         }
         final int[] result = new int[TABLES];
+        int position = 0;
         for (int table = 0; table < TABLES; table++) {
             int signature = 0;
             for (int bit = 0; bit < BITS; bit++) {
                 double projection = 0;
                 for (int sample = 0; sample < SAMPLES_PER_PLANE; sample++) {
-                    final int hash = mix(0x9e3779b9 * (table + 1)
-                            ^ 0x85ebca6b * (bit + 1) ^ 0xc2b2ae35 * (sample + 1));
+                    final int hash = PROJECTION_HASHES[position++];
                     final int coordinate = (hash & 0x7fffffff) % normalized.length;
                     projection += ((hash & 0x80000000) == 0 ? 1 : -1)
                             * normalized[coordinate];
@@ -59,6 +61,20 @@ public final class KnowledgeEmbeddingLsh {
             }
         }
         return result;
+    }
+
+    private static int[] projectionHashes() {
+        final int[] hashes = new int[TABLES * BITS * SAMPLES_PER_PLANE];
+        int position = 0;
+        for (int table = 0; table < TABLES; table++) {
+            for (int bit = 0; bit < BITS; bit++) {
+                for (int sample = 0; sample < SAMPLES_PER_PLANE; sample++) {
+                    hashes[position++] = mix(0x9e3779b9 * (table + 1)
+                            ^ 0x85ebca6b * (bit + 1) ^ 0xc2b2ae35 * (sample + 1));
+                }
+            }
+        }
+        return hashes;
     }
 
     private static int mix(int x) {
