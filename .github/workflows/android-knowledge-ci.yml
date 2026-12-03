@@ -44,6 +44,16 @@ jobs:
           distribution: temurin
           java-version: '21'
           problem-matcher: true
+          # Reuse Gradle dependency/wrapper caches across compatible PR runs.
+          # The official action scopes caches to GitHub's branch/PR rules.
+          cache: gradle
+          cache-dependency-path: |
+            third_party/markor/**/*.gradle
+            third_party/markor/**/*.gradle.kts
+            third_party/markor/**/gradle.properties
+            third_party/markor/gradle/wrapper/gradle-wrapper.properties
+            third_party/markor/**/libs.versions.toml
+            third_party/markor/**/gradle.lockfile
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
