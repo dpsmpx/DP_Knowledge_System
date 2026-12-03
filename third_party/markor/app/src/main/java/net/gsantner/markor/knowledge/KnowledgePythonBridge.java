@@ -506,6 +506,11 @@ public final class KnowledgePythonBridge {
         return invoke(context, "portable_journal_prepare_coordinated", workspace, text, expectedSha, packageSha);
     }
 
+    static JSONObject portableJournalRepairCoordinated(final Context context, final String workspace,
+            final String text, final String expectedSha, final String packageSha) throws JSONException {
+        return invoke(context, "portable_journal_repair_coordinated", workspace, text, expectedSha, packageSha);
+    }
+
     static JSONObject portableRestorePendingInspect(final Context context, final String workspace)
             throws JSONException {
         return invoke(context, "portable_restore_pending_inspect", workspace);
@@ -558,6 +563,8 @@ public final class KnowledgePythonBridge {
                 || "split_decision".equals(method) || "merge_decisions".equals(method)
                 || "journal_restore_commit".equals(method)
                 || "portable_journal_install".equals(method)
+                || "portable_journal_prepare_coordinated".equals(method)
+                || "portable_journal_repair_coordinated".equals(method)
                 || "portable_restore_pending_finish".equals(method);
     }
 

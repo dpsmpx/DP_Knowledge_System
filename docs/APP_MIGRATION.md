@@ -198,3 +198,12 @@ mixed restore после записи точного package-bound marker. Пр�
 конфликтующий журнал и перенаправленные пути блокируют восстановление.
 Маркер не снимается. Это внутренний primitive: Java preflight, явное
 подтверждение UI, mixed finish, DB/settings и device QA ещё не реализованы.
+
+Срез 6c.3b.2b.4c.4d.2: Android pending preflight различает missing/complete journal;
+missing допустим лишь при точном marker и ожидаемом пустом layout, включая
+штатный lock. Оба состояния сохраняются в preview; изменение до подтверждения
+отклоняется. Worker resume проверяет root/epoch/access, package и все конфликты,
+вызывает repair через сериализованный Java bridge, сверяет protocol/SHA/head/count
+и повторяет полный preflight. После repair разрешён только переход missing → complete,
+остальные параметры неизменны. Далее штатная exclusive file phase; marker сохраняется.
+UI и mixed finish не включены, DB/settings deferred, device QA требуется.

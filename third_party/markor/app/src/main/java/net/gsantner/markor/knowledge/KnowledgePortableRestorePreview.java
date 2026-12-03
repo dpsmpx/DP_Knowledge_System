@@ -27,6 +27,7 @@ final class KnowledgePortableRestorePreview {
     final String workspace;
     final long selectionEpoch;
     final boolean pending;
+    final boolean missingJournal;
     final String packageSha;
 
     private KnowledgePortableRestorePreview(final String rootKey,
@@ -35,6 +36,7 @@ final class KnowledgePortableRestorePreview {
             final KnowledgePortablePrivatePlan privateData, final KnowledgePortableSourceReport sources,
             final boolean pending) {
         this.pending = pending;
+        this.missingJournal = plan.missingJournal;
         this.packageSha = plan.packageSha;
         this.selectionEpoch = selectionEpoch;
         this.rootKey = rootKey;
@@ -109,7 +111,19 @@ final class KnowledgePortableRestorePreview {
         final KnowledgePortableRestorePreview current = pending
                 ? inspectPending(context, verified, destination, rootKey, selectionEpoch)
                 : inspect(context, verified, destination, rootKey, selectionEpoch);
-        if (!workspace.equals(current.workspace) || !head.equals(current.head)
+        requireSame(current, missingJournal);
+    }
+
+    /** Only the explicitly repaired journal state may change. */
+    void requireAfterRepair(final KnowledgePortableRestorePreview current) throws IOException {
+        if (!pending || !missingJournal) throw new IOException("Missing journal confirmation required");
+        requireSame(current, false);
+    }
+
+    private void requireSame(final KnowledgePortableRestorePreview current,
+            final boolean expectedMissing) throws IOException {
+        if (!rootKey.equals(current.rootKey) || selectionEpoch != current.selectionEpoch
+                || expectedMissing != current.missingJournal || !workspace.equals(current.workspace) || !head.equals(current.head)
                 || count != current.count || !journalSha256.equals(current.journalSha256)
                 || pending != current.pending || !packageSha.equals(current.packageSha)) {
             throw new IOException("Portable restore preview changed");

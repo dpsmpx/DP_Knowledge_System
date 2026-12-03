@@ -18,9 +18,12 @@ final class KnowledgePortableWorkspacePlan {
     private final long selectionEpoch;
     private final boolean pending;
     final String packageSha;
+    final boolean missingJournal;
 
     private KnowledgePortableWorkspacePlan(final String workspace, final String hash,
-            final String rootKey, final long selectionEpoch, final boolean pending, final String packageSha) {
+            final String rootKey, final long selectionEpoch, final boolean pending, final String packageSha,
+            final boolean missingJournal) {
+        this.missingJournal = missingJournal;
         this.pending = pending;
         this.packageSha = packageSha;
         this.selectionEpoch = selectionEpoch;
@@ -36,7 +39,7 @@ final class KnowledgePortableWorkspacePlan {
     }
 
     /** Reconstruct only from a freshly authenticated package and a matching
-     * blocked destination. A missing or corrupt installed journal is refused. */
+     * blocked destination. A missing journal is allowed only in an exact early-reservation layout. */
     static KnowledgePortableWorkspacePlan inspectPending(
             final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey, final long expectedEpoch) throws IOException {
@@ -76,22 +79,27 @@ final class KnowledgePortableWorkspacePlan {
         final File source = verified.stagedFile(journal);
         final String hash = checkHash(source, journal.bytes);
         if (!hash.equals(journal.sha256)) throw new IOException("Staged journal changed");
+        boolean missingJournal = false;
         if (pending) {
             final File scoped = KnowledgeWorkspaceRoute.pendingRecoveryPath(privateDirectory, selectedRoot);
             if (!workspace.equals(scoped.getAbsolutePath())) throw new IOException("Pending route changed");
             final File marker = new File(scoped.getParentFile(),
                     scoped.getName() + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
             KnowledgePortableRestoreFiles.requireMarker(marker, hash, packageSha);
-            if (!KnowledgePortableNotebookPlan.matches(new File(scoped, "data/formal/journal.jsonl"),
-                    journal, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch))) {
-                throw new IOException("Installed pending journal missing or changed");
+            final File installed = new File(scoped, "data/formal/journal.jsonl");
+            if (!present(installed)) {
+                requireEarlyLayout(scoped);
+                missingJournal = true;
+            } else if (!KnowledgePortableNotebookPlan.matches(installed, journal,
+                    () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch))) {
+                throw new IOException("Installed pending journal changed");
             }
             KnowledgePortableRestoreFiles.requireMarker(marker, hash, packageSha);
         } else if (!workspace.equals(session.requirePath(selectedRoot)) || new File(workspace).exists()) {
             throw new IOException("Destination changed during inspection");
         }
         requireEpoch(expectedEpoch);
-        return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey, expectedEpoch, pending, packageSha);
+        return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey, expectedEpoch, pending, packageSha, missingJournal);
     }
 
     void recheck(final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
@@ -99,8 +107,44 @@ final class KnowledgePortableWorkspacePlan {
         final KnowledgePortableWorkspacePlan current =
                 inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending);
         if (!workspace.equals(current.workspace) || !journalSha256.equals(current.journalSha256)
-                || !packageSha.equals(current.packageSha)) {
+                || missingJournal != current.missingJournal || !packageSha.equals(current.packageSha)) {
             throw new IOException("Portable workspace preview changed");
+        }
+    }
+
+    // File.exists alone hides dangling links and unreadable parent listings.
+    private static boolean present(final File file) throws IOException {
+        if (!file.equals(file.getCanonicalFile())) throw new IOException("Pending path redirected");
+        final File parent = file.getParentFile();
+        if (parent == null) throw new IOException("Pending parent unavailable");
+        if (!parent.exists()) return false;
+        final String[] names = parent.list();
+        if (names == null) throw new IOException("Pending parent unavailable");
+        final boolean listed = java.util.Arrays.asList(names).contains(file.getName());
+        if (listed != file.exists()) throw new IOException("Pending path unavailable or changed");
+        return listed;
+    }
+
+    private static void requireEarlyLayout(final File scoped) throws IOException {
+        final File data = new File(scoped, "data");
+        final File formal = new File(data, "formal");
+        final File lock = new File(formal, ".journal.jsonl.lock");
+        requireOnly(scoped, "data");
+        requireOnly(data, "formal");
+        requireOnly(formal, lock.getName());
+        if (present(lock) && (!lock.isFile() || lock.length() != 0)) {
+            throw new IOException("Invalid pending journal lock");
+        }
+    }
+
+    private static void requireOnly(final File directory, final String allowed) throws IOException {
+        if (!present(directory)) return;
+        final String[] names = directory.list();
+        if (names == null || !directory.isDirectory()) throw new IOException("Invalid pending directory");
+        for (String name : names) {
+            if (!allowed.equals(name) || !present(new File(directory, name))) {
+                throw new IOException("Unexpected pending workspace contents");
+            }
         }
     }
 

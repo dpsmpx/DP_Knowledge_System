@@ -66,6 +66,7 @@ public class KnowledgePortablePendingPlanTest {
         KnowledgePortableWorkspacePlan plan = inspect(verified);
         assertEquals(scoped.getAbsolutePath(), plan.workspace);
         assertEquals(sha, plan.journalSha256);
+        assertFalse(plan.missingJournal);
         plan.recheck(verified, base, root);
         assertArrayEquals(before, Files.readAllBytes(marker.toPath()));
         assertEquals(KnowledgeWorkspaceRoute.Status.RESTORE_PENDING,
@@ -81,15 +82,48 @@ public class KnowledgePortablePendingPlanTest {
         assertTrue(marker.exists());
     }
 
-    @Test public void missingChangedJournalAndLegacyMarkerStayBlocked() throws Exception {
+    @Test public void changedJournalAndLegacyMarkerStayBlocked() throws Exception {
         fixture();
         Files.write(installed.toPath(), new byte[]{9});
         reject(verified);
         assertTrue(installed.delete());
-        reject(verified);
+        assertTrue(inspect(verified).missingJournal);
         Files.write(installed.toPath(), Files.readAllBytes(new File(stage, journal.path).toPath()));
         Files.write(marker.toPath(), sha.getBytes(StandardCharsets.US_ASCII));
         reject(verified);
         assertTrue(marker.exists());
+    }
+
+    @Test public void earlyMissingPlanDoesNotCreateFilesAndRejectsChangedState() throws Exception {
+        fixture();
+        assertTrue(installed.delete());
+        assertTrue(installed.getParentFile().delete());
+        assertTrue(new File(scoped, "data").delete());
+        assertTrue(scoped.delete());
+        final KnowledgePortableWorkspacePlan plan = inspect(verified);
+        assertTrue(plan.missingJournal);
+        plan.recheck(verified, base, root);
+        assertFalse(scoped.exists());
+        assertTrue(installed.getParentFile().mkdirs());
+        Files.write(installed.toPath(), Files.readAllBytes(new File(stage, journal.path).toPath()));
+        try { plan.recheck(verified, base, root); fail("Changed publication accepted"); }
+        catch (IOException expected) { }
+        assertFalse(inspect(verified).missingJournal);
+    }
+
+    @Test public void earlyMissingPlanRefusesUnexpectedContentsAndNonemptyLock() throws Exception {
+        fixture();
+        assertTrue(installed.delete());
+        final File extra = new File(scoped, "ks.json");
+        Files.write(extra.toPath(), new byte[]{1});
+        reject(verified);
+        assertTrue(extra.delete());
+        final File lock = new File(installed.getParentFile(), ".journal.jsonl.lock");
+        Files.write(lock.toPath(), new byte[]{1});
+        reject(verified);
+        assertTrue(lock.delete());
+        assertTrue(lock.createNewFile());
+        assertTrue(inspect(verified).missingJournal);
+        assertFalse(installed.exists());
     }
 }

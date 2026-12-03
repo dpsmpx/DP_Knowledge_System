@@ -4,11 +4,13 @@ package net.gsantner.markor.knowledge;
 import android.content.Context;
 import android.net.Uri;
 import org.json.JSONException;
+import org.json.JSONObject;
+import java.io.File;
 import java.io.IOException;
 
 /** Restart recovery entry point. Caller must freshly authenticate the ZIP,
  * obtain a new root/epoch and display the pending preview before confirmation.
- * No journal repair, deletion, settings application or activation. */
+ * Repairs missing journal publication only; no deletion, settings or activation. */
 final class KnowledgePortableRestoreResume {
     private KnowledgePortableRestoreResume() { }
 
@@ -31,7 +33,32 @@ final class KnowledgePortableRestoreResume {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             preview.recheck(context, verified, destination);
-            return KnowledgePortableRestoreFiles.install(context, verified, destination, preview,
+            if (preview.notebook.conflicts != 0 || preview.privateData.conflicts != 0) {
+                throw new IOException("Restore conflicts require resolution");
+            }
+            KnowledgePortableRestorePreview ready = preview;
+            if (preview.missingJournal) {
+                final String text = KnowledgePortableJournalText.read(verified, preview.journalSha256);
+                final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
+                if (!preview.workspace.equals(KnowledgeWorkspaceRoute.pendingRecoveryPath(
+                        context.getNoBackupFilesDir(), root).getAbsolutePath())) {
+                    throw new IOException("Pending restore route changed");
+                }
+                final JSONObject result = KnowledgePythonBridge.portableJournalRepairCoordinated(
+                        context, preview.workspace, text, preview.journalSha256, confirmedPackageSha);
+                KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
+                if (!"dpksys.backup.v1".equals(result.getString("protocol"))
+                        || !"coordinated_pending".equals(result.getString("status"))
+                        || !preview.journalSha256.equals(result.getString("sha256"))
+                        || !preview.head.equals(result.getString("head"))
+                        || preview.count != result.getInt("count")
+                        || !confirmedPackageSha.equals(result.getString("package_sha256"))) {
+                    throw new IOException("Repaired journal outcome requires inspection");
+                }
+                ready = inspect(context, verified, destination, preview.rootKey, preview.selectionEpoch);
+                preview.requireAfterRepair(ready);
+            }
+            return KnowledgePortableRestoreFiles.install(context, verified, destination, ready,
                     confirmedPackageSha, confirmed, access);
         }
     }
