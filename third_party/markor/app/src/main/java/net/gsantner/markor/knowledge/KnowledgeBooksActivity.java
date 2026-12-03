@@ -29,6 +29,7 @@ import android.widget.TextView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.PopupMenu;
 
 import net.gsantner.markor.activity.MarkorBaseActivity;
 import net.gsantner.markor.model.AppSettings;
@@ -75,13 +76,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private TextView resultsStatus;
     private TextView collectionStatus;
     private TextView bookTitle;
-    private TextView readingPosition;
-    private TextView readThroughPosition;
-    private TextView epubTocCoverage;
-    private TextView epubPageCoverage;
+    private String readingPosition = "";
+    private String readThroughPosition = "";
     private Button resumeButton;
-    private Button epubTocButton;
-    private Button epubPagesButton;
     private Button previousPassages;
     private Button nextPassages;
     private Button previousCollection;
@@ -159,10 +156,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 KnowledgeBookQuestionEvidence.MAX_QUESTION_CHARS)});
         collectionQuery.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         collectionControls.addView(collectionQuery, new LinearLayout.LayoutParams(0, -2, 1));
-        collectionControls.addView(button("Найти", this::searchCollection));
+        collectionControls.addView(menuButton("Поиск…",
+                anchor -> showSearchModes(anchor, true)));
         shelf.addView(collectionControls);
-        shelf.addView(button("По вопросу: лучший фрагмент из каждой книги (без ИИ)",
-                this::searchCollectionQuestion));
         status = label("Выберите книгу для чтения и поиска.", 14);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         shelf.addView(status);
@@ -181,31 +177,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         reader.addView(button("Назад к книгам", this::showShelf));
         bookTitle = label("", 20);
         reader.addView(bookTitle);
-        reader.addView(button("Библиографическая карточка", this::showBibliography));
-        reader.addView(button("Заметки и аннотации по этой книге", this::showRelatedNotes));
-        reader.addView(button("Разделы книги · перейти", this::showSections));
-        epubTocButton = button("Оглавление EPUB · перейти", this::showEpubToc);
-        epubTocButton.setVisibility(View.GONE);
-        reader.addView(epubTocButton);
-        epubTocCoverage = label("", 13);
-        epubTocCoverage.setVisibility(View.GONE);
-        reader.addView(epubTocCoverage);
-        epubPagesButton = button("Метки страниц EPUB · перейти", this::showEpubPages);
-        epubPagesButton.setVisibility(View.GONE);
-        reader.addView(epubPagesButton);
-        epubPageCoverage = label("", 13);
-        epubPageCoverage.setVisibility(View.GONE);
-        reader.addView(epubPageCoverage);
-        reader.addView(button("Создать шаблон конспекта по разделам", this::showStudyOutline));
-        readingPosition = label("", 13);
-        reader.addView(readingPosition);
-        resumeButton = button("Продолжить с последнего фрагмента", this::resumeReading);
+        final LinearLayout readerControls = new LinearLayout(this);
+        readerControls.setOrientation(LinearLayout.HORIZONTAL);
+        resumeButton = button("Продолжить чтение", this::resumeReading);
         resumeButton.setEnabled(false);
-        reader.addView(resumeButton);
-        readThroughPosition = label("", 13);
-        reader.addView(readThroughPosition);
-        reader.addView(button("Прогресс чтения…", this::showReadThroughActions));
-        reader.addView(button("Закладки этой книги", this::showBookmarks));
+        readerControls.addView(resumeButton, new LinearLayout.LayoutParams(0, -2, 1));
+        readerControls.addView(menuButton("Навигация и инструменты…", this::showReaderTools),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        reader.addView(readerControls);
         query = new EditText(this);
         query.setSingleLine(true);
         query.setHint("Слова или вопрос по этой книге");
@@ -223,10 +202,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 }
             }
         });
-        reader.addView(query);
-        reader.addView(button("Поиск по книге", this::search));
-        reader.addView(button("Подобрать фрагменты по вопросу (без ИИ)",
-                this::searchQuestionEvidence));
+        final LinearLayout readerSearch = new LinearLayout(this);
+        readerSearch.setOrientation(LinearLayout.HORIZONTAL);
+        readerSearch.addView(query, new LinearLayout.LayoutParams(0, -2, 1));
+        readerSearch.addView(menuButton("Поиск…", anchor -> showSearchModes(anchor, false)));
+        reader.addView(readerSearch);
         evidenceWorksheetButton = button("Создать рабочий лист по вопросу (до 5 ссылок)",
                 this::chooseQuestionWorksheetDestination);
         evidenceWorksheetButton.setEnabled(false);
@@ -450,15 +430,6 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 }, opened -> {
                     selected = book;
                     extracted = opened.text;
-                    epubTocButton.setVisibility(opened.text.toc.isEmpty() ? View.GONE : View.VISIBLE);
-                    epubTocCoverage.setVisibility("epub".equals(book.extension)
-                            ? View.VISIBLE : View.GONE);
-                    epubTocCoverage.setText(epubTocCoverageLabel(opened.text));
-                    epubPagesButton.setVisibility(opened.text.publisherPages.isEmpty()
-                            ? View.GONE : View.VISIBLE);
-                    epubPageCoverage.setVisibility("epub".equals(book.extension)
-                            ? View.VISIBLE : View.GONE);
-                    epubPageCoverage.setText(epubPageCoverageLabel(opened.text));
                     bookTitle.setText(book.title);
                     query.setText("");
                     updateReadingPosition(book, opened.text);
@@ -468,6 +439,61 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     showPassagesPage("", 0);
                     if (opened.linkedPassage != null) showPassage(book, opened.linkedPassage);
                 });
+    }
+
+    private void showSearchModes(final View anchor, final boolean wholeCollection) {
+        if (busy || isAppAccessLocked()) return;
+        final PopupMenu menu = new PopupMenu(this, anchor);
+        addAction(menu, wholeCollection ? "Буквальный поиск по коллекции" : "Буквальный поиск по книге",
+                wholeCollection ? this::searchCollection : this::search);
+        addAction(menu, "Подобрать фрагменты по вопросу (без ИИ)",
+                wholeCollection ? this::searchCollectionQuestion : this::searchQuestionEvidence);
+        menu.show();
+    }
+
+    private void showReaderTools(final View anchor) {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        final PopupMenu menu = new PopupMenu(this, anchor);
+        addAction(menu, "Разделы книги · перейти", this::showSections);
+        if (!extracted.toc.isEmpty()) {
+            addAction(menu, "Оглавление EPUB · перейти", this::showEpubToc);
+        }
+        if (!extracted.publisherPages.isEmpty()) {
+            addAction(menu, "Метки страниц EPUB · перейти", this::showEpubPages);
+        }
+        addAction(menu, "Закладки этой книги", this::showBookmarks);
+        addAction(menu, "Прогресс чтения…", this::showReadThroughActions);
+        addAction(menu, "Статус чтения и навигации", this::showReaderStatus);
+        addAction(menu, "Библиографическая карточка", this::showBibliography);
+        addAction(menu, "Заметки и аннотации по этой книге", this::showRelatedNotes);
+        addAction(menu, "Создать шаблон конспекта по разделам", this::showStudyOutline);
+        menu.show();
+    }
+
+    private void showReaderStatus() {
+        if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
+        String message = readingPosition + "\n\n" + readThroughPosition;
+        if ("epub".equals(selected.extension)) {
+            message += "\n\n" + epubTocCoverageLabel(extracted)
+                    + "\n" + epubPageCoverageLabel(extracted);
+        }
+        new AlertDialog.Builder(this).setTitle("Статус чтения и навигации")
+                .setMessage(message).setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    private void addAction(final PopupMenu menu, final String title, final Runnable action) {
+        menu.getMenu().add(title).setOnMenuItemClickListener(item -> {
+            if (!busy && !isAppAccessLocked()) action.run();
+            return true;
+        });
+    }
+
+    private Button menuButton(final String title, final java.util.function.Consumer<View> action) {
+        final Button result = new Button(this);
+        result.setText(title);
+        result.setMinHeight(dp(48));
+        result.setOnClickListener(action::accept);
+        return result;
     }
 
     private void search() {
@@ -1145,20 +1171,20 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         final KnowledgeBookText.Passage passage = savedReadingPassage(book, text);
         resumeButton.setEnabled(passage != null);
         if (passage == null) {
-            readingPosition.setText("Место чтения ещё не сохранено. Откройте фрагмент.");
+            readingPosition = "Место чтения ещё не сохранено. Откройте фрагмент.";
         } else {
-            readingPosition.setText("Последний открытый фрагмент: " + passage.section
+            readingPosition = "Последний открытый фрагмент: " + passage.section
                     + " · " + passage.unit + " " + passage.number
-                    + ". Это не отметка об освоении или прочтении всей книги.");
+                    + ". Это не отметка об освоении или прочтении всей книги.";
         }
         final KnowledgeBookReadThrough.Checked marked = savedReadThrough(book, text);
         if (marked == null) {
-            readThroughPosition.setText("Действительной ручной отметки прочтения пока нет.");
+            readThroughPosition = "Действительной ручной отметки прочтения пока нет.";
         } else {
-            readThroughPosition.setText("Отмечено прочитанным вручную до фрагмента "
+            readThroughPosition = "Отмечено прочитанным вручную до фрагмента "
                     + marked.ordinal + " из " + marked.total + ": "
                     + marked.passage.section + ". Это счёт извлечённых фрагментов, "
-                    + "не страниц и не освоенных знаний.");
+                    + "не страниц и не освоенных знаний.";
         }
     }
 
