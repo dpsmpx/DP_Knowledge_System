@@ -207,6 +207,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         inventory = null;
         execute("Создание ZIP с контрольными суммами…", () -> {
             try {
+                KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(getNoBackupFilesDir());
+                for (final KnowledgeMigrationPackage.Source source : sources) {
+                    KnowledgeWorkspaceMigrationGuard.requirePortablePath(source.path);
+                }
                 final byte[] prefs = KnowledgeMigrationPreferences.snapshot(this);
                 try (OutputStream out = getContentResolver().openOutputStream(destination, "w")) {
                     if (out == null) throw new IOException("Cannot open SAF export destination");

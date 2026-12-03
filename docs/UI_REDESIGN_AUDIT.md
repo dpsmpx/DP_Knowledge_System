@@ -626,3 +626,29 @@ the feature, coordinate all workspace activation and writes (including
 legacy writers and journal import/export) with the confirmation flow and
 switch every call site together. No new folder picker, storage migration,
 main merge or release. Android CI and physical-device QA pending.
+
+## Slice 6c.3b.2b.1 — Pinned workspace session and migration interlock (2026-12-03)
+
+Full migration v1 inventories the entire no-backup directory and restores
+files by relative name, while notebook destination is a separately chosen
+SAF tree. Root digests are device/path-dependent: copying the owner marker
+or namespaced directory unchanged can orphan or misassociate journals.
+
+A new immutable session captures the canonical root, route and workspace
+path; subsequent access rejects a changed selected root or route instead
+of following a new journal. No directories are created and no binding
+is inferred. Tests exercise aliases, stale roots, unbound legacy data,
+route transitions and removed markers.
+
+Full migration v1 now refuses owner/namespace layouts and corresponding
+archive paths before restore preview or installation, with another check
+after preference validation and before installation. Export inventory
+and final export check the layout; temporary owner staging entries at
+the no-backup root are excluded. Existing legacy layout and ordinary
+notebook filenames remain supported. No archive-format change and no
+silent omission of authoritative namespaced data: full migration must
+remain blocked for such layouts until authenticated root remapping exists.
+This is a preflight, not a lock; future activation must serialize with
+migration and journal writes. The session is not wired into Hub/editor
+yet; all existing workspace callers retain their original routes. No
+folder switching UI, main merge, release or device QA. CI pending.

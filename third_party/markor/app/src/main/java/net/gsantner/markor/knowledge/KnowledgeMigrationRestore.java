@@ -48,6 +48,7 @@ public final class KnowledgeMigrationRestore {
     public static Preview inspect(final Context context,
                                   final KnowledgeMigrationPackage.Verified verified,
                                   final Uri selectedFolder) throws IOException {
+        requireWorkspaceCompatibility(context, verified);
         final DocumentFile notebook = DocumentFile.fromTreeUri(context, selectedFolder);
         if (notebook == null || !notebook.isDirectory() || !notebook.canWrite()) {
             throw new IOException("Choose a writable SAF notebook folder");
@@ -122,6 +123,7 @@ public final class KnowledgeMigrationRestore {
                                  final KnowledgeMigrationPackage.Verified verified,
                                  final Uri selectedFolder, final char[] migrationPassword)
             throws IOException, GeneralSecurityException {
+        requireWorkspaceCompatibility(context, verified);
         final DocumentFile notebook = DocumentFile.fromTreeUri(context, selectedFolder);
         if (notebook == null || !notebook.isDirectory()) {
             throw new IOException("Choose a writable SAF notebook folder");
@@ -148,6 +150,7 @@ public final class KnowledgeMigrationRestore {
         }
         if (preferences == null) throw new IOException("Missing migration settings");
 
+        requireWorkspaceCompatibility(context, verified);
         int installed = 0;
         int skipped = 0;
         for (final KnowledgeMigrationPackage.Entry entry : verified.entries) {
@@ -175,6 +178,14 @@ public final class KnowledgeMigrationRestore {
         }
         final int applied = KnowledgeMigrationPreferences.restore(context, preferences);
         return new Result(installed, skipped, applied);
+    }
+
+    private static void requireWorkspaceCompatibility(final Context context,
+            final KnowledgeMigrationPackage.Verified verified) throws IOException {
+        KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(context.getNoBackupFilesDir());
+        for (final KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            KnowledgeWorkspaceMigrationGuard.requirePortablePath(entry.path);
+        }
     }
 
     private static File privateTarget(final Context context,

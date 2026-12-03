@@ -918,3 +918,27 @@ class RedesignTests(unittest.TestCase):
             self.assertNotIn(forbidden, route)
         self.assertIn("marker.length() != 64", route)
         self.assertIn('value.matches("[0-9a-f]{64}")', route)
+
+    def test_namespace_migration_guard_precedes_transfer_writes(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        inventory = (java / "KnowledgeMigrationInventory.java").read_text()
+        restore = (java / "KnowledgeMigrationRestore.java").read_text()
+        activity = (java / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.isOwnerStagingName(original.getName())", inventory)
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.requirePortablePath(path)", inventory)
+        self.assertEqual(2, inventory.count("KnowledgeWorkspaceMigrationGuard.requireLegacyLayout("))
+        for method in ("Preview inspect(", "Result install("):
+            block = restore.split(method, 1)[1]
+            self.assertLess(block.index("requireWorkspaceCompatibility(context, verified)"),
+                            block.index("DocumentFile.fromTreeUri"))
+        install = restore.split("Result install(", 1)[1]
+        self.assertLess(install.rindex("requireWorkspaceCompatibility(context, verified)"),
+                        install.index("int installed = 0;"))
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.requirePortablePath(entry.path)", restore)
+        export = activity.split("private void export(", 1)[1].split("private void inspectImport(", 1)[0]
+        self.assertLess(export.index("requireLegacyLayout("), export.index("openOutputStream("))
+        self.assertLess(export.index("requirePortablePath(source.path)"), export.index("openOutputStream("))
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("KnowledgeVaultBinding.matches(root, currentRoot)", session)
+        self.assertIn("route.status != status || !workspace.equals(route.workspace)", session)
+        self.assertNotIn("mkdir", session)

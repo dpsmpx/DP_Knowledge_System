@@ -29,6 +29,7 @@ public final class KnowledgeMigrationInventory {
 
     public static List<KnowledgeMigrationPackage.Source> collect(final Context context)
             throws IOException {
+        KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(context.getNoBackupFilesDir());
         final AppSettings settings = AppSettings.get(context);
         final List<KnowledgeMigrationPackage.Source> items = new ArrayList<>();
         final Set<String> seenPaths = new HashSet<>();
@@ -74,6 +75,7 @@ public final class KnowledgeMigrationInventory {
         // The quicknote and todo may deliberately live outside the notebook.
         standalone(settings.getQuickNoteFile(), "standalone/quicknote", notes, items, seenPaths);
         standalone(settings.getTodoFile(), "standalone/todo", notes, items, seenPaths);
+        KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(noBackup);
         items.sort(Comparator.comparing(item -> item.path));
         if (items.size() >= KnowledgeMigrationPackage.MAX_FILES - 3) {
             throw new IOException("User-state inventory exceeds migration limit");
@@ -121,6 +123,8 @@ public final class KnowledgeMigrationInventory {
                     throw new IOException("Migration inventory limit or cancellation");
                 }
                 if (folder.depth == 0 && excluded.contains(original.getName())) continue;
+                if (folder.depth == 0 && "nobackup/".equals(prefix)
+                        && KnowledgeWorkspaceMigrationGuard.isOwnerStagingName(original.getName())) continue;
                 if (original.getName().contains(".dpks-migration.zip")) continue;
                 final File child = original.getCanonicalFile();
                 if (!child.getPath().startsWith(rootPath)) continue; // No external symlinks.
@@ -130,6 +134,7 @@ public final class KnowledgeMigrationInventory {
                     todo.addLast(new Folder(child, relative, folder.depth + 1));
                 } else if (child.isFile() && seen.add(child.getPath())) {
                     final String path = prefix + relative;
+                    KnowledgeWorkspaceMigrationGuard.requirePortablePath(path);
                     if (!KnowledgeMigrationPackage.validPath(path)) {
                         throw new IOException("Unsupported migration filename");
                     }
