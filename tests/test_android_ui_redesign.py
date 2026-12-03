@@ -505,7 +505,7 @@ class RedesignTests(unittest.TestCase):
                 ("KnowledgeVersionReviewDialog", "confirmVersionReview"),
                 ("KnowledgePolicyRegistryDialog", "confirmPolicyGrant")):
             source = (java / (name + ".java")).read_text()
-            self.assertIn("KnowledgeDecisionReviewDialog.textPreview(activity,", source)
+            self.assertIn("KnowledgeDecisionReviewDialog.structuredPreview(activity,", source)
             self.assertIn("KnowledgePythonBridge." + operation, source)
             self.assertIn("setNegativeButton(android.R.string.cancel, null)", source)
             self.assertIn("setPositiveButton(", source)
@@ -531,3 +531,68 @@ class RedesignTests(unittest.TestCase):
             self.assertIn("KnowledgeDecisionReviewDialog.structuredPreview(activity,", source)
             self.assertIn("R.string." + warning, source)
             self.assertIn("KnowledgePythonBridge." + operation, source)
+
+    def test_specialized_revocation_previews_identify_exact_event_and_warn(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        for name, method, warning, operation, identity in (
+                ("KnowledgeEntityReviewDialog", "confirmRevocation", "knowledge_entity_revoke_warning",
+                 "confirmEntityUnalias", 'preview.optString("journal_id")'),
+                ("KnowledgeSourceReviewDialog", "confirmRevocation", "knowledge_source_lineage_revoke_warning",
+                 "confirmSourceUnlink", 'preview.optString("decision_id")'),
+                ("KnowledgeSourceAssessmentDialog", "confirmRevocation", "knowledge_source_assessment_revoke_warning",
+                 "confirmSourceUnassessment", 'preview.optString("decision_id")'),
+                ("KnowledgeVersionReviewDialog", "revoke", "knowledge_version_revoke_warning",
+                 "confirmVersionUnreview", "knowledge_review_event_id, decision"),
+                ("KnowledgePolicyRegistryDialog", "previewRevoke", "knowledge_policy_revoke_warning",
+                 "confirmPolicyRevoke", "knowledge_review_event_id, grant")):
+            source = (java / (name + ".java")).read_text()
+            block = source.split("private void " + method + "(", 1)[1].split(
+                "\n    private ", 1)[0]
+            for marker in ("KnowledgeDecisionReviewDialog.structuredPreview(activity,",
+                           "R.string.knowledge_review_event_id", "R.string." + warning,
+                           identity, "setNegativeButton(android.R.string.cancel, null)",
+                           "setPositiveButton(", "KnowledgePythonBridge." + operation):
+                self.assertIn(marker, block)
+            self.assertLess(block.index(warning), block.index("knowledge_review_event_id"))
+        for name in ("KnowledgeEntityReviewDialog", "KnowledgeSourceReviewDialog",
+                     "KnowledgeSourceAssessmentDialog", "KnowledgeVersionReviewDialog"):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("R.string.knowledge_review_recorded_at", source)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("knowledge_review_event_id", "knowledge_review_recorded_at"):
+                self.assertTrue(strings[name])
+
+    def test_active_specialized_review_cards_keep_recorded_evidence_and_routes(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        for name, method, markers in (
+                ("KnowledgeEntityReviewDialog", "showActiveDecision",
+                 ("sourceDescription(source)", 'mapping.optString("journal_id")',
+                  "knowledge_review_recorded_at", "knowledge_review_recorded_reason",
+                  "knowledge_source_lineage_historical_warning", "previewEntityUnalias",
+                  "openNote.accept")),
+                ("KnowledgeSourceReviewDialog", "showActive",
+                 ("detail(source)", 'record.optString("journal_id")',
+                  "knowledge_review_recorded_at", "knowledge_review_recorded_reason",
+                  "knowledge_source_lineage_historical_warning", "previewSourceUnlink",
+                  "chooseSource(sources)")),
+                ("KnowledgeSourceAssessmentDialog", "showActive",
+                 ("sourceDetail(source)", 'record.optString("journal_id")',
+                  "knowledge_review_recorded_at", "knowledge_review_recorded_reason",
+                  "knowledge_source_lineage_historical_warning", "previewSourceUnassessment",
+                  "openNote.accept")),
+                ("KnowledgeVersionReviewDialog", "showActive",
+                 ("knowledge_version_offline_warning", 'record.optString("journal_id")',
+                  "knowledge_review_recorded_reason", "previewVersionUnreview")),
+                ("KnowledgePolicyRegistryDialog", "showRecord",
+                 ("knowledge_policy_warning", "details(record)", "edit(record)",
+                  "if (!revoked(record))", "previewRevoke(record)"))):
+            source = (java / (name + ".java")).read_text()
+            block = source.split("private void " + method + "(", 1)[1].split(
+                "\n    private ", 1)[0]
+            self.assertIn("KnowledgeDecisionReviewDialog.structuredPreview(activity,", block)
+            for marker in markers:
+                self.assertIn(marker, block)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            self.assertTrue(strings["knowledge_review_recorded_reason"])

@@ -19,6 +19,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
@@ -179,10 +180,6 @@ final class KnowledgeSourceAssessmentDialog {
         dialog.show();
     }
 
-    private ScrollView detailView(final String message) {
-        return KnowledgeDecisionReviewDialog.textPreview(activity, message);
-    }
-
     private String sourceDetail(final JSONObject source) {
         return source.optString("path") + " · " + source.optString("locator")
                 + "\n" + source.optString("excerpt") + "\nSHA-256: "
@@ -250,9 +247,10 @@ final class KnowledgeSourceAssessmentDialog {
                     final JSONObject event = recent.optJSONObject(i - count);
                     if (event != null) new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.knowledge_source_assessment_history)
-                            .setMessage(event.optString("op") + " · " + event.optString("path")
-                                    + "\n" + event.optString("time")
-                                    + "\n" + event.optString("journal_id"))
+                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, event.optString("op") + " · " + event.optString("path")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at, event.optString("time")),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, event.optString("journal_id"))))
                             .setPositiveButton(android.R.string.ok, null).show();
                 }
             });
@@ -262,17 +260,24 @@ final class KnowledgeSourceAssessmentDialog {
 
     private void showActive(final JSONObject record) {
         final JSONObject source = record.optJSONObject("source");
-        final String message = kindLabel(record.optString("kind"))
-                + "\n" + record.optString("path")
-                + "\n" + record.optString("journal_id")
-                + "\n" + record.optString("time")
-                + "\n" + record.optString("reason")
-                + (source == null ? "" : "\n\n" + sourceDetail(source))
-                + "\n\n" + s(R.string.knowledge_source_lineage_historical_warning)
-                + "\n\n" + s(R.string.knowledge_source_assessment_revoke_warning);
+        final ArrayList<KnowledgeDecisionReviewDialog.Evidence> evidence = new ArrayList<>();
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(0,
+                s(R.string.knowledge_source_lineage_historical_warning) + "\n"
+                        + s(R.string.knowledge_source_assessment_revoke_warning)));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(0,
+                kindLabel(record.optString("kind")) + "\n" + record.optString("path")));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
+                record.optString("journal_id")));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_at,
+                record.optString("time")));
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_recorded_reason,
+                record.optString("reason")));
+        if (source != null) evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
+                R.string.knowledge_decision_source_title, sourceDetail(source)));
         final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_source_assessment_history)
-                .setView(detailView(message))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_source_assessment_revoke,
                         (d, w) -> async(() -> KnowledgePythonBridge.previewSourceUnassessment(
@@ -286,9 +291,11 @@ final class KnowledgeSourceAssessmentDialog {
     private void confirmRevocation(final JSONObject preview) {
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_source_assessment_revoke)
-                .setMessage(preview.optString("path") + "\n"
-                        + preview.optString("decision_id") + "\n\n"
-                        + s(R.string.knowledge_source_assessment_revoke_warning))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_source_assessment_revoke_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, preview.optString("path")),
+                        new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id,
+                                preview.optString("decision_id"))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_source_assessment_revoke,
                         (d, w) -> async(() -> KnowledgePythonBridge.confirmSourceUnassessment(

@@ -89,10 +89,6 @@ final class KnowledgePolicyRegistryDialog {
                 + (revoked(record) ? "\n" + record.optString("revoked_by") : "");
     }
 
-    private ScrollView scrollText(String message) {
-        return KnowledgeDecisionReviewDialog.textPreview(activity, message);
-    }
-
     private void showList(JSONObject data) {
         final JSONArray policies = data.optJSONArray("policies");
         if (policies == null || policies.length() > 128) { error(); return; }
@@ -117,7 +113,9 @@ final class KnowledgePolicyRegistryDialog {
         if (record == null) { error(); return; }
         final AlertDialog.Builder builder = new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_policy_title)
-                .setView(scrollText(details(record) + "\n\n" + s(R.string.knowledge_policy_warning)))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, details(record))))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_policy_revision, (d, w) -> edit(record));
         if (!revoked(record)) builder.setNeutralButton(R.string.knowledge_policy_revoke,
@@ -238,8 +236,10 @@ final class KnowledgePolicyRegistryDialog {
                             || !preview.optBoolean("requires_human_confirmation")) { error(); return; }
                     new MaterialAlertDialogBuilder(activity)
                             .setTitle(R.string.knowledge_policy_revoke)
-                            .setView(scrollText(details(record) + "\n\n"
-                                    + s(R.string.knowledge_policy_revoke_warning)))
+                            .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_revoke_warning)),
+                                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, grant),
+                                    new KnowledgeDecisionReviewDialog.Evidence(0, details(record))))
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(R.string.knowledge_policy_revoke, (d, w) ->
                                     async(() -> KnowledgePythonBridge.confirmPolicyRevoke(activity,
