@@ -158,6 +158,47 @@ final class KnowledgeDecisionReviewDialog {
         return scroll;
     }
 
+    /** A heading and complete evidence text; zero heading means a plain block. */
+    static final class Evidence {
+        @StringRes final int heading;
+        final CharSequence text;
+
+        Evidence(@StringRes final int heading, final CharSequence text) {
+            this.heading = heading;
+            this.text = text;
+        }
+    }
+
+    /** All sections remain visible; no review evidence is hidden behind a toggle. */
+    static ScrollView structuredPreview(final Context context, final Evidence... sections) {
+        final ScrollView scroll = new ScrollView(context);
+        final LinearLayout column = new LinearLayout(context);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setPadding(dp(context, 16), dp(context, 8),
+                dp(context, 16), dp(context, 16));
+        scroll.addView(column);
+        for (final Evidence section : sections) {
+            if (section.heading != 0) {
+                final TextView heading = new TextView(context);
+                heading.setText(section.heading);
+                heading.setTextSize(14);
+                heading.setTypeface(null, Typeface.BOLD);
+                heading.setTextColor(MaterialColors.getColor(heading, R.attr.colorPrimary));
+                ViewCompat.setAccessibilityHeading(heading, true);
+                column.addView(heading);
+            }
+            final TextView content = new TextView(context);
+            content.setTextSize(16);
+            content.setTextColor(MaterialColors.getColor(content,
+                    com.google.android.material.R.attr.colorOnSurface));
+            content.setTextIsSelectable(true);
+            content.setText(section.text);
+            content.setPadding(0, dp(context, 4), 0, dp(context, 16));
+            column.addView(content);
+        }
+        return scroll;
+    }
+
     /** Code-point-aware common-prefix/suffix diff avoids cutting surrogate pairs. */
     private static int[] changedRanges(final String before, final String after) {
         int prefixOld = 0;

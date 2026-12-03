@@ -211,12 +211,13 @@ final class KnowledgePolicyRegistryDialog {
         if (p == null) { error(); return; }
         final String message = activity.getString(R.string.knowledge_policy_summary,
                 p.optString("id"), p.optInt("revision"), p.optString("scope"),
-                p.optString("predicates"), p.optInt("max_batch"))
-                + "\n\n" + notebook.getAbsolutePath() + "\n"
-                + s(R.string.knowledge_policy_warning);
+                p.optString("predicates"), p.optInt("max_batch"));
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_policy_preview)
-                .setView(scrollText(message))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_policy_warning)),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, message),
+                        new KnowledgeDecisionReviewDialog.Evidence(0, notebook.getAbsolutePath())))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_policy_confirm, (d, w) ->
                         async(() -> KnowledgePythonBridge.confirmPolicyGrant(activity, workspace,

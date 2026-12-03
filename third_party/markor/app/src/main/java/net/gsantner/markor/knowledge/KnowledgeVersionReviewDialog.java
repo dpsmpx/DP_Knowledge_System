@@ -18,6 +18,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
@@ -161,20 +162,24 @@ final class KnowledgeVersionReviewDialog {
     private void confirm(final JSONObject preview, final String selected,
                          final String choice, final String reason) {
         final JSONArray sources = preview.optJSONArray("sources");
-        final StringBuilder summary = new StringBuilder(activity.getString(
-                R.string.knowledge_version_warning));
+        final ArrayList<KnowledgeDecisionReviewDialog.Evidence> evidence = new ArrayList<>();
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(0,
+                activity.getString(R.string.knowledge_version_warning)));
         if (sources != null) for (int i = 0; i < sources.length(); i++) {
             final JSONObject source = sources.optJSONObject(i);
             if (source == null) continue;
-            summary.append("\n\n").append(source.optString("path"))
-                    .append(" · ").append(source.optString("locator"))
-                    .append("\nSHA-256: ").append(source.optString("source_sha256"))
-                    .append("\n").append(source.optString("excerpt"));
+            evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
+                    R.string.knowledge_decision_source_title, source.optString("path")
+                    + " · " + source.optString("locator")
+                    + "\nSHA-256: " + source.optString("source_sha256")
+                    + "\n" + source.optString("excerpt")));
         }
-        summary.append("\n\n").append(label(choice)).append(" · ").append(reason);
+        evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
+                R.string.knowledge_version_reason, label(choice) + " · " + reason));
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_version_confirm)
-                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, summary))
+                .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                        evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_version_confirm, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.confirmVersionReview(activity,

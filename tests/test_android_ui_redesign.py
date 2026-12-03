@@ -509,3 +509,25 @@ class RedesignTests(unittest.TestCase):
             self.assertIn("KnowledgePythonBridge." + operation, source)
             self.assertIn("setNegativeButton(android.R.string.cancel, null)", source)
             self.assertIn("setPositiveButton(", source)
+
+    def test_specialized_confirmation_previews_keep_warnings_and_evidence_visible(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        shared = (java / "KnowledgeDecisionReviewDialog.java").read_text()
+        body = shared.split("static ScrollView structuredPreview(", 1)[1].split(
+            "private static int[] changedRanges(", 1)[0]
+        for marker in ("for (final Evidence section : sections)", "setAccessibilityHeading",
+                       "content.setText(section.text)", "setTextIsSelectable(true)",
+                       "column.addView(content)"):
+            self.assertIn(marker, body)
+        for marker in ("setVisibility", "setMaxLines", "setEllipsize", "substring("):
+            self.assertNotIn(marker, body)
+        for name, warning, operation in (
+                ("KnowledgeEntityReviewDialog", "knowledge_entity_confirm_warning", "confirmEntityAlias"),
+                ("KnowledgeSourceReviewDialog", "knowledge_source_lineage_confirm_warning", "confirmSourceLink"),
+                ("KnowledgeSourceAssessmentDialog", "knowledge_source_assessment_preview_warning", "confirmSourceAssessment"),
+                ("KnowledgeVersionReviewDialog", "knowledge_version_warning", "confirmVersionReview"),
+                ("KnowledgePolicyRegistryDialog", "knowledge_policy_warning", "confirmPolicyGrant")):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("KnowledgeDecisionReviewDialog.structuredPreview(activity,", source)
+            self.assertIn("R.string." + warning, source)
+            self.assertIn("KnowledgePythonBridge." + operation, source)

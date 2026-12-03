@@ -157,16 +157,21 @@ final class KnowledgeSourceReviewDialog {
         final JSONObject first = sources.optJSONObject(0);
         final JSONObject second = sources.optJSONObject(1);
         if (first == null || second == null) return;
-        final String message = s(R.string.knowledge_source_lineage_preview_explanation)
-                + "\n\n" + detail(first) + "\n\n" + detail(second)
-                + "\n\n" + s(R.string.knowledge_source_lineage_reason) + ": "
-                + preview.optString("reason") + "\n\n"
-                + s(R.string.knowledge_source_lineage_confirm_warning) + "\n"
-                + s(R.string.knowledge_entity_journal) + ": "
-                + preview.optString("journal_head", "∅");
+        final ScrollView evidence = KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                new KnowledgeDecisionReviewDialog.Evidence(0,
+                        s(R.string.knowledge_source_lineage_preview_explanation) + "\n"
+                                + s(R.string.knowledge_source_lineage_confirm_warning)),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_decision_source_title,
+                        detail(first)),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_decision_source_title,
+                        detail(second)),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_source_lineage_reason,
+                        preview.optString("reason")),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_journal,
+                        preview.optString("journal_head", "∅")));
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_source_lineage_preview)
-                .setView(scrollDetail(message))
+                .setView(evidence)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.knowledge_source_lineage_open_source,
                         (d, w) -> chooseSource(sources))

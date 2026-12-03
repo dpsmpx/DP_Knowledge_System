@@ -359,3 +359,19 @@ retain their existing presentation. Static regression checks common view
 and operation routes; Android CI and physical large-font/TalkBack acceptance
 remain separate. Remaining slice 5b: structured evidence sections,
 review-session lifecycle and shared list/navigation; no release/main merge.
+
+## Slice 5b.2a — Structured confirmation evidence (2026-12-03)
+
+All five specialized grant/decision previews now use the same structured
+scrolling body. Existing warning text is placed first; source snapshots,
+interpretations, user reasons and journal identifiers are retained in
+separate selectable blocks with accessible headings where applicable.
+No collapse, truncation or hidden confirmation-critical evidence.
+Policy grant remains distinct from accepting a claim; its scope, revision,
+predicates, limit and notebook location are still shown. The historical
+source-assessment static regression now checks its delegated common view
+rather than the old inline setTextIsSelectable call (PR #307 Python CI:
+711 passing, one obsolete wiring assertion failed). Added structured view
+invariants. Existing commit callbacks, source verification and token checks
+remain unchanged. Remaining: structure historical/revocation details,
+review-session lifecycle, list/navigation and physical QA.

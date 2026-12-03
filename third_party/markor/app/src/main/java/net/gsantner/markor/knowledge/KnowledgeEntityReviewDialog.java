@@ -202,18 +202,19 @@ final class KnowledgeEntityReviewDialog {
             final JSONObject a = sources == null ? null : sources.optJSONObject(0);
             final JSONObject c = sources == null ? null : sources.optJSONObject(1);
             if (a == null || c == null) return;
-            final String detail = preview.optString("alias") + " → "
-                    + preview.optString("canonical") + "\n\n"
-                    + s(R.string.knowledge_entity_source_a) + "\n"
-                    + sourceDescription(a) + "\n\n"
-                    + s(R.string.knowledge_entity_source_b) + "\n"
-                    + sourceDescription(c) + "\n\n"
-                    + s(R.string.knowledge_entity_reason_hint) + ": "
-                    + preview.optString("reason") + "\n\n"
-                    + s(R.string.knowledge_entity_confirm_warning) + "\n"
-                    + s(R.string.knowledge_entity_journal) + ": "
-                    + preview.optString("journal_head", "∅");
-            final ScrollView scrolling = KnowledgeDecisionReviewDialog.textPreview(activity, detail);
+            final ScrollView scrolling = KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                    new KnowledgeDecisionReviewDialog.Evidence(0,
+                            s(R.string.knowledge_entity_confirm_warning)),
+                    new KnowledgeDecisionReviewDialog.Evidence(0,
+                            preview.optString("alias") + " → " + preview.optString("canonical")),
+                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_source_a,
+                            sourceDescription(a)),
+                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_source_b,
+                            sourceDescription(c)),
+                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_reason_hint,
+                            preview.optString("reason")),
+                    new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_journal,
+                            preview.optString("journal_head", "∅")));
             new MaterialAlertDialogBuilder(activity)
                     .setTitle(R.string.knowledge_entity_confirm)
                     .setView(scrolling)
