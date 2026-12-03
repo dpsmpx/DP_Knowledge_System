@@ -1076,4 +1076,9 @@
     <string name="knowledge_models_role_label">Роль модели</string>
     <string name="knowledge_models_shelf_count">Установлено вариантов: %1$d</string>
     <string name="knowledge_models_manager_info">Сведения и ограничения</string>
+    <string name="knowledge_models_details_section">Файл модели и источник</string>
+    <string name="knowledge_models_preferred_now">Предпочтительная модель</string>
+    <string name="knowledge_models_resource_section">Ресурсы и совместимость</string>
+    <string name="knowledge_models_actions_show">Показать операции с пакетом и диагностику</string>
+    <string name="knowledge_models_actions_hide">Скрыть операции с пакетом и диагностику</string>
 </resources>
