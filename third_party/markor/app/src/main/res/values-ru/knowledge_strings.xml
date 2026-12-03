@@ -1109,4 +1109,5 @@
     <string name="knowledge_review_reload_journal">Обновить журнал</string>
     <string name="knowledge_review_error_check_journal">Перед повтором операции проверьте актуальный журнал. Автоматический повтор не выполняется.</string>
     <string name="knowledge_review_error_unknown">Не удалось проверить результат операции.</string>
+    <string name="knowledge_editor_document_tools">Инструменты документа</string>
 </resources>

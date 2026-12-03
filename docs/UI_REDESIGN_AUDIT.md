@@ -486,3 +486,18 @@ and JVM filesystem cases added. No data migration or removal of legacy
 classes; a route can be retired only after equivalent behavior is proven.
 Next: audit remaining DPKS-only editor menu duplication and settings
 ownership. CI and physical route/Back/lock QA pending.
+
+## Slice 6b.1 — Compact DPKS document toolbar and overflow (2026-12-03)
+
+DPKS text editor only: three top-level legacy overflow actions (file browser,
+file info, reload) move into the existing Document tools submenu. Original
+menu IDs, titles, icons, enabled/visible states and engine dispatch remain;
+no new menu resource duplicate. Undo/redo use IF_ROOM rather than ALWAYS,
+while the mode-specific search views remain in their original positions.
+Force save stays separate in overflow; hidden keyboard mode-toggle route
+retained. Non-text files keep the original action placement because their
+tools submenu is hidden. Markor flavor menu is unchanged. No format,
+share, print, experimental tool or per-document preference removed.
+Static regression covers route scope, action identity and keyboard
+toggle. CI/device QA pending; next audit advanced format/share/settings
+grouping and duplicate preference entry points.

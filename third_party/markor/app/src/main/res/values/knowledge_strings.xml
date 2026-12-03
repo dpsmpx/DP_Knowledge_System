@@ -1109,4 +1109,5 @@
     <string name="knowledge_review_reload_journal">Reload journal</string>
     <string name="knowledge_review_error_check_journal">Check the current journal before repeating an operation. No automatic retry is performed.</string>
     <string name="knowledge_review_error_unknown">The outcome could not be verified.</string>
+    <string name="knowledge_editor_document_tools">Document tools</string>
 </resources>
