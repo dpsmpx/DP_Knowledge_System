@@ -15,6 +15,8 @@
 
     <!-- General screen -->
     <PreferenceScreen
+        android:key="dpks_section_general"
+        android:persistent="false"
         android:icon="@drawable/ic_file_white_24dp"
         android:summary="@string/files_and_folders"
         android:title="@string/general">
@@ -147,7 +149,8 @@
                 android:title="@string/hide_statusbar" />
         </PreferenceCategory>
 
-        <PreferenceCategory android:title="@string/main_view">
+        <PreferenceCategory android:key="dpks_section_legacy_main" android:persistent="false"
+            android:title="@string/main_view">
             <CheckBoxPreference
                 android:defaultValue="true"
                 android:icon="@drawable/ic_view_module_black_24dp"
@@ -156,7 +159,8 @@
                 android:title="@string/show_tab_titles" />
         </PreferenceCategory>
 
-        <PreferenceCategory android:title="@string/file_browser">
+        <PreferenceCategory android:key="dpks_section_legacy_browser" android:persistent="false"
+            android:title="@string/file_browser">
             <CheckBoxPreference
                 android:defaultValue="true"
                 android:icon="@drawable/ic_border_outer_black_24dp"
@@ -168,6 +172,8 @@
 
     <!-- Document browser screen -->
     <PreferenceScreen
+        android:key="dpks_section_other"
+        android:persistent="false"
         android:icon="@drawable/ic_border_outer_black_24dp"
         android:summary="@string/miscellaneous"
         android:title="@string/other">
@@ -690,7 +696,8 @@
     </PreferenceCategory>
 
     <!-- Most important settings -->
-    <PreferenceCategory android:title="@string/essential">
+    <PreferenceCategory android:key="dpks_section_essential" android:persistent="false"
+        android:title="@string/essential">
         <net.gsantner.opoc.frontend.settings.GsLanguagePreferenceCompat
             android:icon="@drawable/ic_language_black_24dp"
             android:key="@string/pref_key__language"

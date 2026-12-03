@@ -1119,4 +1119,6 @@
     <string name="knowledge_editor_export_viewport">Снимок видимой области</string>
     <string name="knowledge_editor_export_html">HTML (форматированный)</string>
     <string name="knowledge_editor_export_html_source">Исходный HTML (текст)</string>
+    <string name="knowledge_app_editor_settings">Приложение и редактор</string>
+    <string name="knowledge_editor_preferences">Редактор и внешний вид</string>
 </resources>
