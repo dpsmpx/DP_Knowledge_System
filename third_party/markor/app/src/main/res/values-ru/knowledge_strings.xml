@@ -1099,4 +1099,8 @@
     <string name="knowledge_models_external_save">Сохранить настройки</string>
     <string name="knowledge_models_external_saved">Настройки сохранены. Запрос не отправлялся.</string>
     <string name="knowledge_models_external_invalid">Проверьте адрес сервера и имя модели.</string>
+    <string name="knowledge_decision_evidence_show">Показать формализацию и происхождение</string>
+    <string name="knowledge_decision_evidence_hide">Скрыть формализацию и происхождение</string>
+    <string name="knowledge_decision_history_show">Показать историю решений</string>
+    <string name="knowledge_decision_history_hide">Скрыть историю решений</string>
 </resources>
