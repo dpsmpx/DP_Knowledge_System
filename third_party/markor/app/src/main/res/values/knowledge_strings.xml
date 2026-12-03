@@ -1151,4 +1151,13 @@
     <string name="knowledge_workspace_bind">Confirm ownership</string>
     <string name="knowledge_workspace_owner_saved">Ownership confirmed. The existing journal remains in place. Reopen the library and editor if needed.</string>
     <string name="knowledge_workspace_owner_failed">Cannot confirm the current journal ownership. Check storage status before retrying.</string>
+    <string name="knowledge_portable_export_format">Choose migration format</string>
+    <string name="knowledge_portable_export_mode">Selected notebook and journal (v2)</string>
+    <string name="knowledge_portable_export_legacy">Legacy package (v1, old storage only)</string>
+    <string name="knowledge_portable_export_confirm">Notebook: %1$s\nVerified journal events: %2$d. Selected files: %3$d (including journal). The ZIP contains the selected notebook and device-wide portable app files/settings, but no other workspace journals. Notes, journal decisions and other open files are readable without the password. Only settings and manifest authentication are encrypted. Restore v2 is currently verification-only; keep originals and existing backups.</string>
+    <string name="knowledge_portable_export_approve">Accept and choose ZIP</string>
+    <string name="knowledge_portable_export_working">Writing and verifying portable ZIP…</string>
+    <string name="knowledge_portable_export_progress">Exported files: %1$d</string>
+    <string name="knowledge_portable_export_done">Portable ZIP written and read back: %1$d files. Protect the open data. Restore v2 is not yet enabled.</string>
+    <string name="knowledge_portable_export_failed">Portable export was not verified. Check the selected notebook, journal and access; an incomplete or unverified ZIP may remain. Keep the originals and retry.</string>
 </resources>

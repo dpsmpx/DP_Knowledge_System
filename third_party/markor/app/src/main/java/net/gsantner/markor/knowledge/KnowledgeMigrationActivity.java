@@ -39,6 +39,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private static final int EXPORT_URI = 7201;
     private static final int IMPORT_URI = 7202;
     private static final int DESTINATION_TREE = 7203;
+    private static final int PORTABLE_EXPORT_URI = 7204;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private List<KnowledgeMigrationPackage.Source> inventory;
     private KnowledgeMigrationPackage.Verified verified;
@@ -55,6 +56,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private String portableRootKey;
     private long portableRootEpoch = -1L;
     private int generation;
+    private KnowledgePortableMigrationExport.Preview pendingPortableExport;
+    private char[] pendingPortableExportKey;
+    private Uri pendingPortableExportUri;
+    private volatile boolean portableExportActive;
 
     @Override
     protected void onCreate(@Nullable final Bundle state) {
@@ -78,7 +83,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
 
         exportButton = new Button(this);
         exportButton.setText("Экспортировать пакет миграции");
-        exportButton.setOnClickListener(view -> prepareExport());
+        exportButton.setOnClickListener(view -> chooseExportFormat());
         page.addView(exportButton);
         importButton = new Button(this);
         importButton.setText("Импортировать пакет миграции");
@@ -99,6 +104,113 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         scroll.addView(page);
         setContentView(scroll);
         purgeOldStages();
+    }
+
+    private void chooseExportFormat() {
+        if (busy || isAppAccessLocked() || !ownerForeground) return;
+        final int request = ownerRequest.incrementAndGet();
+        final long epoch = KnowledgeWorkspaceOperations.selectionEpoch();
+        ownerDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_export_format)
+                .setItems(new String[]{getString(R.string.knowledge_portable_export_mode),
+                        getString(R.string.knowledge_portable_export_legacy)}, (dialog, which) -> {
+                    if (busy || !ownerCurrent(request, epoch)) return;
+                    if (which == 0) preparePortableExport();
+                    else prepareExport();
+                }).setNegativeButton(android.R.string.cancel, null).show();
+    }
+
+    private void preparePortableExport() {
+        if (busy || isAppAccessLocked() || !ownerForeground) return;
+        final int request = ownerRequest.incrementAndGet();
+        final long epoch = KnowledgeWorkspaceOperations.selectionEpoch();
+        final File root = KnowledgeVaultBinding.capture(AppSettings.get(this).getNotebookDirectory());
+        execute(getString(R.string.knowledge_portable_checking), () ->
+                KnowledgePortableMigrationExport.preview(this, root, epoch,
+                        () -> ownerCurrent(request, epoch)), preview -> {
+                    if (!ownerCurrent(request, epoch)) return;
+                    ownerDialog = new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_portable_export_mode)
+                            .setMessage(getString(R.string.knowledge_portable_export_confirm,
+                                    preview.root.getAbsolutePath(), preview.count, preview.fileCount))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_portable_export_approve, (dialog, which) -> {
+                                if (busy || !ownerCurrent(request, epoch)) return;
+                                requestPassword(true, key -> {
+                                    if (busy || !ownerCurrent(request, epoch)) {
+                                        Arrays.fill(key, '\0');
+                                        return;
+                                    }
+                                    launchPortableExport(preview, key);
+                                });
+                            }).show();
+                }, failure -> noticeFailure(getString(R.string.knowledge_portable_export_failed)));
+    }
+
+    private void launchPortableExport(final KnowledgePortableMigrationExport.Preview preview,
+            final char[] key) {
+        clearPortableExport();
+        pendingPortableExport = preview;
+        pendingPortableExportKey = key;
+        setActionsEnabled(false);
+        final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        intent.putExtra(Intent.EXTRA_TITLE, "DPKS-workspace.dpks-migration.zip");
+        try {
+            startActivityForResult(intent, PORTABLE_EXPORT_URI);
+        } catch (RuntimeException unavailable) {
+            clearPortableExport();
+            setActionsEnabled(true);
+            noticeFailure(getString(R.string.knowledge_portable_export_failed));
+        }
+    }
+
+    private void clearPortableExport() {
+        if (pendingPortableExportKey != null) Arrays.fill(pendingPortableExportKey, '\0');
+        pendingPortableExportKey = null;
+        pendingPortableExport = null;
+        pendingPortableExportUri = null;
+    }
+
+    /** Activity results can arrive before onResume. Never start the writer
+     * while paused; retain the approval only across the explicit SAF picker. */
+    private void startPortableExportIfReady() {
+        if (!ownerForeground || pendingPortableExportUri == null) return;
+        final KnowledgePortableMigrationExport.Preview preview = pendingPortableExport;
+        final char[] key = pendingPortableExportKey;
+        final Uri destination = pendingPortableExportUri;
+        pendingPortableExportKey = null;
+        clearPortableExport();
+        if (key == null || preview == null || busy || isAppAccessLocked()
+                || !KnowledgeWorkspaceOperations.isSelectionCurrent(preview.epoch)) {
+            if (key != null) Arrays.fill(key, '\0');
+            if (!busy) setActionsEnabled(true);
+            noticeFailure(getString(R.string.knowledge_portable_export_failed));
+            return;
+        }
+        portableExportActive = true;
+        execute(getString(R.string.knowledge_portable_export_working), () -> {
+            try {
+                return KnowledgePortableMigrationExport.write(this, preview,
+                        () -> portableExportActive && ownerForeground && !isAppAccessLocked()
+                                && !isFinishing() && !isDestroyed(),
+                        new KnowledgeJournalExportWriter.Destination() {
+                            @Override public OutputStream openWrite() throws IOException {
+                                return getContentResolver().openOutputStream(destination, "wt");
+                            }
+                            @Override public InputStream openRead() throws IOException {
+                                return getContentResolver().openInputStream(destination);
+                            }
+                        }, key, (bytes, files) -> progress(getString(
+                                R.string.knowledge_portable_export_progress, files)));
+            } finally {
+                Arrays.fill(key, '\0');
+                portableExportActive = false;
+            }
+        }, count -> status.setText(getString(R.string.knowledge_portable_export_done, count)),
+                failure -> noticeFailure(getString(R.string.knowledge_portable_export_failed)));
     }
 
     private void prepareExport() {
@@ -149,6 +261,18 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     protected void onActivityResult(final int requestCode, final int resultCode,
                                     @Nullable final Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PORTABLE_EXPORT_URI) {
+            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null
+                    || pendingPortableExport == null || pendingPortableExportKey == null
+                    || isAppAccessLocked()) {
+                clearPortableExport();
+                if (!busy) setActionsEnabled(true);
+                return;
+            }
+            pendingPortableExportUri = data.getData();
+            startPortableExportIfReady();
+            return;
+        }
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == EXPORT_URI) clearExportKey();
             if (requestCode == DESTINATION_TREE && portableRootKey != null) releaseStage();
@@ -383,10 +507,12 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     @Override protected void onResume() {
         super.onResume();
         ownerForeground = true;
+        startPortableExportIfReady();
     }
 
     @Override protected void onPause() {
         ownerForeground = false;
+        portableExportActive = false;
         ownerRequest.incrementAndGet();
         if (ownerDialog != null) {
             ownerDialog.dismiss();
@@ -630,6 +756,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
 
     private void purgeOldStages() {
         worker.submit(() -> {
+            KnowledgePortableMigrationExport.purgeOldStages(getCacheDir());
             final File[] files = getCacheDir().listFiles();
             if (files == null) return;
             for (final File file : files) {
@@ -669,6 +796,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     @Override
     protected void onDestroy() {
         ++generation;
+        portableExportActive = false;
+        clearPortableExport();
         clearExportKey();
         worker.shutdownNow();
         if (!busy && verified != null) deleteStage(verified.staging);

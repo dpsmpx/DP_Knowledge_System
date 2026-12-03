@@ -1151,4 +1151,13 @@
     <string name="knowledge_workspace_bind">Подтвердить принадлежность</string>
     <string name="knowledge_workspace_owner_saved">Принадлежность подтверждена. Существующий журнал остался на месте. При необходимости заново откройте библиотеку и редактор.</string>
     <string name="knowledge_workspace_owner_failed">Не удалось подтвердить принадлежность текущего журнала. Перед повтором проверьте состояние хранилища.</string>
+    <string name="knowledge_portable_export_format">Выберите формат миграции</string>
+    <string name="knowledge_portable_export_mode">Выбранный блокнот и журнал (v2)</string>
+    <string name="knowledge_portable_export_legacy">Старый пакет (v1, только старое хранилище)</string>
+    <string name="knowledge_portable_export_confirm">Блокнот: %1$s\nПроверенных событий журнала: %2$d. Выбрано файлов: %3$d (включая журнал). ZIP содержит выбранный блокнот, общие переносимые файлы и настройки приложения, но не журналы других пространств. Заметки, решения журнала и другие открытые файлы читаются без пароля. Шифруются только настройки и аутентификация манифеста. Восстановление v2 пока доступно только для проверки; сохраняйте оригиналы и существующие резервные копии.</string>
+    <string name="knowledge_portable_export_approve">Принять и выбрать ZIP</string>
+    <string name="knowledge_portable_export_working">Запись и проверка переносимого ZIP…</string>
+    <string name="knowledge_portable_export_progress">Экспортировано файлов: %1$d</string>
+    <string name="knowledge_portable_export_done">Переносимый ZIP записан и прочитан обратно: файлов — %1$d. Защитите открытые данные. Восстановление v2 пока не включено.</string>
+    <string name="knowledge_portable_export_failed">Экспорт не подтверждён. Проверьте выбранный блокнот, журнал и доступ; мог остаться неполный или непроверенный ZIP. Сохраните оригиналы и повторите операцию.</string>
 </resources>
