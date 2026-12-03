@@ -2167,7 +2167,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private void openDecisionDetail(final JSONObject selected) {
         final String kind = selected.optString("kind");
         final String recordId = selected.optString("id");
-        if (kind.isEmpty() || recordId.isEmpty()) return;
+        if (isAppAccessLocked() || kind.isEmpty() || recordId.isEmpty()) return;
         if (!workspaceNavigation.openDecisionDetail()) return;
         final int generation = decisionGeneration.incrementAndGet();
         if (runningDecisionLoad != null) runningDecisionLoad.cancel(true);
@@ -2188,17 +2188,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (bar != null) bar.setTitle(R.string.knowledge_decision_detail_title);
         ((TextView) findViewById(R.id.knowledge_decision_detail_status))
                 .setText(R.string.knowledge_decisions_loading);
-        for (final int id : new int[]{R.id.knowledge_decision_detail_source,
-                R.id.knowledge_decision_detail_interpretation,
-                R.id.knowledge_decision_detail_formal,
-                R.id.knowledge_decision_detail_provenance,
-                R.id.knowledge_decision_detail_conflicts,
-                R.id.knowledge_decision_detail_history}) {
-            ((TextView) findViewById(id)).setText("");
-        }
-        findViewById(R.id.knowledge_decision_open_source).setEnabled(false);
-        findViewById(R.id.knowledge_decision_review_action).setVisibility(View.GONE);
-        findViewById(R.id.knowledge_decision_manage_action).setVisibility(View.GONE);
+        resetDecisionDetail();
+        final ScrollView scroll = findViewById(R.id.knowledge_decision_detail_scroll);
+        scroll.scrollTo(0, 0);
         runningDecisionLoad = decisionWorker.submit(() -> {
             try {
                 final JSONObject detail = KnowledgePythonBridge.decisionDetail(
@@ -2217,6 +2209,52 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             }
         });
+    }
+
+    private void resetDecisionDetail() {
+        for (final int id : new int[]{R.id.knowledge_decision_detail_source,
+                R.id.knowledge_decision_detail_interpretation,
+                R.id.knowledge_decision_detail_formal,
+                R.id.knowledge_decision_detail_provenance,
+                R.id.knowledge_decision_detail_conflicts,
+                R.id.knowledge_decision_detail_history}) {
+            ((TextView) findViewById(id)).setText("");
+        }
+        findViewById(R.id.knowledge_decision_open_source).setEnabled(false);
+        findViewById(R.id.knowledge_decision_review_action).setVisibility(View.GONE);
+        findViewById(R.id.knowledge_decision_manage_action).setVisibility(View.GONE);
+        findViewById(R.id.knowledge_decision_action_bar).setVisibility(View.GONE);
+        for (final int id : new int[]{R.id.knowledge_decision_open_source,
+                R.id.knowledge_decision_review_action, R.id.knowledge_decision_manage_action}) {
+            findViewById(id).setOnClickListener(null);
+        }
+        bindDecisionDisclosure(R.id.knowledge_decision_evidence_toggle,
+                R.id.knowledge_decision_evidence_panel, R.string.knowledge_decision_evidence_show,
+                R.string.knowledge_decision_evidence_hide, false);
+        bindDecisionDisclosure(R.id.knowledge_decision_history_toggle,
+                R.id.knowledge_decision_history_panel, R.string.knowledge_decision_history_show,
+                R.string.knowledge_decision_history_hide, false);
+    }
+
+    private void bindDecisionDisclosure(final int buttonId, final int panelId,
+                                        final int showLabel, final int hideLabel,
+                                        final boolean ready) {
+        final Button button = findViewById(buttonId);
+        final View panel = findViewById(panelId);
+        panel.setVisibility(View.GONE);
+        button.setText(showLabel);
+        button.setEnabled(ready);
+        button.setOnClickListener(ready ? view -> {
+            if (isAppAccessLocked() || !workspaceNavigation.detailOpen()) return;
+            final boolean expand = panel.getVisibility() != View.VISIBLE;
+            panel.setVisibility(expand ? View.VISIBLE : View.GONE);
+            button.setText(expand ? hideLabel : showLabel);
+        } : null);
+    }
+
+    private boolean canActOnDecisionDetail(final int generation) {
+        return !isFinishing() && !isDestroyed() && !isAppAccessLocked()
+                && workspaceNavigation.detailOpen() && decisionGeneration.get() == generation;
     }
 
     private void renderDecisionDetail(final JSONObject item) {
@@ -2289,22 +2327,39 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         historyText.append(getString(R.string.knowledge_decision_more_history));
         ((TextView) findViewById(R.id.knowledge_decision_detail_history))
                 .setText(historyText.toString());
+        bindDecisionDisclosure(R.id.knowledge_decision_evidence_toggle,
+                R.id.knowledge_decision_evidence_panel, R.string.knowledge_decision_evidence_show,
+                R.string.knowledge_decision_evidence_hide, true);
+        bindDecisionDisclosure(R.id.knowledge_decision_history_toggle,
+                R.id.knowledge_decision_history_panel, R.string.knowledge_decision_history_show,
+                R.string.knowledge_decision_history_hide, true);
+        final int generation = decisionGeneration.get();
         final View openSource = findViewById(R.id.knowledge_decision_open_source);
         openSource.setEnabled(!path.isEmpty());
-        openSource.setOnClickListener(view -> openIndexedNote(path));
+        openSource.setOnClickListener(view -> {
+            if (canActOnDecisionDetail(generation)) openIndexedNote(path);
+        });
         final View review = findViewById(R.id.knowledge_decision_review_action);
         review.setVisibility("candidate".equals(kind) ? View.VISIBLE : View.GONE);
-        review.setOnClickListener(view -> previewFragment(path, item.optString("fragment_id")));
+        review.setOnClickListener(view -> {
+            if (canActOnDecisionDetail(generation)) previewFragment(path, item.optString("fragment_id"));
+        });
         final View manage = findViewById(R.id.knowledge_decision_manage_action);
         manage.setVisibility("record".equals(kind) && !"OBSOLETE".equals(item.optString("status"))
                 ? View.VISIBLE : View.GONE);
-        manage.setOnClickListener(view -> chooseKnowledgeAction(item.optString("id"), role));
+        manage.setOnClickListener(view -> {
+            if (canActOnDecisionDetail(generation)) chooseKnowledgeAction(item.optString("id"), role);
+        });
+        findViewById(R.id.knowledge_decision_action_bar).setVisibility(
+                review.getVisibility() == View.VISIBLE || manage.getVisibility() == View.VISIBLE
+                        ? View.VISIBLE : View.GONE);
     }
 
     private void closeDecisionDetail() {
         workspaceNavigation.closeDecisionDetail();
         decisionGeneration.incrementAndGet();
         if (runningDecisionLoad != null) runningDecisionLoad.cancel(true);
+        resetDecisionDetail();
         findViewById(R.id.knowledge_decision_detail_screen).setVisibility(View.GONE);
         findViewById(R.id.knowledge_page_decisions).setVisibility(View.VISIBLE);
         navigation.setVisibility(View.VISIBLE);
