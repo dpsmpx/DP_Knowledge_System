@@ -895,3 +895,20 @@ may wait. No cross-process or power-loss durability guarantee.
 Static regression covers route removal, snapshot verification and generation
 propagation. Editor migration and coordinated production activation remain.
 No release, main merge or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.5 — Editor journal read routing
+
+The editor captures its canonical notebook and transitional typed workspace
+session at creation. Source records, highlights, context and both evidence
+read variants use the common workspace monitor; queued calls recheck the
+original notebook, app access, generation, closure and interruption before
+entering Python. Evidence history without a readable source stays within
+the same pinned route; bridge failures now fail closed rather than retrying
+unscoped. Existing saved-source SHA and buffer checks remain. Result guards
+also reject a changed root or locked activity. No raw legacy path remains in
+the editor; plain Markdown inspection and local index calls remain separate.
+
+Static regression covers all four journal read groups and the evidence
+fallback. No ownership/namespace activation, migration, main merge, release
+or physical QA. A preference change during an already-running operation
+cannot be made atomic by these checks. CI pending.

@@ -679,6 +679,33 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("workspace -> KnowledgePythonBridge.journalRestorePreview", hub)
         self.assertIn("workspace -> KnowledgePythonBridge.journalRecoveryInspect", hub)
 
+    def test_editor_journal_reads_use_pinned_workspace_gate(self):
+        editor = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
+        self.assertNotIn('"knowledge_workspace_v1"', editor)
+        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot)", editor)
+        gate = editor.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
+        self.assertLess(gate.index("requireWorkspaceCurrent(counter, generation)"),
+                        gate.index("operation.run(workspace)"))
+        guard = editor.split("private void requireWorkspaceCurrent(", 1)[1].split("\n    }", 1)[0]
+        for invariant in ("!workspaceCurrent()", "counter.get() != generation",
+                          "Thread.currentThread().isInterrupted()"):
+            self.assertIn(invariant, guard)
+        for counter, method in (("operationGeneration", "editorSourceRecords"),
+                                ("highlightGeneration", "editorHighlights"),
+                                ("dockGeneration", "editorContext")):
+            self.assertRegex(editor, r"runWorkspace\(" + counter
+                             + r", generation,\s*workspace -> KnowledgePythonBridge\." + method)
+        evidence = editor.split("private void inspectRecordEvidence(", 1)[1].split(
+            "private void renderRecordEvidence(", 1)[0]
+        self.assertEqual(2, evidence.count("KnowledgePythonBridge.editorRecordEvidence(this, workspace,"))
+        self.assertLess(evidence.index("runWorkspace(operationGeneration, generation, workspace ->"),
+                        evidence.index("KnowledgePythonBridge.editorRecordEvidence("))
+        self.assertLess(evidence.index("requireWorkspaceCurrent(operationGeneration, generation)"),
+                        evidence.index("KnowledgePythonBridge.editorRecordEvidence("))
+        self.assertIn("if (!current(generation)) return;", evidence)
+        self.assertIn("workspaceSessionClosed = true;", editor)
+
     def test_specialized_workers_use_typed_workspace_gate(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
         shared = (java / "KnowledgeSpecializedReviewSession.java").read_text()
