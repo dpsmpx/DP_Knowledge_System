@@ -57,7 +57,7 @@ final class KnowledgePortableRestorePrepare {
         }
     }
 
-    private static File requireRoot(final Context context, final Uri destination,
+    static File requireRoot(final Context context, final Uri destination,
             final KnowledgePortableRestorePreview preview, final KnowledgeWorkspaceOperations.Access access)
             throws IOException {
         KnowledgePortableWorkspacePlan.requireEpoch(preview.selectionEpoch);

@@ -181,6 +181,11 @@ final class KnowledgePortableNotebookPlan {
     }
 
     void requireUnchanged(final KnowledgePortableNotebookPlan current) throws IOException {
+        requireCompatible(current, false);
+    }
+
+    /** During a pending install only missing -> identical is permitted. */
+    void requireCompatible(final KnowledgePortableNotebookPlan current, final boolean installing) throws IOException {
         if (current == null || items.size() != current.items.size()) {
             throw new IOException("Notebook restore plan changed");
         }
@@ -189,7 +194,8 @@ final class KnowledgePortableNotebookPlan {
             final Item b = current.items.get(i);
             if (!a.relative.equals(b.relative) || !a.entry.path.equals(b.entry.path)
                     || a.entry.bytes != b.entry.bytes || !a.entry.sha256.equals(b.entry.sha256)
-                    || a.status != b.status) {
+                    || (a.status != b.status && !(installing && a.status == Status.MISSING
+                            && b.status == Status.IDENTICAL))) {
                 throw new IOException("Notebook restore plan changed");
             }
         }

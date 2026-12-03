@@ -166,3 +166,13 @@ coordinated_pending и finish не может снять этот marker. При
 остаётся; не реализованы запись остальных файлов, resume и mixed finish.
 UI не вызывает prepare; DB/settings deferred. Нет гарантии power-loss
 или защиты от прямых внешних writers, device QA не проводилась.
+
+Срез 6c.3b.2b.4c.4b: worker-only фаза установки notebook/standalone и
+non-deferred private payloads. Повторно проверяет root/epoch/access, exact
+package binding, pending marker и SHA журнала, допускает только missing ->
+identical в том же подтверждённом preview. O_EXCL|O_NOFOLLOW, sync, readback
+SHA/length, без overwrite/rename fallback; частичные файлы не удаляются,
+последующая попытка при конфликте блокируется. Финальная сверка всех
+обязательных файлов, DB payloads и все настройки отложены. Маркер не
+снимается, UI не подключён, restart recovery и power-loss durability не
+реализованы; прямые внешние writers не координируются. Device QA требуется.

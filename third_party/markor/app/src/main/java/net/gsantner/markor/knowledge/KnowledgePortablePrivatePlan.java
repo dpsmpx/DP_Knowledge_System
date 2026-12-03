@@ -36,7 +36,7 @@ final class KnowledgePortablePrivatePlan {
     final int missing, identical, conflicts, databaseFiles;
     final int settingsGroups, settingsEntries, portableSettingsEntries, deferredSettingsEntries;
     private final String settingsSha;
-    private final List<Item> items;
+    final List<Item> items;
 
     private KnowledgePortablePrivatePlan(final List<Item> items, final int databaseFiles,
             final KnowledgeMigrationPackage.Verified verified, final String settingsSha) {
@@ -162,6 +162,11 @@ final class KnowledgePortablePrivatePlan {
     }
 
     void requireUnchanged(final KnowledgePortablePrivatePlan current) throws IOException {
+        requireCompatible(current, false);
+    }
+
+    /** Deferred database payloads must not change as a result of this phase. */
+    void requireCompatible(final KnowledgePortablePrivatePlan current, final boolean installing) throws IOException {
         if (current == null || items.size() != current.items.size()
                 || !settingsSha.equals(current.settingsSha) || settingsGroups != current.settingsGroups
                 || settingsEntries != current.settingsEntries || databaseFiles != current.databaseFiles
@@ -172,7 +177,10 @@ final class KnowledgePortablePrivatePlan {
             final Item a = items.get(i), b = current.items.get(i);
             if (!a.target.equals(b.target) || !a.entry.path.equals(b.entry.path)
                     || a.entry.bytes != b.entry.bytes || !a.entry.sha256.equals(b.entry.sha256)
-                    || a.status != b.status || a.databaseDeferred != b.databaseDeferred) throw new IOException("Private restore plan changed");
+                    || (a.status != b.status && !(installing && !a.databaseDeferred
+                            && a.status == KnowledgePortableNotebookPlan.Status.MISSING
+                            && b.status == KnowledgePortableNotebookPlan.Status.IDENTICAL))
+                    || a.databaseDeferred != b.databaseDeferred) throw new IOException("Private restore plan changed");
         }
     }
 
