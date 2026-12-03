@@ -14,6 +14,7 @@ from ..core.errors import Diagnostic, ErrorKind, KSError, Severity
 from ..ir.nodes import Claim, Hypothesis, Node, node_from_dict
 from ..ir.validate import check_node
 from .journal import Entry
+from .policy_registry import transition, verify_registered_item
 
 ROLE_STATUS = {"claim": EpistemicStatus.CLAIMED, "hypothesis": EpistemicStatus.UNKNOWN}
 
@@ -70,6 +71,7 @@ class KnowledgeState:
         self.aliases: dict[str, str] = {}
         self.alias_decisions: dict[str, tuple[str, str, str]] = {}
         self.schema_ext: list = []
+        self.review_policies: dict[str, dict] = {}
         self.head: str | None = None
         self.entries: list[Entry] = []
         self.diagnostics: list[Diagnostic] = []
@@ -171,6 +173,13 @@ class KnowledgeState:
                     raise KSError(ErrorKind.JOURNAL_ERROR, "unsupported batch version")
                 items = d.get("items")
                 nodes = self.validate_reviewed_batch(items)
+                for node, item in zip(nodes, items):
+                    verify_registered_item(self.review_policies, item, node, e.actor)
+                    meta = item["provenance"].get("review_policy")
+                    if isinstance(meta, dict) and "grant_id" in meta:
+                        grant = self.review_policies[meta["id"]]
+                        if len(items) > grant["policy"]["max_batch"]:
+                            raise KSError(ErrorKind.QUERY_ERROR, "registered policy batch exceeds budget")
             except (KSError, TypeError, ValueError, KeyError, AttributeError):
                 self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
                                                    "invalid reviewed batch acceptance", location=e.id))
@@ -263,6 +272,14 @@ class KnowledgeState:
             # A separate human provenance annotation. Never change claims,
             # alias identity, authoritative facts or inference engines.
             pass
+        elif e.op in ("policy_grant", "policy_revoke"):
+            try:
+                replacement = transition(self.review_policies, e.op, d, e.actor, e.id)
+            except (KSError, TypeError, ValueError, KeyError, AttributeError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid policy registry event", location=e.id))
+            else:
+                self.review_policies[replacement["policy"]["id"]] = replacement
         elif e.op == "schema":
             self.schema_ext.append(d["schema"])
         self.head = e.id

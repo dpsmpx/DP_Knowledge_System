@@ -487,6 +487,27 @@ def cmd_review_policy(args) -> int:
     return 0
 
 
+def cmd_policy_registry(args) -> int:
+    from ..store.kb import KnowledgeBase
+    from ..store.review_policy import (apply_registry_change, list_policy_grants,
+                                       load_request, preview_registry_change)
+
+    kb = KnowledgeBase(workspace(args), clock_from_env(), use_cache=False)
+    if args.registry_action == "list":
+        out(args, list_policy_grants(kb))
+        return 0
+    if args.apply != (args.expected_preview_sha256 is not None):
+        raise KSError(ErrorKind.QUERY_ERROR, "--apply requires --expected-preview-sha256")
+    op = "policy_" + args.registry_action
+    kwargs = ({"policy": load_request(Path(args.policy)), "vault": Path(args.vault)}
+              if args.registry_action == "grant" else {"policy_id": args.policy_id})
+    result = (apply_registry_change(kb, op, args.expected_preview_sha256,
+                                    confirmed=True, **kwargs) if args.apply
+              else preview_registry_change(kb, op, **kwargs))
+    out(args, result)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="knowledge", description="Детерминированная формальная персональная база знаний")
     p.add_argument("--home", default=os.environ.get("KS_HOME", str(DEFAULT_HOME)), help="рабочее пространство")
@@ -526,6 +547,18 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--apply", action="store_true", help="явно подтвердить один пакет утверждений")
     s.add_argument("--expected-preview-sha256", help="отпечаток проверенного dry-run")
     s.set_defaults(fn=cmd_review_policy)
+    registry = sub.add_parser("policy-registry", help="локальные полномочия строгих политик")
+    actions = registry.add_subparsers(dest="registry_action", required=True)
+    actions.add_parser("list").set_defaults(fn=cmd_policy_registry)
+    grant = actions.add_parser("grant", help="создать или обновить полномочие (dry-run)")
+    grant.add_argument("policy", help="JSON одной политики")
+    grant.add_argument("--vault", required=True)
+    revoke = actions.add_parser("revoke", help="отозвать текущее полномочие (dry-run)")
+    revoke.add_argument("policy_id")
+    for action in (grant, revoke):
+        action.add_argument("--apply", action="store_true")
+        action.add_argument("--expected-preview-sha256")
+        action.set_defaults(fn=cmd_policy_registry)
     sub.add_parser("stats", help="статистика знания").set_defaults(fn=cmd_stats)
     s = sub.add_parser("query", help="вопрос на естественном языке")
     s.add_argument("question")

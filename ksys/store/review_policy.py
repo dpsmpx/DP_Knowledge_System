@@ -16,13 +16,12 @@ from ..core.ids import canonical_json
 from ..ir.nodes import Claim, Fact
 from ..source.markdown import parse_document
 from .kb import KnowledgeBase, convert_role
+from .policy_registry import (HASH, POLICY_ID, relative_path as _relative,
+                              transition, validate_policy_shape)
 
 MAX_REQUEST_BYTES = 64 * 1024
 MAX_NOTE_BYTES = 2_000_000
 MAX_FRAGMENT_CHARS = 2048
-HASH = re.compile(r"[0-9a-f]{64}")
-POLICY_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}")
-PREDICATE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 
 def _fail(message: str):
@@ -70,39 +69,11 @@ def load_request(path: Path) -> dict:
     return result
 
 
-def _relative(value, *, directory=False) -> PurePosixPath:
-    if (not isinstance(value, str) or not value or len(value) > 512
-            or "\\" in value or ":" in value or "\x00" in value):
-        _fail("invalid vault-relative policy path")
-    path = PurePosixPath(value)
-    if (path.is_absolute() or path.as_posix() != value or not path.parts
-            or any(part.startswith(".") for part in path.parts)):
-        _fail("noncanonical or hidden policy path")
-    if not directory and path.suffix.lower() not in (".md", ".markdown"):
-        _fail("policy sources must be Markdown")
-    return path
-
-
 def _validate_policy(policy, kb: KnowledgeBase):
-    fields = {"version", "id", "revision", "enabled", "scope", "predicates", "max_batch"}
-    if not isinstance(policy, dict) or set(policy) != fields:
-        _fail("invalid policy fields")
-    if (type(policy["version"]) is not int or policy["version"] != 1
-            or not isinstance(policy["id"], str) or not POLICY_ID.fullmatch(policy["id"])
-            or type(policy["revision"]) is not int or not 1 <= policy["revision"] <= 1_000_000
-            or type(policy["enabled"]) is not bool
-            or type(policy["max_batch"]) is not int or not 2 <= policy["max_batch"] <= 8):
-        _fail("invalid policy version, identity or budget")
-    if not policy["enabled"]:
-        _fail("policy is disabled")
-    scope = _relative(policy["scope"], directory=True)
-    predicates = policy["predicates"]
-    if (not isinstance(predicates, list) or not 1 <= len(predicates) <= 16
-            or any(not isinstance(p, str) or not PREDICATE.fullmatch(p)
-                   or p not in kb.schema.predicates for p in predicates)
-            or len(set(predicates)) != len(predicates)):
-        _fail("policy predicates must be distinct declared schema predicates")
-    return scope, frozenset(predicates)
+    scope, predicates = validate_policy_shape(policy)
+    if not predicates <= kb.schema.predicates.keys():
+        _fail("policy predicates must be declared in schema")
+    return scope, predicates
 
 
 def _source_path(root: Path, relative: PurePosixPath) -> Path:
@@ -120,21 +91,30 @@ def _source_path(root: Path, relative: PurePosixPath) -> Path:
 
 
 def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
-    if not isinstance(request, dict) or set(request) != {"policy", "selections"}:
-        _fail("expected policy and explicit selections")
-    policy = request["policy"]
+    if not isinstance(request, dict) or set(request) not in (
+            {"policy", "selections"}, {"policy_id", "selections"}):
+        _fail("expected policy or registered policy ID and explicit selections")
+    _check_journal(kb)
+    root = _vault_root(vault)
+    grant = None
+    if "policy_id" in request:
+        policy_id = request["policy_id"]
+        if not isinstance(policy_id, str) or not POLICY_ID.fullmatch(policy_id):
+            _fail("invalid registered policy ID")
+        grant = kb.state.review_policies.get(policy_id)
+        if (grant is None or grant["revoked_by"] is not None
+                or grant["actor"] != kb.journal.actor
+                or grant["vault_sha256"] != _json_sha(str(root))):
+            _fail("registered policy is absent, revoked, or bound to another actor or vault")
+        policy = grant["policy"]
+    else:
+        policy = request["policy"]
     scope, predicates = _validate_policy(policy, kb)
+    if grant is None and policy["id"] in kb.state.review_policies:
+        _fail("use registered policy ID; ad-hoc policy cannot replace a registered grant")
     selections = request["selections"]
     if not isinstance(selections, list) or not 2 <= len(selections) <= policy["max_batch"]:
         _fail("selection exceeds policy batch budget")
-    if kb.readonly or kb.journal.verify() or kb.state.diagnostics:
-        _fail("journal is historical, damaged or contains replay diagnostics")
-    try:
-        root = vault.resolve(strict=True)
-    except (OSError, RuntimeError) as exc:
-        raise KSError(ErrorKind.QUERY_ERROR, "vault unavailable") from exc
-    if not root.is_dir():
-        _fail("vault is not a directory")
     policy_sha = _json_sha(policy)
     sources = {}
     seen = set()
@@ -202,6 +182,8 @@ def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
                               "version": 1, "sha256": policy_sha,
                               "authorization": "explicit_human_confirmation"},
         }
+        if grant is not None:
+            provenance["review_policy"]["grant_id"] = grant["grant_id"]
         items.append({"node": node, "role": "claim", "provenance": provenance})
         summary.append({"path": name, "sha256": source_sha, "fragment_id": fragment.id,
                         "span": list(fragment.span), "source": fragment.text,
@@ -214,11 +196,13 @@ def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
     token = _json_sha({"protocol": "dpksys.review_policy.v1",
                        "head": kb.journal.head, "policy_sha256": policy_sha,
                        "vault": str(root), "schema": kb._schema_fingerprint(),
+                       "grant_id": grant["grant_id"] if grant else None,
                        "payload": payload})
     return items, {"protocol": "dpksys.review_policy.v1", "status": "eligible",
                    "read_only": True, "automatic": False,
                    "requires_human_confirmation": True, "policy_sha256": policy_sha,
                    "policy_id": policy["id"], "revision": policy["revision"],
+                   "grant_id": grant["grant_id"] if grant else None,
                    "journal_head": kb.journal.head, "preview_sha256": token,
                    "items": summary}
 
@@ -242,5 +226,75 @@ def apply_policy_batch(kb: KnowledgeBase, vault: Path, request: dict,
         _fail("policy, source, schema or journal changed after preview")
     result = kb.batch_accept_reviewed(items, note="Explicit human policy-assisted claim batch")
     return {"protocol": report["protocol"], "status": "applied", "automatic": False,
-            "policy_sha256": report["policy_sha256"], "count": len(items),
+            "policy_sha256": report["policy_sha256"], "grant_id": report["grant_id"],
+            "count": len(items),
             "journal_id": result.entries[0].id, "journal_head": kb.journal.head}
+
+
+def _check_journal(kb):
+    if kb.readonly or kb.journal.verify() or kb.state.diagnostics:
+        _fail("journal is historical, damaged or contains replay diagnostics")
+
+
+def _vault_root(vault: Path):
+    try:
+        root = vault.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise KSError(ErrorKind.QUERY_ERROR, "vault unavailable") from exc
+    if not root.is_dir():
+        _fail("vault is not a directory")
+    return root
+
+
+def list_policy_grants(kb):
+    """Local read-only view, including revoked tombstones."""
+    import copy
+    _check_journal(kb)
+    return {"protocol": "dpksys.policy_registry.v1", "journal_head": kb.journal.head,
+            "policies": [copy.deepcopy(kb.state.review_policies[key])
+                         for key in sorted(kb.state.review_policies)]}
+
+
+def _prepare_registry(kb, op, *, policy=None, vault=None, policy_id=None):
+    _check_journal(kb)
+    if op == "policy_grant":
+        scope, _ = _validate_policy(policy, kb)
+        root = _vault_root(vault)
+        if not _source_path(root, scope).is_dir():
+            _fail("policy scope must be an existing directory")
+        prior = kb.state.review_policies.get(policy["id"])
+        data = {"version": 1, "policy": policy, "vault_sha256": _json_sha(str(root)),
+                "previous_grant": prior["grant_id"] if prior else None}
+    elif op == "policy_revoke":
+        if not isinstance(policy_id, str) or not POLICY_ID.fullmatch(policy_id):
+            _fail("invalid registered policy ID")
+        prior = kb.state.review_policies.get(policy_id)
+        data = {"version": 1, "policy_id": policy_id,
+                "grant_id": prior["grant_id"] if prior else None}
+    else:
+        _fail("unknown policy registry operation")
+    transition(kb.state.review_policies, op, data, kb.journal.actor, "preview")
+    token = _json_sha({"protocol": "dpksys.policy_registry.v1", "op": op,
+                       "head": kb.journal.head, "actor": kb.journal.actor,
+                       "schema": kb._schema_fingerprint(), "data": data})
+    return data, {"protocol": "dpksys.policy_registry.v1", "operation": op,
+                  "read_only": True, "requires_human_confirmation": True,
+                  "journal_head": kb.journal.head, "preview_sha256": token,
+                  "data": data}
+
+
+def preview_registry_change(kb, op, **kwargs):
+    return _prepare_registry(kb, op, **kwargs)[1]
+
+
+def apply_registry_change(kb, op, expected_preview_sha256, *, confirmed=False, **kwargs):
+    if confirmed is not True:
+        _fail("explicit human confirmation required")
+    if not kb.ws.journal_path.is_file():
+        _fail("initialize the workspace before changing policy grants")
+    data, report = _prepare_registry(kb, op, **kwargs)
+    if report["preview_sha256"] != expected_preview_sha256:
+        _fail("policy registry preview is stale")
+    event, _, _ = kb._commit(op, data, note="Explicit human policy registry decision")
+    return {"protocol": report["protocol"], "operation": op, "status": "applied",
+            "journal_id": event.id, "journal_head": kb.journal.head}

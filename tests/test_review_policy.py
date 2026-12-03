@@ -8,7 +8,9 @@ from pathlib import Path
 
 from ksys.core.errors import KSError
 from ksys.source.markdown import parse_document
-from ksys.store.review_policy import apply_policy_batch, load_request, preview_policy_batch
+from ksys.store.review_policy import (apply_policy_batch, load_request, preview_policy_batch,
+                                      apply_registry_change, list_policy_grants,
+                                      preview_registry_change)
 from tests.helpers import TempKB
 
 
@@ -115,3 +117,79 @@ class ReviewPolicyTests(unittest.TestCase):
         with self.assertRaises(KSError):
             load_request(request)
         self.assertEqual([], self.t.kb.journal.entries())
+
+
+    def registry_change(self, kb, op, **kwargs):
+        report = preview_registry_change(kb, op, **kwargs)
+        return apply_registry_change(kb, op, report["preview_sha256"], confirmed=True, **kwargs)
+
+    def test_registered_grant_replay_revoke_and_revision(self):
+        kb = self.t.kb
+        policy = self.request["policy"]
+        kwargs = {"policy": policy, "vault": self.vault}
+        grant_preview = preview_registry_change(kb, "policy_grant", **kwargs)
+        self.assertEqual([], list_policy_grants(kb)["policies"])
+        self.assertEqual([], kb.journal.entries())
+        with self.assertRaises(KSError):
+            apply_registry_change(kb, "policy_grant", grant_preview["preview_sha256"], **kwargs)
+        grant = self.registry_change(kb, "policy_grant", **kwargs)
+        registered = {"policy_id": policy["id"], "selections": self.request["selections"]}
+        with self.assertRaises(KSError):
+            self.preview()  # registered ID cannot be substituted by local JSON
+        fresh = self.t.reopen()
+        report = preview_policy_batch(fresh, self.vault, registered)
+        self.assertEqual(grant["journal_id"], report["grant_id"])
+        self.assertEqual(list_policy_grants(kb), list_policy_grants(fresh))
+        self.registry_change(kb, "policy_revoke", policy_id=policy["id"])
+        with self.assertRaises(KSError):
+            apply_policy_batch(fresh, self.vault, registered, report["preview_sha256"], confirmed=True)
+        fresh = self.t.reopen()
+        with self.assertRaises(KSError):
+            preview_policy_batch(fresh, self.vault, registered)
+        with self.assertRaises(KSError):
+            preview_registry_change(fresh, "policy_grant", **kwargs)
+        revised = {**policy, "revision": 2}
+        grant2 = self.registry_change(fresh, "policy_grant", policy=revised, vault=self.vault)
+        updated = preview_policy_batch(fresh, self.vault, registered)
+        self.assertNotEqual(report["preview_sha256"], updated["preview_sha256"])
+        self.assertEqual(grant2["journal_id"], updated["grant_id"])
+        result = apply_policy_batch(fresh, self.vault, registered,
+                                    updated["preview_sha256"], confirmed=True)
+        self.assertEqual(2, result["count"])
+        replay = self.t.reopen()
+        self.assertEqual([], replay.state.diagnostics)
+        self.assertEqual([], replay.state.authoritative())
+        self.assertEqual(2, len(replay.state.claims()))
+        for record in replay.state.claims():
+            self.assertEqual(grant2["journal_id"],
+                             record.provenance[0]["review_policy"]["grant_id"])
+        self.assertEqual(["policy_grant", "policy_revoke", "policy_grant", "batch_accept"],
+                         [e.op for e in replay.journal.entries()])
+
+    def test_registry_stale_confirmation_and_vault_binding(self):
+        kb = self.t.kb
+        kwargs = {"policy": self.request["policy"], "vault": self.vault}
+        stale = preview_registry_change(kb, "policy_grant", **kwargs)
+        self.registry_change(kb, "policy_grant", **kwargs)
+        with self.assertRaises(KSError):
+            apply_registry_change(kb, "policy_grant", stale["preview_sha256"],
+                                  confirmed=True, **kwargs)
+        other = self.vault / "other"
+        other.mkdir()
+        (other / "approved").mkdir()
+        request = {"policy_id": kwargs["policy"]["id"], "selections": self.request["selections"]}
+        with self.assertRaises(KSError):
+            preview_policy_batch(kb, other, request)
+        with self.assertRaises(KSError):
+            preview_registry_change(kb, "policy_grant",
+                                    policy={**kwargs["policy"], "revision": 2}, vault=other)
+        self.assertEqual(1, len(kb.journal.entries()))
+
+    def test_invalid_registry_replay_fails_closed(self):
+        kb = self.t.kb
+        kb.journal.append("policy_revoke", {"version": 1, "policy_id": "missing", "grant_id": "fake"})
+        reopened = self.t.reopen()
+        self.assertTrue(reopened.state.diagnostics)
+        with self.assertRaises(KSError):
+            list_policy_grants(reopened)
+        self.assertEqual({}, reopened.state.review_policies)
