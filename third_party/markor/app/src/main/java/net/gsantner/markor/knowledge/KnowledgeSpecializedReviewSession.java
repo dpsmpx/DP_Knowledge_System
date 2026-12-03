@@ -30,11 +30,13 @@ import java.util.function.BooleanSupplier;
 final class KnowledgeSpecializedReviewSession {
     private final Activity activity;
     private final long selectionEpoch;
+    private final KnowledgeWorkspaceSession workspace;
     private final BooleanSupplier access;
     private volatile boolean closed;
     private AlertDialog current;
 
-    KnowledgeSpecializedReviewSession(final Activity activity, final long selectionEpoch, final BooleanSupplier access) {
+    KnowledgeSpecializedReviewSession(final Activity activity, final long selectionEpoch, final KnowledgeWorkspaceSession workspace, final BooleanSupplier access) {
+        this.workspace = workspace;
         this.selectionEpoch = selectionEpoch;
         this.activity = activity;
         this.access = access;
@@ -47,8 +49,10 @@ final class KnowledgeSpecializedReviewSession {
         if (activity instanceof KnowledgeDocumentActivity) {
             return ((KnowledgeDocumentActivity) activity).beginSpecializedReview(notebook);
         }
-        return new KnowledgeSpecializedReviewSession(activity, -1L, () -> false);
+        return new KnowledgeSpecializedReviewSession(activity, -1L, null, () -> false);
     }
+
+    KnowledgeWorkspaceSession workspace() { return workspace; }
 
     /** UI thread only: also checks current foreground, lock and selected notebook. */
     boolean allowed() {
@@ -64,6 +68,7 @@ final class KnowledgeSpecializedReviewSession {
      * The operation receives the path only for synchronous use. */
     <T> T runWorkspace(final KnowledgeWorkspaceSession workspace,
             final KnowledgeWorkspaceSession.Operation<T, Exception> operation) throws Exception {
+        if (workspace == null || workspace != this.workspace) throw new IOException("Review route unavailable");
         return workspace.withPath(() -> AppSettings.get(activity).getNotebookDirectory(), path -> {
             if (!isOpen()) throw new IOException("Review session closed");
             return operation.run(path);

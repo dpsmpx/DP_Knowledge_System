@@ -22,6 +22,8 @@ final class KnowledgeWorkspaceSession {
     private final File workspace;
     private final KnowledgeWorkspaceRoute.Status status;
     private final boolean legacyCompatibility;
+    // Only accessed under the shared monitor. A successfully resolved route is never replaced.
+    private KnowledgeWorkspaceSession resolved;
 
     private KnowledgeWorkspaceSession(final File base, final File root,
             final KnowledgeWorkspaceRoute.Selection route, final long selectionEpoch) {
@@ -33,7 +35,15 @@ final class KnowledgeWorkspaceSession {
         this.legacyCompatibility = false;
     }
 
-    /** Transitional route while the remaining global callers are converted.
+    /** UI-safe identity capture. Resolve authority only on the first worker
+     * operation; never fall back to the ambiguous global workspace. */
+    static KnowledgeWorkspaceSession captureSelected(final File privateDirectory,
+            final File selectedRoot, final long selectionEpoch) {
+        return new KnowledgeWorkspaceSession(KnowledgeVaultBinding.capture(privateDirectory),
+                KnowledgeVaultBinding.capture(selectedRoot), selectionEpoch, false);
+    }
+
+    /** Transitional route retained for compatibility guard tests.
      * Captures identity only; no monitor acquisition or writes on the UI thread.
      * Never usable once any new-layout authority is present. */
     static KnowledgeWorkspaceSession captureLegacy(final File privateDirectory,
@@ -44,7 +54,7 @@ final class KnowledgeWorkspaceSession {
     static KnowledgeWorkspaceSession captureLegacy(final File privateDirectory,
             final File selectedRoot, final long selectionEpoch) {
         return new KnowledgeWorkspaceSession(KnowledgeVaultBinding.capture(privateDirectory),
-                KnowledgeVaultBinding.capture(selectedRoot), selectionEpoch);
+                KnowledgeVaultBinding.capture(selectedRoot), selectionEpoch, true);
     }
 
     long selectionEpoch() {
@@ -55,13 +65,14 @@ final class KnowledgeWorkspaceSession {
         return KnowledgeWorkspaceOperations.isSelectionCurrent(selectionEpoch);
     }
 
-    private KnowledgeWorkspaceSession(final File base, final File root, final long selectionEpoch) {
+    private KnowledgeWorkspaceSession(final File base, final File root, final long selectionEpoch,
+            final boolean legacyCompatibility) {
         this.selectionEpoch = selectionEpoch;
         this.base = base;
         this.root = root;
-        this.workspace = base == null ? null : new File(base, KnowledgeWorkspaceRoute.LEGACY);
+        this.workspace = !legacyCompatibility || base == null ? null : new File(base, KnowledgeWorkspaceRoute.LEGACY);
         this.status = null;
-        this.legacyCompatibility = true;
+        this.legacyCompatibility = legacyCompatibility;
     }
 
     static KnowledgeWorkspaceSession open(final File privateDirectory,
@@ -99,7 +110,15 @@ final class KnowledgeWorkspaceSession {
             if (selection == null || operation == null) {
                 throw new IOException("Workspace operation unavailable");
             }
-            return operation.run(requirePath(selection.current()));
+            final File current = selection.current();
+            if (!selectionCurrent() || !KnowledgeVaultBinding.matches(root, current)) {
+                throw new IOException("Selected vault changed");
+            }
+            if (!legacyCompatibility && status == null) {
+                if (resolved == null) resolved = openSelected(base, root, selectionEpoch, selection);
+                return operation.run(resolved.requirePath(current));
+            }
+            return operation.run(requirePath(current));
         }
     }
 
@@ -115,6 +134,7 @@ final class KnowledgeWorkspaceSession {
             }
             return workspace.getAbsolutePath();
         }
+        if (status == null) throw new IOException("Workspace must be resolved on a worker");
         final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(base, root);
         if (route.status != status || !workspace.equals(route.workspace)) {
             throw new IOException("Workspace route changed");

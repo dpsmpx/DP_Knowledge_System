@@ -642,7 +642,7 @@ class RedesignTests(unittest.TestCase):
         import re
         java = ROOT / "java/net/gsantner/markor/knowledge"
         hub = (java / "KnowledgeHubActivity.java").read_text()
-        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
         gate = hub.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
         self.assertLess(gate.index("workspaceSessionClosed || Thread.currentThread().isInterrupted()"),
@@ -682,7 +682,7 @@ class RedesignTests(unittest.TestCase):
     def test_editor_journal_reads_use_pinned_workspace_gate(self):
         editor = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
         self.assertNotIn('"knowledge_workspace_v1"', editor)
-        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", editor)
+        self.assertIn("KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", editor)
         gate = editor.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
         self.assertLess(gate.index("requireWorkspaceCurrent(counter, generation)"),
@@ -717,7 +717,7 @@ class RedesignTests(unittest.TestCase):
                      "KnowledgeSourceAssessmentDialog", "KnowledgeVersionReviewDialog",
                      "KnowledgePolicyRegistryDialog"):
             source = (java / (name + ".java")).read_text()
-            self.assertIn("KnowledgeWorkspaceSession.captureLegacy(", source)
+            self.assertIn("session.workspace()", source)
             self.assertIn("session.runWorkspace(workspaceSession, task::run)", source)
             self.assertNotIn("private final String workspace;", source)
             self.assertNotIn("async(() ->", source)
@@ -991,7 +991,7 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("&& notebookStillSelected(context, notebook)", background)
         index = (java / "KnowledgeLocalIndex.java").read_text()
         self.assertIn("checkCancelled(cancellation);\n            db.setTransactionSuccessful();", index)
-        self.assertIn("KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
         self.assertNotIn('"knowledge_workspace_v1"', hub)
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
@@ -1104,6 +1104,26 @@ class RedesignTests(unittest.TestCase):
                         guarded.index("requireCurrent(root, expectedEpoch, selection, access)"))
         self.assertLess(owner.index("stream.getFD().sync()"),
                         owner.index("recheck.run();\n            publisher.publish(temporary, marker);"))
+
+    def test_production_workspace_routes_and_explicit_owner_ui(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("if (resolved == null) resolved = openSelected(base, root, selectionEpoch, selection)", session)
+        self.assertIn("resolved.requirePath(current)", session)
+        for name in ("KnowledgeHubActivity", "KnowledgeDocumentActivity", "KnowledgeEntityReviewDialog",
+                     "KnowledgeSourceReviewDialog", "KnowledgeSourceAssessmentDialog",
+                     "KnowledgeVersionReviewDialog", "KnowledgePolicyRegistryDialog"):
+            self.assertNotIn("captureLegacy(", (java / (name + ".java")).read_text())
+        migration = (java / "KnowledgeMigrationActivity.java").read_text()
+        owner = migration.split("private void inspectOwner()", 1)[1].split("private void inspectPending()", 1)[0]
+        self.assertIn("preview.route == KnowledgeWorkspaceRoute.Status.LEGACY_UNBOUND", owner)
+        self.assertIn("preview.root.getAbsolutePath()", owner)
+        self.assertIn("confirmOwner(preview, request, epoch)", owner)
+        self.assertIn("KnowledgeWorkspaceOwner.confirmSelected(", owner)
+        self.assertIn("() -> ownerCurrent(request, epoch)", owner)
+        self.assertIn("ownerRequest.incrementAndGet()", migration)
+        self.assertIn("ownerDialog.dismiss()", migration)
+        self.assertNotIn("KnowledgeWorkspaceOwner.confirmSelected(", (java / "KnowledgeHubActivity.java").read_text())
 
     def test_portable_and_owner_confirmations_keep_original_selection_epoch(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"

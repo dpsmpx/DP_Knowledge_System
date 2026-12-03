@@ -1141,4 +1141,14 @@
     <string name="knowledge_portable_pending_unavailable">Не удалось проверить выбранный блокнот или прерванное восстановление. Файлы не изменены.</string>
     <string name="knowledge_notebook_change_pending">Ожидание безопасной смены папки блокнота…</string>
     <string name="knowledge_notebook_change_failed">Папка не изменена: запрос устарел или папка недоступна. Повторите попытку.</string>
+    <string name="knowledge_workspace_manage">Хранение и принадлежность журнала</string>
+    <string name="knowledge_workspace_attention">Журнал требует внимания — нажмите для управления хранилищем.</string>
+    <string name="knowledge_workspace_confirm_owner">Блокнот: %1$s\n\nВладелец старого общего журнала не подтверждён. Привязывайте его только если уверены, что он принадлежит этой папке. Файлы не перемещаются, журналы не объединяются. После привязки старый формат полного переноса не сможет экспортировать workspace; новый формат ещё разрабатывается. Можно отменить действие и сначала создать резервную копию.</string>
+    <string name="knowledge_workspace_owner_bound">Блокнот: %1$s\n\nСтарый workspace привязан к этой папке. Перемещать файлы не требуется.</string>
+    <string name="knowledge_workspace_scoped">Блокнот: %1$s\n\nДля этой папки предусмотрен изолированный workspace. Старый формат полного переноса пока не поддерживает перенос созданного изолированного workspace.</string>
+    <string name="knowledge_workspace_pending">Блокнот: %1$s\n\nВосстановление не завершено. Используйте проверку прерванного восстановления. Обычные операции с журналом недоступны.</string>
+    <string name="knowledge_workspace_unavailable">Блокнот: %1$s\n\nНе удалось подтвердить маршрут workspace. Привязка не будет записана.</string>
+    <string name="knowledge_workspace_bind">Подтвердить принадлежность</string>
+    <string name="knowledge_workspace_owner_saved">Принадлежность подтверждена. Существующий журнал остался на месте. При необходимости заново откройте библиотеку и редактор.</string>
+    <string name="knowledge_workspace_owner_failed">Не удалось подтвердить принадлежность текущего журнала. Перед повтором проверьте состояние хранилища.</string>
 </resources>

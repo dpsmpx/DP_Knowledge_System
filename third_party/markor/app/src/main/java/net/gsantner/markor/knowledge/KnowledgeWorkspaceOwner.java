@@ -15,7 +15,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * Explicit one-time legacy owner binding. This is not a migration or a
  * permission grant. Callers must confirm the displayed canonical root and
- * serialize workspace activation with binding; no production caller yet.
+ * serialize workspace activation with binding.
  */
 final class KnowledgeWorkspaceOwner {
     interface Publisher {
@@ -25,7 +25,7 @@ final class KnowledgeWorkspaceOwner {
 
     private KnowledgeWorkspaceOwner() { }
 
-    /** Worker-only entry for future owner UI. The selection and access guard
+    /** Worker-only entry for explicit owner UI. The selection and access guard
      * must be live, not values captured before the worker entered the queue. */
     static KnowledgeWorkspaceRoute.Selection confirmSelected(final File privateDirectory,
             final File expectedRoot, final String confirmedRootKey, final long expectedEpoch,

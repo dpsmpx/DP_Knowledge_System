@@ -1141,4 +1141,14 @@
     <string name="knowledge_portable_pending_unavailable">Cannot verify the selected notebook or interrupted restore. No files changed.</string>
     <string name="knowledge_notebook_change_pending">Waiting to change the notebook safely…</string>
     <string name="knowledge_notebook_change_failed">Notebook not changed. The request is no longer current or the folder is unavailable. Try again.</string>
+    <string name="knowledge_workspace_manage">Journal storage and ownership</string>
+    <string name="knowledge_workspace_attention">Journal needs attention — tap to manage storage.</string>
+    <string name="knowledge_workspace_confirm_owner">Notebook: %1$s\n\nThe old shared workspace has no confirmed owner. Bind it only if you know it belongs to this notebook. This does not move files or merge journals. After binding, the old full migration format cannot export this workspace; portable full migration is still being developed. You may cancel and make a backup first.</string>
+    <string name="knowledge_workspace_owner_bound">Notebook: %1$s\n\nThe old workspace is bound to this notebook. No files need to be moved.</string>
+    <string name="knowledge_workspace_scoped">Notebook: %1$s\n\nThis notebook has an isolated workspace route. The old full migration format cannot transfer a created isolated workspace yet.</string>
+    <string name="knowledge_workspace_pending">Notebook: %1$s\n\nA restore is pending. Use the interrupted restore check. No normal journal operations are allowed.</string>
+    <string name="knowledge_workspace_unavailable">Notebook: %1$s\n\nThe workspace route cannot be verified. No binding will be written.</string>
+    <string name="knowledge_workspace_bind">Confirm ownership</string>
+    <string name="knowledge_workspace_owner_saved">Ownership confirmed. The existing journal remains in place. Reopen the library and editor if needed.</string>
+    <string name="knowledge_workspace_owner_failed">Cannot confirm the current journal ownership. Check storage status before retrying.</string>
 </resources>

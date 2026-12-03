@@ -48,6 +48,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private Button exportButton;
     private Button importButton;
     private Button pendingButton;
+    private Button ownerButton;
+    private volatile boolean ownerForeground;
+    private final java.util.concurrent.atomic.AtomicInteger ownerRequest = new java.util.concurrent.atomic.AtomicInteger();
+    private AlertDialog ownerDialog;
     private String portableRootKey;
     private long portableRootEpoch = -1L;
     private int generation;
@@ -84,6 +88,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         pendingButton.setText(R.string.knowledge_portable_pending_check);
         pendingButton.setOnClickListener(view -> inspectPending());
         page.addView(pendingButton);
+        ownerButton = new Button(this);
+        ownerButton.setText(R.string.knowledge_workspace_manage);
+        ownerButton.setOnClickListener(view -> inspectOwner());
+        page.addView(ownerButton);
         status = new TextView(this);
         status.setText("Готово к выбору операции. Прямой импорт/экспорт заметок остаётся доступным отдельно.");
         page.addView(status);
@@ -372,6 +380,93 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 });
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        ownerForeground = true;
+    }
+
+    @Override protected void onPause() {
+        ownerForeground = false;
+        ownerRequest.incrementAndGet();
+        if (ownerDialog != null) {
+            ownerDialog.dismiss();
+            ownerDialog = null;
+        }
+        super.onPause();
+    }
+
+    private boolean ownerCurrent(final int request, final long epoch) {
+        return ownerForeground && ownerRequest.get() == request && !isAppAccessLocked()
+                && KnowledgeWorkspaceOperations.isSelectionCurrent(epoch)
+                && !isFinishing() && !isDestroyed() && !Thread.currentThread().isInterrupted();
+    }
+
+    private static final class OwnerPreview {
+        final File root;
+        final String key;
+        final KnowledgeWorkspaceRoute.Status route;
+        OwnerPreview(final File root, final String key, final KnowledgeWorkspaceRoute.Status route) {
+            this.root = root;
+            this.key = key;
+            this.route = route;
+        }
+    }
+
+    private void inspectOwner() {
+        if (busy || isAppAccessLocked() || !ownerForeground) return;
+        final int request = ownerRequest.incrementAndGet();
+        final long epoch = KnowledgeWorkspaceOperations.selectionEpoch();
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                if (!ownerCurrent(request, epoch)) throw new IOException("Owner request expired");
+                final File root = KnowledgeVaultBinding.capture(AppSettings.get(this).getNotebookDirectory());
+                final String key = KnowledgeWorkspaceRoute.rootKey(root);
+                final KnowledgeWorkspaceRoute.Status route =
+                        KnowledgeWorkspaceRoute.inspect(getNoBackupFilesDir(), root).status;
+                if (!ownerCurrent(request, epoch)
+                        || !KnowledgeVaultBinding.matches(root, AppSettings.get(this).getNotebookDirectory())) {
+                    throw new IOException("Owner request expired");
+                }
+                return new OwnerPreview(root, key, route);
+            }
+        }, preview -> {
+            if (!ownerCurrent(request, epoch)) return;
+            final int detail;
+            switch (preview.route) {
+                case LEGACY_UNBOUND: detail = R.string.knowledge_workspace_confirm_owner; break;
+                case LEGACY_BOUND: detail = R.string.knowledge_workspace_owner_bound; break;
+                case SCOPED: detail = R.string.knowledge_workspace_scoped; break;
+                case RESTORE_PENDING: detail = R.string.knowledge_workspace_pending; break;
+                default: detail = R.string.knowledge_workspace_unavailable;
+            }
+            final AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_workspace_manage)
+                    .setMessage(getString(detail, preview.root.getAbsolutePath()));
+            if (preview.route == KnowledgeWorkspaceRoute.Status.LEGACY_UNBOUND) {
+                builder.setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.knowledge_workspace_bind, (dialog, which) -> {
+                            if (!busy && ownerCurrent(request, epoch)) confirmOwner(preview, request, epoch);
+                        });
+            } else {
+                builder.setPositiveButton(android.R.string.ok, null);
+            }
+            ownerDialog = builder.show();
+        }, failure -> noticeFailure(getString(R.string.knowledge_workspace_owner_failed)));
+    }
+
+    private void confirmOwner(final OwnerPreview preview, final int request, final long epoch) {
+        execute(getString(R.string.knowledge_portable_checking), () ->
+                KnowledgeWorkspaceOwner.confirmSelected(getNoBackupFilesDir(), preview.root, preview.key, epoch,
+                        () -> AppSettings.get(this).getNotebookDirectory(), () -> ownerCurrent(request, epoch)),
+                result -> {
+                    if (!ownerCurrent(request, epoch)) return;
+                    status.setText(R.string.knowledge_workspace_owner_saved);
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_workspace_manage)
+                            .setMessage(R.string.knowledge_workspace_owner_saved)
+                            .setPositiveButton(android.R.string.ok, null).show();
+                }, failure -> noticeFailure(getString(R.string.knowledge_workspace_owner_failed)));
+    }
+
     private void inspectPending() {
         if (busy || isAppAccessLocked()) return;
         final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
@@ -500,6 +595,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         exportButton.setEnabled(enabled);
         importButton.setEnabled(enabled);
         pendingButton.setEnabled(enabled);
+        ownerButton.setEnabled(enabled);
     }
 
     private void progress(final String message) {

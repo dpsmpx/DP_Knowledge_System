@@ -135,7 +135,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         super.onCreate(state);
         final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         boundNotebookRoot = KnowledgeVaultBinding.capture(_appSettings.getNotebookDirectory());
-        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
+        workspaceSession = KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
         knowledgeStatus = findViewById(R.id.knowledge_editor_status);
         modeButtons = findViewById(R.id.knowledge_editor_modes);
         findViewById(R.id.knowledge_editor_edit_button).setOnClickListener(view -> setMode(false));
@@ -1879,7 +1879,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
 
     KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
         closeSpecializedReview();
-        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(),
+        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(), workspaceSession,
                 () -> specializedReviewForeground && !isAppAccessLocked()
                         && reviewNotebookCurrent(expectedNotebook));
         return specializedReview;

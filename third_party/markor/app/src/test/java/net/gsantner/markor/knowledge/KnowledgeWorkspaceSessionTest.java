@@ -231,4 +231,30 @@ public class KnowledgeWorkspaceSessionTest {
         refuses(() -> session.withPath(() -> root, path -> path));
     }
 
+    @Test public void deferredSelectedSessionRejectsUnboundAndPinsConfirmedRoute() throws Exception {
+        final File base = temp.newFolder("private");
+        final File root = temp.newFolder("root");
+        final File other = temp.newFolder("other");
+        final File legacy = new File(base, KnowledgeWorkspaceRoute.LEGACY);
+        assertTrue(legacy.mkdir());
+        Files.write(new File(legacy, "journal").toPath(), new byte[]{7});
+        final KnowledgeWorkspaceSession session = KnowledgeWorkspaceSession.captureSelected(
+                base, root, KnowledgeWorkspaceOperations.selectionEpoch());
+        refuses(() -> session.withPath(() -> root, path -> {
+            fail("Unbound journal must not be used"); return path;
+        }));
+        Files.write(new File(base, KnowledgeWorkspaceRoute.OWNER).toPath(),
+                KnowledgeWorkspaceRoute.rootKey(root).getBytes(StandardCharsets.US_ASCII));
+        assertEquals(legacy.getAbsolutePath(), session.withPath(() -> root, path -> path));
+        final KnowledgeWorkspaceSession isolated = KnowledgeWorkspaceSession.captureSelected(
+                base, other, KnowledgeWorkspaceOperations.selectionEpoch());
+        final String path = isolated.withPath(() -> other, value -> value);
+        assertNotEquals(legacy.getAbsolutePath(), path);
+        assertFalse(new File(path).exists());
+        assertTrue(new File(base, KnowledgeWorkspaceRoute.OWNER).delete());
+        refuses(() -> session.withPath(() -> root, value -> value));
+        refuses(() -> isolated.withPath(() -> other, value -> value));
+        assertArrayEquals(new byte[]{7}, Files.readAllBytes(new File(legacy, "journal").toPath()));
+    }
+
 }

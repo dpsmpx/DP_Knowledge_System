@@ -302,7 +302,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         notebook = _appSettings.getNotebookDirectory();
         boundNotebookRoot = KnowledgeVaultBinding.capture(notebook);
-        workspaceSession = KnowledgeWorkspaceSession.captureLegacy(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
+        workspaceSession = KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
         index = new KnowledgeLocalIndex(this);
         modelFiles = new KnowledgeModelFiles(new File(getFilesDir(), "dpks-models-v1"));
         modelPackages = new KnowledgeModelPackageStore(
@@ -465,12 +465,15 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.knowledge_diagnostics)
                         .setItems(new String[]{getString(R.string.knowledge_diagnostics),
-                                        getString(R.string.knowledge_index_health)},
+                                        getString(R.string.knowledge_index_health),
+                                        getString(R.string.knowledge_workspace_manage)},
                                 (dialog, which) -> {
                                     if (which == 0) {
                                         showKnowledgeDiagnostics();
-                                    } else {
+                                    } else if (which == 1) {
                                         showIndexHealth();
+                                    } else if (!isAppAccessLocked()) {
+                                        startActivity(new Intent(this, KnowledgeMigrationActivity.class));
                                     }
                                 }).show());
         qaRunButton = findViewById(R.id.knowledge_qa_run_all);
@@ -2706,6 +2709,34 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         modelManagerForeground = true;
         if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
+        if (!isAppAccessLocked()) refreshWorkspaceNotice();
+    }
+
+    /** Contextual entry for unbound or unavailable journals; no implicit claim. */
+    private void refreshWorkspaceNotice() {
+        worker.submit(() -> {
+            final KnowledgeWorkspaceRoute.Status route;
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                if (workspaceSessionClosed || !notebookStillSelected() || isAppAccessLocked()) return;
+                route = KnowledgeWorkspaceRoute.inspect(getNoBackupFilesDir(), boundNotebookRoot).status;
+            }
+            runOnUiThread(() -> {
+                if (workspaceSessionClosed || !modelManagerForeground || isAppAccessLocked()
+                        || !notebookStillSelected() || isFinishing() || isDestroyed()) return;
+                final TextView label = findViewById(R.id.knowledge_root);
+                final boolean attention = route == KnowledgeWorkspaceRoute.Status.LEGACY_UNBOUND
+                        || route == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING
+                        || route == KnowledgeWorkspaceRoute.Status.UNAVAILABLE;
+                final String path = getString(R.string.knowledge_root_label, notebook.getAbsolutePath());
+                label.setText(attention ? path + "\n" + getString(R.string.knowledge_workspace_attention) : path);
+                label.setOnClickListener(attention ? view -> {
+                    if (!isAppAccessLocked() && notebookStillSelected()) {
+                        startActivity(new Intent(this, KnowledgeMigrationActivity.class));
+                    }
+                } : null);
+                label.setClickable(attention);
+            });
+        });
     }
 
     @Override
@@ -3966,7 +3997,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
         closeSpecializedReview();
-        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(),
+        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(), workspaceSession,
                 () -> modelManagerForeground && policyDialogAvailable(expectedNotebook));
         return specializedReview;
     }
@@ -3988,7 +4019,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private JSONObject runWorkspace(
             final KnowledgeWorkspaceSession.Operation<JSONObject, Exception> operation) throws Exception {
         return workspaceSession.withPath(() -> _appSettings.getNotebookDirectory(), workspace -> {
-            if (workspaceSessionClosed || Thread.currentThread().isInterrupted()) {
+            if (workspaceSessionClosed || Thread.currentThread().isInterrupted() || isAppAccessLocked()) {
                 throw new IOException("Workspace operation cancelled");
             }
             return operation.run(workspace);

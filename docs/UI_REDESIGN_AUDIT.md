@@ -979,3 +979,20 @@ still diagnostic-only for v2; neither install nor recovery finish is wired.
 Added JVM round-trip owner refusal and portable-plan regression, plus static
 checks. External preference writes and process restarts remain outside the
 process-local epoch. No migration, main merge, release or device QA. CI pending.
+
+## Slice 6c.3b.2b.4b.10 — Explicit ownership and scoped route activation
+
+Hub/editor now capture a deferred selected session. The first worker
+operation resolves under the common monitor and pins the route; ambiguous
+legacy or pending state is refused, no global fallback. Specialized reviews
+share the parent session, rather than recapturing a route. Existing owner
+confirmation is exposed on the migration screen, with exact canonical path,
+explicit warning, lifecycle and epoch checks, and no auto-binding. Hub
+provides a contextual entry from its root label and diagnostics.
+
+This is the feature-branch activation of namespace routing, NOT a release.
+The old mixed v1 full migration is intentionally blocked once an owner or
+namespace exists, as previously guarded; UI warns before owner binding.
+Portable full export/install and pending finish remain to implement before
+release. Existing journal stays in place. One JVM route regression and static
+checks added. No user-data migration, main merge, release or device QA.

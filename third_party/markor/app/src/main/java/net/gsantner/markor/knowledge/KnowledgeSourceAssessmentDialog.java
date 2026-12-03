@@ -45,8 +45,7 @@ final class KnowledgeSourceAssessmentDialog {
                                     final Consumer<String> openNote, final Runnable onChanged) {
         this.activity = activity;
         this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
-        this.workspaceSession = KnowledgeWorkspaceSession.captureLegacy(
-                activity.getNoBackupFilesDir(), notebook);
+        this.workspaceSession = session.workspace();
         this.notebook = notebook;
         this.worker = worker;
         this.openNote = openNote;
