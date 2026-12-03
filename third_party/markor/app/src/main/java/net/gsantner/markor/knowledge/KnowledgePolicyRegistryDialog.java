@@ -90,14 +90,7 @@ final class KnowledgePolicyRegistryDialog {
     }
 
     private ScrollView scrollText(String message) {
-        final ScrollView scroll = new ScrollView(activity);
-        final TextView view = new TextView(activity);
-        final int pad = (int) (20 * activity.getResources().getDisplayMetrics().density);
-        view.setPadding(pad, pad, pad, pad);
-        view.setText(message);
-        view.setTextIsSelectable(true);
-        scroll.addView(view);
-        return scroll;
+        return KnowledgeDecisionReviewDialog.textPreview(activity, message);
     }
 
     private void showList(JSONObject data) {

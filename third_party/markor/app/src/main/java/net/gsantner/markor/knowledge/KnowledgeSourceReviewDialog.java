@@ -8,7 +8,6 @@ import android.text.InputType;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -149,14 +148,7 @@ final class KnowledgeSourceReviewDialog {
     }
 
     private ScrollView scrollDetail(final String message) {
-        final ScrollView scroller = new ScrollView(activity);
-        final TextView text = new TextView(activity);
-        final int pad = (int) (20 * activity.getResources().getDisplayMetrics().density);
-        text.setPadding(pad, pad, pad, pad);
-        text.setText(message);
-        text.setTextIsSelectable(true);
-        scroller.addView(text);
-        return scroller;
+        return KnowledgeDecisionReviewDialog.textPreview(activity, message);
     }
 
     private void showPreview(final JSONObject preview) {

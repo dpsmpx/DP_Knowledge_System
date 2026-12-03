@@ -174,7 +174,7 @@ final class KnowledgeVersionReviewDialog {
         summary.append("\n\n").append(label(choice)).append(" · ").append(reason);
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_version_confirm)
-                .setMessage(summary.toString())
+                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, summary))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_version_confirm, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.confirmVersionReview(activity,
@@ -248,7 +248,7 @@ final class KnowledgeVersionReviewDialog {
         }
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_version_event)
-                .setMessage(details.toString())
+                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, details))
                 .setPositiveButton(android.R.string.ok, null).show();
     }
 
@@ -259,7 +259,7 @@ final class KnowledgeVersionReviewDialog {
                 + activity.getString(R.string.knowledge_version_offline_warning);
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_version_history)
-                .setMessage(details)
+                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, details))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
                         async(() -> KnowledgePythonBridge.previewVersionUnreview(

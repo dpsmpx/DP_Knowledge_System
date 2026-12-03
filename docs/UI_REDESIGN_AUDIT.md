@@ -344,3 +344,18 @@ presentation incrementally, retaining all source/journal checks and
 distinct action semantics. Device acceptance includes long source text,
 landscape, 2x font, TalkBack and stale/locked review navigation. Static
 layout checks do not prove that the rendered layout is free of clipping.
+
+## Slice 5b.1 — Shared long-form specialized evidence body (2026-12-03)
+
+Entity matching and source inspection, source lineage, source assessment,
+dated-version review and policy grant/revoke previews share a selectable,
+untruncated 16sp Material-themed scroll body with 16dp horizontal spacing.
+Long entity and dated-version detail messages now use the same scroll body,
+leaving existing explicit dialog actions outside the scrolling content.
+The original warning text, evidence, hashes, reason, operation-specific
+labels, cancellation and bridge confirmation callbacks are unchanged.
+No journal or policy authority is added. Short messages and input forms
+retain their existing presentation. Static regression checks common view
+and operation routes; Android CI and physical large-font/TalkBack acceptance
+remain separate. Remaining slice 5b: structured evidence sections,
+review-session lifecycle and shared list/navigation; no release/main merge.

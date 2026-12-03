@@ -176,10 +176,11 @@ final class KnowledgeEntityReviewDialog {
     private void inspectSource(final JSONObject source, final Runnable use) {
         final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(source.optString("path") + " · " + source.optString("locator"))
-                .setMessage(source.optString("excerpt") + "\n\nSHA-256: "
+                .setView(KnowledgeDecisionReviewDialog.textPreview(activity,
+                        source.optString("excerpt") + "\n\nSHA-256: "
                         + source.optString("source_sha256") + "\n"
                         + s(source.optBoolean("current") ? R.string.knowledge_entity_verified
-                                : R.string.knowledge_entity_stale))
+                                : R.string.knowledge_entity_stale)))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.knowledge_decision_open_source,
                         (d, w) -> openNote.accept(source.optString("path")));
@@ -212,13 +213,7 @@ final class KnowledgeEntityReviewDialog {
                     + s(R.string.knowledge_entity_confirm_warning) + "\n"
                     + s(R.string.knowledge_entity_journal) + ": "
                     + preview.optString("journal_head", "∅");
-            final ScrollView scrolling = new ScrollView(activity);
-            final android.widget.TextView content = new android.widget.TextView(activity);
-            final int p = (int) (20 * activity.getResources().getDisplayMetrics().density);
-            content.setPadding(p, p, p, p);
-            content.setText(detail);
-            content.setTextIsSelectable(true);
-            scrolling.addView(content);
+            final ScrollView scrolling = KnowledgeDecisionReviewDialog.textPreview(activity, detail);
             new MaterialAlertDialogBuilder(activity)
                     .setTitle(R.string.knowledge_entity_confirm)
                     .setView(scrolling)
@@ -306,7 +301,7 @@ final class KnowledgeEntityReviewDialog {
         detail.append("\n\n").append(s(R.string.knowledge_entity_revoke_warning));
         final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_entity_active)
-                .setMessage(detail.toString())
+                .setView(KnowledgeDecisionReviewDialog.textPreview(activity, detail.toString()))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
                         async(() -> KnowledgePythonBridge.previewEntityUnalias(

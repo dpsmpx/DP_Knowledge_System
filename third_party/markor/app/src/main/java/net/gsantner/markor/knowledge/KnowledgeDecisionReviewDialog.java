@@ -137,6 +137,27 @@ final class KnowledgeDecisionReviewDialog {
                 .show();
     }
 
+    /**
+     * Shared long-form evidence body for specialized human reviews.
+     * Dialog buttons remain outside the scroll; no truncation or hidden evidence.
+     * The caller alone owns the review operation and explicit confirmation.
+     */
+    static ScrollView textPreview(final Context context, final CharSequence text) {
+        final ScrollView scroll = new ScrollView(context);
+        scroll.setFillViewport(false);
+        final TextView content = new TextView(context);
+        content.setTextSize(16);
+        content.setTextColor(MaterialColors.getColor(content,
+                com.google.android.material.R.attr.colorOnSurface));
+        content.setPadding(dp(context, 16), dp(context, 8),
+                dp(context, 16), dp(context, 16));
+        content.setTextIsSelectable(true);
+        content.setText(text);
+        scroll.addView(content, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroll;
+    }
+
     /** Code-point-aware common-prefix/suffix diff avoids cutting surrogate pairs. */
     private static int[] changedRanges(final String before, final String after) {
         int prefixOld = 0;

@@ -7,7 +7,6 @@ package net.gsantner.markor.knowledge;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -181,14 +180,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private ScrollView detailView(final String message) {
-        final ScrollView scroll = new ScrollView(activity);
-        final TextView text = new TextView(activity);
-        final int pad = (int) (20 * activity.getResources().getDisplayMetrics().density);
-        text.setPadding(pad, pad, pad, pad);
-        text.setText(message);
-        text.setTextIsSelectable(true);
-        scroll.addView(text);
-        return scroll;
+        return KnowledgeDecisionReviewDialog.textPreview(activity, message);
     }
 
     private String sourceDetail(final JSONObject source) {
