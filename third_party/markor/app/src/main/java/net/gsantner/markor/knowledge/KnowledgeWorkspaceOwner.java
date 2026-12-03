@@ -25,24 +25,63 @@ final class KnowledgeWorkspaceOwner {
 
     private KnowledgeWorkspaceOwner() { }
 
-    static KnowledgeWorkspaceRoute.Selection confirm(final File privateDirectory,
-            final File selectedRoot, final String confirmedRootKey) throws IOException {
+    /** Worker-only entry for future owner UI. The selection and access guard
+     * must be live, not values captured before the worker entered the queue. */
+    static KnowledgeWorkspaceRoute.Selection confirmSelected(final File privateDirectory,
+            final File expectedRoot, final String confirmedRootKey,
+            final KnowledgeWorkspaceSession.RootSelection selection,
+            final AccessGuard access) throws IOException {
+        return confirmSelected(privateDirectory, expectedRoot, confirmedRootKey, selection, access,
+                (temporary, target) -> {
+                    try {
+                        // API 21+; link never replaces an existing destination.
+                        Os.link(temporary.getPath(), target.getPath());
+                    } catch (ErrnoException failure) {
+                        throw new IOException("Workspace owner publication failed", failure);
+                    }
+                });
+    }
+
+    interface AccessGuard {
+        boolean allowed();
+    }
+
+    static KnowledgeWorkspaceRoute.Selection confirmSelected(final File privateDirectory,
+            final File expectedRoot, final String confirmedRootKey,
+            final KnowledgeWorkspaceSession.RootSelection selection,
+            final AccessGuard access, final Publisher publisher) throws IOException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
-            return confirm(privateDirectory, selectedRoot, confirmedRootKey, (temporary, target) -> {
-            try {
-                // API 21+, unlike java.nio.file.Files.createLink (API 26).
-                // link never replaces an existing destination.
-                Os.link(temporary.getPath(), target.getPath());
-            } catch (ErrnoException failure) {
-                throw new IOException("Workspace owner publication failed", failure);
-            }
-            });
+            final File root = KnowledgeVaultBinding.capture(expectedRoot);
+            requireCurrent(root, selection, access);
+            return confirmInternal(privateDirectory, root, confirmedRootKey, publisher,
+                    () -> requireCurrent(root, selection, access));
         }
     }
 
+    private static void requireCurrent(final File root,
+            final KnowledgeWorkspaceSession.RootSelection selection,
+            final AccessGuard access) throws IOException {
+        if (Thread.currentThread().isInterrupted() || selection == null || access == null
+                || !access.allowed() || !KnowledgeVaultBinding.matches(root, selection.current())) {
+            throw new IOException("Workspace owner confirmation no longer current");
+        }
+    }
+
+    private interface Recheck {
+        void run() throws IOException;
+    }
+
+    // Test seam for the low-level atomic no-replace publication primitive.
+    // Production callers must use confirmSelected with a live selection.
     static KnowledgeWorkspaceRoute.Selection confirm(final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey,
             final Publisher publisher) throws IOException {
+        return confirmInternal(privateDirectory, selectedRoot, confirmedRootKey, publisher, () -> { });
+    }
+
+    private static KnowledgeWorkspaceRoute.Selection confirmInternal(final File privateDirectory,
+            final File selectedRoot, final String confirmedRootKey,
+            final Publisher publisher, final Recheck recheck) throws IOException {
         final File root = KnowledgeVaultBinding.capture(selectedRoot);
         if (privateDirectory == null || root == null || publisher == null
                 || !KnowledgeWorkspaceRoute.rootKey(root).equals(confirmedRootKey)) {
@@ -50,6 +89,7 @@ final class KnowledgeWorkspaceOwner {
         }
         final File base = privateDirectory.getCanonicalFile();
         final KnowledgeWorkspaceRoute.Selection before = KnowledgeWorkspaceRoute.inspect(base, root);
+        recheck.run();
         if (before.status == KnowledgeWorkspaceRoute.Status.LEGACY_BOUND) return before;
         if (before.status != KnowledgeWorkspaceRoute.Status.LEGACY_UNBOUND) {
             throw new IOException("No unbound legacy workspace");
@@ -72,6 +112,7 @@ final class KnowledgeWorkspaceOwner {
                     || scoped.exists() || marker.exists()) {
                 throw new IOException("Workspace changed before confirmation");
             }
+            recheck.run();
             publisher.publish(temporary, marker);
             final KnowledgeWorkspaceRoute.Selection after = KnowledgeWorkspaceRoute.inspect(base, root);
             if (after.status != KnowledgeWorkspaceRoute.Status.LEGACY_BOUND) {

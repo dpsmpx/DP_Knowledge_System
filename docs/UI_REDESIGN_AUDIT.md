@@ -912,3 +912,20 @@ Static regression covers all four journal read groups and the evidence
 fallback. No ownership/namespace activation, migration, main merge, release
 or physical QA. A preference change during an already-running operation
 cannot be made atomic by these checks. CI pending.
+
+## Slice 6c.3b.2b.4b.6 — Live owner confirmation guard
+
+Owner publication now exposes a worker-only confirmation entry accepting the
+original root digest, a live root selection and an access guard. Checks run
+under the shared monitor before route inspection, before idempotent success
+and after staging/fsync immediately before no-replace publication. A stale
+queued root, interrupted worker or revoked access fails closed; only the
+private staging file is cleaned. The low-level injected publisher remains a
+JVM test seam for testing filesystem races independently of the monitor.
+
+Three JVM regressions cover queued root changes, access revocation after
+staging, monitor ownership and denied idempotent access; static regression
+checks the barrier and ordering. The owner UI is deliberately not wired yet:
+root preference writers still require coordination and a change after the
+last check cannot undo publication. No migration, main merge, release or
+physical QA. CI pending.

@@ -119,6 +119,78 @@ public class KnowledgeWorkspaceOwnerTest {
         }
     }
 
+    @Test public void selectedConfirmationRejectsQueuedRootChange() throws Exception {
+        final File base = temporary.newFolder("private");
+        legacy(base);
+        final File a = temporary.newFolder("a");
+        final File b = temporary.newFolder("b");
+        final java.util.concurrent.atomic.AtomicReference<File> selected =
+                new java.util.concurrent.atomic.AtomicReference<>(a);
+        final ExecutorService pool = Executors.newSingleThreadExecutor();
+        final CountDownLatch queued = new CountDownLatch(1);
+        try {
+            final Future<Boolean> result;
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                result = pool.submit(() -> {
+                    queued.countDown();
+                    try {
+                        KnowledgeWorkspaceOwner.confirmSelected(base, a,
+                                KnowledgeWorkspaceRoute.rootKey(a), selected::get, () -> true,
+                                (from, to) -> fail("Stale selection must not publish"));
+                        return false;
+                    } catch (IOException expected) {
+                        return true;
+                    }
+                });
+                assertTrue(queued.await(5, TimeUnit.SECONDS));
+                selected.set(b);
+            }
+            assertTrue(result.get(10, TimeUnit.SECONDS));
+            assertFalse(new File(base, KnowledgeWorkspaceRoute.OWNER).exists());
+            assertEquals(1, base.list().length);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test public void selectedConfirmationRechecksAccessAfterStaging() throws Exception {
+        final File base = temporary.newFolder("private");
+        legacy(base);
+        final File a = temporary.newFolder("a");
+        final java.util.concurrent.atomic.AtomicInteger checks =
+                new java.util.concurrent.atomic.AtomicInteger();
+        try {
+            KnowledgeWorkspaceOwner.confirmSelected(base, a, KnowledgeWorkspaceRoute.rootKey(a),
+                    () -> a, () -> checks.incrementAndGet() < 3,
+                    (from, to) -> fail("Revoked access must not publish"));
+            fail("Expected access refusal");
+        } catch (IOException expected) {
+            assertEquals(3, checks.get());
+        }
+        assertFalse(new File(base, KnowledgeWorkspaceRoute.OWNER).exists());
+        assertEquals(1, base.list().length);
+        assertEquals(LEGACY_UNBOUND, KnowledgeWorkspaceRoute.inspect(base, a).status);
+    }
+
+    @Test public void selectedConfirmationPublishesUnderMonitorAndChecksIdempotentAccess() throws Exception {
+        final File base = temporary.newFolder("private");
+        legacy(base);
+        final File a = temporary.newFolder("a");
+        final String key = KnowledgeWorkspaceRoute.rootKey(a);
+        assertEquals(LEGACY_BOUND, KnowledgeWorkspaceOwner.confirmSelected(base, a, key,
+                () -> a, () -> true, (from, to) -> {
+                    assertTrue(Thread.holdsLock(KnowledgeWorkspaceOperations.LOCK));
+                    publish(from, to);
+                }).status);
+        try {
+            KnowledgeWorkspaceOwner.confirmSelected(base, a, key, () -> a, () -> false,
+                    (from, to) -> fail("Denied access must not publish"));
+            fail("Already-bound route must still check access");
+        } catch (IOException expected) {
+            assertEquals(LEGACY_BOUND, KnowledgeWorkspaceRoute.inspect(base, a).status);
+        }
+    }
+
     private static boolean tryConfirm(final File base, final File root,
             final KnowledgeWorkspaceOwner.Publisher publisher) throws IOException {
         try {

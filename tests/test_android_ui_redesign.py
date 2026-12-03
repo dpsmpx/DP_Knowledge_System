@@ -1051,6 +1051,19 @@ class RedesignTests(unittest.TestCase):
         inventory = (java / "KnowledgeMigrationInventory.java").read_text()
         self.assertIn("KnowledgeWorkspaceMigrationGuard.isJournalStagingName(original.getName())", inventory)
 
+    def test_owner_confirmation_rechecks_live_selection_before_publication(self):
+        owner = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeWorkspaceOwner.java").read_text()
+        self.assertIn("KnowledgeWorkspaceSession.RootSelection selection", owner)
+        self.assertIn("AccessGuard access", owner)
+        self.assertIn("!access.allowed()", owner)
+        self.assertIn("!KnowledgeVaultBinding.matches(root, selection.current())", owner)
+        self.assertIn("Thread.currentThread().isInterrupted()", owner)
+        guarded = owner.split("final AccessGuard access, final Publisher publisher)", 1)[1]
+        self.assertLess(guarded.index("synchronized (KnowledgeWorkspaceOperations.LOCK)"),
+                        guarded.index("requireCurrent(root, selection, access)"))
+        self.assertLess(owner.index("stream.getFD().sync()"),
+                        owner.index("recheck.run();\n            publisher.publish(temporary, marker);"))
+
     def test_workspace_operation_barrier_and_pending_restore(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
         for name in ("KnowledgePythonBridge.java", "KnowledgeMigrationActivity.java",
