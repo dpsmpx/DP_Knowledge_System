@@ -156,6 +156,10 @@ public final class KnowledgeVaultScanner {
                 if (canonicalChild.isDirectory()) {
                     if (scheduledDirectories.add(childPath)) queue.addLast(canonicalChild);
                 } else if (canonicalChild.isFile() && isMarkdown(child.getName())
+                        // A Markdown alias cannot turn a non-Markdown target
+                        // into a note. Keep the existing lexical-name filter.
+                        && (child.getName().equals(canonicalChild.getName())
+                                || isMarkdown(canonicalChild.getName()))
                         && visitedFiles.add(childPath)) {
                     // Exactly limit unique notes is still a complete scan.
                     // Only an additional distinct eligible note proves truncation.

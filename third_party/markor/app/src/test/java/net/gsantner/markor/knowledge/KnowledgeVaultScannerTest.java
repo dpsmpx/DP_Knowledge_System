@@ -96,6 +96,32 @@ public class KnowledgeVaultScannerTest {
     }
 
     @Test
+    public void markdownAliasesCannotExposeOtherFileTypesOrConsumeScanLimit() throws Exception {
+        final File root = temporaryFolder.newFolder("extension-vault");
+        final File plain = new File(root, "plain.txt");
+        final File binary = new File(root, "attachment.bin");
+        final File note = new File(root, "genuine.MARKDOWN");
+        final byte[] original = {0, 1, 2, (byte) 255};
+        Files.write(plain.toPath(), Arrays.asList("not a Markdown note"));
+        Files.write(binary.toPath(), original);
+        Files.write(note.toPath(), Arrays.asList("# Actual note"));
+        Files.createSymbolicLink(new File(root, "plain.md").toPath(), plain.toPath());
+        Files.createSymbolicLink(new File(root, "binary.MARKDOWN").toPath(), binary.toPath());
+        Files.createSymbolicLink(new File(root, "note-alias.md").toPath(), note.toPath());
+        Files.createSymbolicLink(new File(root, "note-alias.txt").toPath(), note.toPath());
+
+        final KnowledgeVaultScanner.Snapshot exact = KnowledgeVaultScanner.scan(root, 1, null);
+        assertEquals(Arrays.asList("genuine.MARKDOWN"),
+                exact.notes.stream().map(n -> n.relativePath).collect(Collectors.toList()));
+        assertFalse(exact.truncated);
+        assertEquals(0, exact.unreadableDirectories);
+        assertArrayEquals(original, Files.readAllBytes(binary.toPath()));
+        assertEquals(Arrays.asList("not a Markdown note"), Files.readAllLines(plain.toPath()));
+        Files.write(new File(root, "second.md").toPath(), Arrays.asList("another note"));
+        assertTrue(KnowledgeVaultScanner.scan(root, 1, null).truncated);
+    }
+
+    @Test
     public void neverFollowsSymlinksOutsideVault() throws Exception {
         final File root = temporaryFolder.newFolder("vault");
         final File outside = temporaryFolder.newFolder("outside");

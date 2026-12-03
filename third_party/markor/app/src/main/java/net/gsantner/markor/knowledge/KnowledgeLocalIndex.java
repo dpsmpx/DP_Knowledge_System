@@ -1143,7 +1143,10 @@ public final class KnowledgeLocalIndex {
         if (limit < 1 || limit > 40) {
             throw new IllegalArgumentException("Invalid result limit");
         }
-        final int[] probes = KnowledgeEmbeddingLsh.probes(normalizedQuestion);
+        // Synthetic quota policies use exact buckets only. Do not compute
+        // all 44 probes before entering a branch that never consumes them.
+        final int[] probes = candidatePolicy == CandidatePolicy.PRODUCTION
+                ? KnowledgeEmbeddingLsh.probes(normalizedQuestion) : null;
         final SemanticTopK best = new SemanticTopK(limit);
         final SQLiteDatabase db = open();
         final boolean temporaryExclusion =
