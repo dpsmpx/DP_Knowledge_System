@@ -266,8 +266,12 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive", hub)
         self.assertIn("&& !isAppAccessLocked() && !isFinishing() && !isDestroyed()", hub)
         for lifecycle in ("onPause()", "onDestroy()"):
-            self.assertIn(lifecycle + " {\n        modelManagerForeground = false;\n"
-                          "        if (modelManager != null) modelManager.close();", hub)
+            block = hub.split(lifecycle + " {", 1)[1].split("\n    }", 1)[0]
+            self.assertLess(block.index("modelManagerForeground = false;"),
+                            block.index("if (modelManager != null) modelManager.close();"))
+            if lifecycle == "onDestroy()":
+                self.assertLess(block.index("workspaceSessionClosed = true;"),
+                                block.index("modelManagerForeground = false;"))
         for handler in ("pickModelFile", "pickModelPackage", "downloadModel", "auditModelPackage",
                         "prepareOnnxFiles", "runOnnxCpuSmoke", "runOnnxFdSmoke",
                         "runSyntheticModelBenchmark", "inspectOnnxCpuSession",
@@ -390,9 +394,11 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("if (modelImportActive) {\n                showModelOperationProgress();", hub)
         self.assertIn("private void restoreModelButton() {\n        dismissModelOperationProgress();", hub)
         for lifecycle in ("onPause()", "onDestroy()"):
-            self.assertIn(lifecycle + " {\n        modelManagerForeground = false;\n"
-                          "        if (modelManager != null) modelManager.close();\n"
-                          "        dismissModelOperationProgress();", hub)
+            block = hub.split(lifecycle + " {", 1)[1].split("\n    }", 1)[0]
+            self.assertLess(block.index("modelManagerForeground = false;"),
+                            block.index("if (modelManager != null) modelManager.close();"))
+            self.assertLess(block.index("if (modelManager != null) modelManager.close();"),
+                            block.index("dismissModelOperationProgress();"))
 
     def test_external_model_api_configuration_is_metadata_only_and_reuses_preferences(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
