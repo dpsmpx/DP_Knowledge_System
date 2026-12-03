@@ -1101,9 +1101,27 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("Thread.currentThread().isInterrupted()", owner)
         guarded = owner.split("final AccessGuard access, final Publisher publisher)", 1)[1]
         self.assertLess(guarded.index("synchronized (KnowledgeWorkspaceOperations.LOCK)"),
-                        guarded.index("requireCurrent(root, selection, access)"))
+                        guarded.index("requireCurrent(root, expectedEpoch, selection, access)"))
         self.assertLess(owner.index("stream.getFD().sync()"),
                         owner.index("recheck.run();\n            publisher.publish(temporary, marker);"))
+
+    def test_portable_and_owner_confirmations_keep_original_selection_epoch(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        owner = (java / "KnowledgeWorkspaceOwner.java").read_text()
+        plan = (java / "KnowledgePortableWorkspacePlan.java").read_text()
+        preview = (java / "KnowledgePortableRestorePreview.java").read_text()
+        pending = (java / "KnowledgePendingRestore.java").read_text()
+        activity = (java / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", owner)
+        self.assertIn("inspect(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch)", plan)
+        self.assertEqual(2, plan.count("requireEpoch(expectedEpoch);"))
+        self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK)", preview)
+        self.assertIn("destination, rootKey, selectionEpoch)", preview)
+        self.assertIn("KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch)", pending)
+        self.assertIn("inspect(context, confirmedRootKey, expectedEpoch)", pending)
+        self.assertIn("portableRootEpoch = expectedEpoch", activity)
+        self.assertIn("final long expectedEpoch = portableRootEpoch", activity)
+        self.assertIn("portableRootEpoch = -1L", activity)
 
     def test_workspace_operation_barrier_and_pending_restore(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
@@ -1123,8 +1141,8 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("preparePortablePreview(result);\n                return;", activity)
         self.assertIn("previewPortableRestore(uri);", activity)
         self.assertIn("!KnowledgeMigrationPackage.FORMAT.equals(stage.format)", activity)
-        self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey)", activity)
-        self.assertIn("KnowledgePendingRestore.inspect(this, key)", activity)
+        self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch)", activity)
+        self.assertIn("KnowledgePendingRestore.inspect(this, key, expectedEpoch)", activity)
         for forbidden in ("portableJournalInstall(", "KnowledgePendingRestore.finish(",
                           "setNotebookDirectory("):
             self.assertNotIn(forbidden, activity)

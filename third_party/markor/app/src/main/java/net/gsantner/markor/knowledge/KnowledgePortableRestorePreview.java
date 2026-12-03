@@ -5,6 +5,7 @@ import android.content.Context;
 import android.net.Uri;
 
 import net.gsantner.markor.model.AppSettings;
+import net.gsantner.markor.activity.AppLockManager;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -21,9 +22,12 @@ final class KnowledgePortableRestorePreview {
     final String head;
     final int count;
     private final String workspace;
+    private final long selectionEpoch;
 
     private KnowledgePortableRestorePreview(final String rootKey,
-            final KnowledgePortableWorkspacePlan plan, final String head, final int count) {
+            final KnowledgePortableWorkspacePlan plan, final String head, final int count,
+            final long selectionEpoch) {
+        this.selectionEpoch = selectionEpoch;
         this.rootKey = rootKey;
         this.journalSha256 = plan.journalSha256;
         this.workspace = plan.workspace;
@@ -33,12 +37,22 @@ final class KnowledgePortableRestorePreview {
 
     static KnowledgePortableRestorePreview inspect(final Context context,
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
-            final String confirmedRootKey) throws IOException, JSONException {
+            final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch);
+        }
+    }
+
+    private static KnowledgePortableRestorePreview inspectLocked(final Context context,
+            final KnowledgeMigrationPackage.Verified verified, final Uri destination,
+            final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
+        requireAccess(context, expectedEpoch);
         final File root = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
         final KnowledgePortableWorkspacePlan plan = KnowledgePortableWorkspacePlan.inspect(
-                verified, context.getNoBackupFilesDir(), root, confirmedRootKey);
+                verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch);
         final String text = KnowledgePortableJournalText.read(verified, plan.journalSha256);
+        requireAccess(context, expectedEpoch);
         final JSONObject result = KnowledgePythonBridge.portableJournalValidate(context,
                 text, plan.journalSha256);
         final String head = result.getString("head");
@@ -51,13 +65,19 @@ final class KnowledgePortableRestorePreview {
         final File current = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
         plan.recheck(verified, context.getNoBackupFilesDir(), current);
-        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count);
+        requireAccess(context, expectedEpoch);
+        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch);
+    }
+
+    private static void requireAccess(final Context context, final long expectedEpoch) throws IOException {
+        KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch);
+        if (AppLockManager.needsAuthentication(context)) throw new IOException("App access locked");
     }
 
     void recheck(final Context context, final KnowledgeMigrationPackage.Verified verified,
             final Uri destination) throws IOException, JSONException {
         final KnowledgePortableRestorePreview current = inspect(context, verified,
-                destination, rootKey);
+                destination, rootKey, selectionEpoch);
         if (!workspace.equals(current.workspace) || !head.equals(current.head)
                 || count != current.count || !journalSha256.equals(current.journalSha256)) {
             throw new IOException("Portable restore preview changed");

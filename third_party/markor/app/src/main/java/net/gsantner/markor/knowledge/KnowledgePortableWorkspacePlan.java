@@ -15,9 +15,11 @@ final class KnowledgePortableWorkspacePlan {
     final String workspace;
     final String journalSha256;
     private final String rootKey;
+    private final long selectionEpoch;
 
     private KnowledgePortableWorkspacePlan(final String workspace, final String hash,
-            final String rootKey) {
+            final String rootKey, final long selectionEpoch) {
+        this.selectionEpoch = selectionEpoch;
         this.workspace = workspace;
         this.journalSha256 = hash;
         this.rootKey = rootKey;
@@ -25,7 +27,8 @@ final class KnowledgePortableWorkspacePlan {
 
     static KnowledgePortableWorkspacePlan inspect(
             final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
-            final File selectedRoot, final String confirmedRootKey) throws IOException {
+            final File selectedRoot, final String confirmedRootKey, final long expectedEpoch) throws IOException {
+        requireEpoch(expectedEpoch);
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)
                 || !KnowledgeWorkspaceRoute.rootKey(selectedRoot).equals(confirmedRootKey)) {
             throw new IOException("Portable workspace requires exact root confirmation");
@@ -54,15 +57,23 @@ final class KnowledgePortableWorkspacePlan {
         if (!workspace.equals(session.requirePath(selectedRoot)) || new File(workspace).exists()) {
             throw new IOException("Destination changed during inspection");
         }
-        return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey);
+        requireEpoch(expectedEpoch);
+        return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey, expectedEpoch);
     }
 
     void recheck(final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot) throws IOException {
         final KnowledgePortableWorkspacePlan current =
-                inspect(verified, privateDirectory, selectedRoot, rootKey);
+                inspect(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch);
         if (!workspace.equals(current.workspace) || !journalSha256.equals(current.journalSha256)) {
             throw new IOException("Portable workspace preview changed");
+        }
+    }
+
+    static void requireEpoch(final long expectedEpoch) throws IOException {
+        if (Thread.currentThread().isInterrupted()
+                || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
+            throw new IOException("Selected notebook confirmation expired");
         }
     }
 

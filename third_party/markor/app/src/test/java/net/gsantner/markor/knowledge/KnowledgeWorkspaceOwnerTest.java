@@ -135,7 +135,7 @@ public class KnowledgeWorkspaceOwnerTest {
                     queued.countDown();
                     try {
                         KnowledgeWorkspaceOwner.confirmSelected(base, a,
-                                KnowledgeWorkspaceRoute.rootKey(a), selected::get, () -> true,
+                                KnowledgeWorkspaceRoute.rootKey(a), KnowledgeWorkspaceOperations.selectionEpoch(), selected::get, () -> true,
                                 (from, to) -> fail("Stale selection must not publish"));
                         return false;
                     } catch (IOException expected) {
@@ -160,7 +160,7 @@ public class KnowledgeWorkspaceOwnerTest {
         final java.util.concurrent.atomic.AtomicInteger checks =
                 new java.util.concurrent.atomic.AtomicInteger();
         try {
-            KnowledgeWorkspaceOwner.confirmSelected(base, a, KnowledgeWorkspaceRoute.rootKey(a),
+            KnowledgeWorkspaceOwner.confirmSelected(base, a, KnowledgeWorkspaceRoute.rootKey(a), KnowledgeWorkspaceOperations.selectionEpoch(),
                     () -> a, () -> checks.incrementAndGet() < 3,
                     (from, to) -> fail("Revoked access must not publish"));
             fail("Expected access refusal");
@@ -177,18 +177,43 @@ public class KnowledgeWorkspaceOwnerTest {
         legacy(base);
         final File a = temporary.newFolder("a");
         final String key = KnowledgeWorkspaceRoute.rootKey(a);
-        assertEquals(LEGACY_BOUND, KnowledgeWorkspaceOwner.confirmSelected(base, a, key,
+        assertEquals(LEGACY_BOUND, KnowledgeWorkspaceOwner.confirmSelected(base, a, key, KnowledgeWorkspaceOperations.selectionEpoch(),
                 () -> a, () -> true, (from, to) -> {
                     assertTrue(Thread.holdsLock(KnowledgeWorkspaceOperations.LOCK));
                     publish(from, to);
                 }).status);
         try {
-            KnowledgeWorkspaceOwner.confirmSelected(base, a, key, () -> a, () -> false,
+            KnowledgeWorkspaceOwner.confirmSelected(base, a, key, KnowledgeWorkspaceOperations.selectionEpoch(), () -> a, () -> false,
                     (from, to) -> fail("Denied access must not publish"));
             fail("Already-bound route must still check access");
         } catch (IOException expected) {
             assertEquals(LEGACY_BOUND, KnowledgeWorkspaceRoute.inspect(base, a).status);
         }
+    }
+
+    @Test public void originalOwnerConfirmationCannotReviveAfterRoundTrip() throws Exception {
+        final File base = temporary.newFolder("private");
+        legacy(base);
+        final File a = temporary.newFolder("a");
+        final File b = temporary.newFolder("b");
+        final java.util.concurrent.atomic.AtomicReference<File> selected =
+                new java.util.concurrent.atomic.AtomicReference<>(a);
+        final long original = KnowledgeWorkspaceOperations.selectionEpoch();
+        final String key = KnowledgeWorkspaceRoute.rootKey(a);
+        assertTrue(KnowledgeWorkspaceOperations.changeSelectedRoot(a, original, b,
+                selected::get, () -> true, selected::set));
+        assertTrue(KnowledgeWorkspaceOperations.changeSelectedRoot(b,
+                KnowledgeWorkspaceOperations.selectionEpoch(), a, selected::get, () -> true, selected::set));
+        try {
+            KnowledgeWorkspaceOwner.confirmSelected(base, a, key, original, selected::get,
+                    () -> true, (from, to) -> fail("Expired confirmation must not publish"));
+            fail("Expected stale epoch refusal");
+        } catch (IOException expected) { }
+        assertFalse(new File(base, KnowledgeWorkspaceRoute.OWNER).exists());
+        assertEquals(LEGACY_UNBOUND, KnowledgeWorkspaceRoute.inspect(base, a).status);
+        assertEquals(LEGACY_BOUND, KnowledgeWorkspaceOwner.confirmSelected(base, a, key,
+                KnowledgeWorkspaceOperations.selectionEpoch(), selected::get, () -> true,
+                KnowledgeWorkspaceOwnerTest::publish).status);
     }
 
     private static boolean tryConfirm(final File base, final File root,

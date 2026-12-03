@@ -964,3 +964,18 @@ cover production guards. Owner confirmation and portable preflight/recovery
 still require explicit epoch propagation before activation; external writers
 and process death are not tracked by this process-local counter. No main
 merge, migration, release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.9 — Epoch-bound owner and portable restore confirmations
+
+Owner confirmation now requires the original selection epoch in addition to
+canonical root digest and live access. Portable destination plans retain the
+original epoch through recheck, and portable preflight uses the shared
+monitor and app-lock checks. Pending inspection/finish require the original
+epoch and current access before bridge operations. Migration diagnostics
+carry the epoch through root confirmation, SAF result, worker and UI delivery;
+expired results are not displayed as successful. The migration screen is
+still diagnostic-only for v2; neither install nor recovery finish is wired.
+
+Added JVM round-trip owner refusal and portable-plan regression, plus static
+checks. External preference writes and process restarts remain outside the
+process-local epoch. No migration, main merge, release or device QA. CI pending.

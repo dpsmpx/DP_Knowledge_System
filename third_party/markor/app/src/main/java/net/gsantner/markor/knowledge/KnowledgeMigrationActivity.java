@@ -49,6 +49,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private Button importButton;
     private Button pendingButton;
     private String portableRootKey;
+    private long portableRootEpoch = -1L;
     private int generation;
 
     @Override
@@ -305,12 +306,19 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
      * readers/writers and the full migration mapping have been switched.
      */
     private void preparePortablePreview(final KnowledgeMigrationPackage.Verified stage) {
+        final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         execute(getString(R.string.knowledge_portable_checking), () -> {
             final File root = KnowledgeVaultBinding.capture(
                     AppSettings.get(this).getNotebookDirectory());
-            return new String[]{KnowledgeWorkspaceRoute.rootKey(root), root.getAbsolutePath()};
+            final String key = KnowledgeWorkspaceRoute.rootKey(root);
+            KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch);
+            return new String[]{key, root.getAbsolutePath()};
         }, root -> {
-            if (verified != stage || isAppAccessLocked()) { releaseStage(); return; }
+            if (verified != stage || isAppAccessLocked()
+                    || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
+                releaseStage();
+                return;
+            }
             new AlertDialog.Builder(this)
                     .setTitle(R.string.knowledge_portable_preview_title)
                     .setMessage(getString(R.string.knowledge_portable_choose_root, root[1]))
@@ -318,7 +326,13 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     .setOnCancelListener(d -> releaseStage())
                     .setPositiveButton(R.string.knowledge_portable_choose_folder, (d, w) -> {
                         if (verified != stage || busy || isAppAccessLocked()) return;
+                        if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
+                            releaseStage();
+                            noticeFailure(getString(R.string.knowledge_portable_preview_failed));
+                            return;
+                        }
                         portableRootKey = root[0];
+                        portableRootEpoch = expectedEpoch;
                         final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
@@ -333,14 +347,20 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private void previewPortableRestore(final Uri destination) {
         final KnowledgeMigrationPackage.Verified stage = verified;
         final String rootKey = portableRootKey;
-        if (stage == null || rootKey == null || busy || isAppAccessLocked()) {
+        final long expectedEpoch = portableRootEpoch;
+        if (stage == null || rootKey == null || busy || isAppAccessLocked()
+                || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
             releaseStage();
             return;
         }
         execute(getString(R.string.knowledge_portable_checking),
-                () -> KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey),
+                () -> KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch),
                 result -> {
                     releaseStage();
+                    if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
+                        noticeFailure(getString(R.string.knowledge_portable_preview_failed));
+                        return;
+                    }
                     status.setText(getString(R.string.knowledge_portable_preview_ready, result.count));
                     new AlertDialog.Builder(this)
                             .setTitle(R.string.knowledge_portable_preview_title)
@@ -354,6 +374,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
 
     private void inspectPending() {
         if (busy || isAppAccessLocked()) return;
+        final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         execute(getString(R.string.knowledge_portable_checking), () -> {
             final File root = KnowledgeVaultBinding.capture(
                     AppSettings.get(this).getNotebookDirectory());
@@ -362,17 +383,22 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     getNoBackupFilesDir(), root);
             final JSONObject result;
             if (route.status == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING) {
-                result = KnowledgePendingRestore.inspect(this, key);
+                result = KnowledgePendingRestore.inspect(this, key, expectedEpoch);
             } else {
                 result = new JSONObject().put("status",
                         route.status == KnowledgeWorkspaceRoute.Status.UNAVAILABLE
                                 ? "unavailable" : "missing_marker");
             }
+            KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch);
             if (!KnowledgeVaultBinding.matches(root, AppSettings.get(this).getNotebookDirectory())) {
                 throw new IOException("Notebook changed");
             }
             return result;
         }, result -> {
+            if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
+                noticeFailure(getString(R.string.knowledge_portable_pending_unavailable));
+                return;
+            }
             final int message;
             switch (result.optString("status")) {
                 case "missing_marker": message = R.string.knowledge_portable_pending_none; break;
@@ -497,6 +523,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         final KnowledgeMigrationPackage.Verified old = verified;
         verified = null;
         portableRootKey = null;
+        portableRootEpoch = -1L;
         if (old != null) worker.submit(() -> deleteStage(old.staging));
     }
 

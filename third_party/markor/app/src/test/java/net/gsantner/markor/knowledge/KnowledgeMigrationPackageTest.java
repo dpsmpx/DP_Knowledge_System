@@ -9,6 +9,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
@@ -146,17 +147,35 @@ public class KnowledgeMigrationPackageTest {
         final File b = temp.newFolder("vault-b");
         final String key = KnowledgeWorkspaceRoute.rootKey(a);
         final KnowledgePortableWorkspacePlan plan =
-                KnowledgePortableWorkspacePlan.inspect(verified, base, a, key);
+                KnowledgePortableWorkspacePlan.inspect(verified, base, a, key, KnowledgeWorkspaceOperations.selectionEpoch());
         assertEquals(KnowledgeWorkspaceRoute.inspect(base, a).workspace.getAbsolutePath(), plan.workspace);
         assertEquals(0, base.list().length);
         plan.recheck(verified, base, a);
+        final long original = KnowledgeWorkspaceOperations.selectionEpoch();
+        final java.util.concurrent.atomic.AtomicReference<File> selected =
+                new java.util.concurrent.atomic.AtomicReference<>(a);
+        assertTrue(KnowledgeWorkspaceOperations.changeSelectedRoot(a, original, b,
+                selected::get, () -> true, selected::set));
+        assertTrue(KnowledgeWorkspaceOperations.changeSelectedRoot(b,
+                KnowledgeWorkspaceOperations.selectionEpoch(), a, selected::get, () -> true, selected::set));
         try {
-            plan.recheck(verified, base, b);
+            plan.recheck(verified, base, a);
+            fail("Old portable plan must not revive");
+        } catch (IOException expected) { }
+        try {
+            KnowledgePortableWorkspacePlan.inspect(verified, base, a, key, original);
+            fail("Old root confirmation must not create a plan");
+        } catch (IOException expected) { }
+        final KnowledgePortableWorkspacePlan fresh =
+                KnowledgePortableWorkspacePlan.inspect(verified, base, a, key, KnowledgeWorkspaceOperations.selectionEpoch());
+        fresh.recheck(verified, base, a);
+        try {
+            fresh.recheck(verified, base, b);
             fail("destination substitution accepted");
         } catch (java.io.IOException expected) { }
         assertTrue(new File(plan.workspace).mkdirs());
         try {
-            plan.recheck(verified, base, a);
+            fresh.recheck(verified, base, a);
             fail("existing workspace accepted");
         } catch (java.io.IOException expected) { }
     }
@@ -199,7 +218,7 @@ public class KnowledgeMigrationPackageTest {
         final File root = temp.newFolder("vault");
         final String key = KnowledgeWorkspaceRoute.rootKey(root);
         final KnowledgePortableWorkspacePlan plan =
-                KnowledgePortableWorkspacePlan.inspect(verified, base, root, key);
+                KnowledgePortableWorkspacePlan.inspect(verified, base, root, key, KnowledgeWorkspaceOperations.selectionEpoch());
         final KnowledgeMigrationPackage.Entry entry = verified.entries.stream()
                 .filter(item -> KnowledgeMigrationPackage.PORTABLE_JOURNAL.equals(item.path)).findFirst().get();
         try (FileOutputStream stream = new FileOutputStream(verified.stagedFile(entry))) {

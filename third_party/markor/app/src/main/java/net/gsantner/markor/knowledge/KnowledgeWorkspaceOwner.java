@@ -28,10 +28,10 @@ final class KnowledgeWorkspaceOwner {
     /** Worker-only entry for future owner UI. The selection and access guard
      * must be live, not values captured before the worker entered the queue. */
     static KnowledgeWorkspaceRoute.Selection confirmSelected(final File privateDirectory,
-            final File expectedRoot, final String confirmedRootKey,
+            final File expectedRoot, final String confirmedRootKey, final long expectedEpoch,
             final KnowledgeWorkspaceSession.RootSelection selection,
             final AccessGuard access) throws IOException {
-        return confirmSelected(privateDirectory, expectedRoot, confirmedRootKey, selection, access,
+        return confirmSelected(privateDirectory, expectedRoot, confirmedRootKey, expectedEpoch, selection, access,
                 (temporary, target) -> {
                     try {
                         // API 21+; link never replaces an existing destination.
@@ -47,21 +47,22 @@ final class KnowledgeWorkspaceOwner {
     }
 
     static KnowledgeWorkspaceRoute.Selection confirmSelected(final File privateDirectory,
-            final File expectedRoot, final String confirmedRootKey,
+            final File expectedRoot, final String confirmedRootKey, final long expectedEpoch,
             final KnowledgeWorkspaceSession.RootSelection selection,
             final AccessGuard access, final Publisher publisher) throws IOException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             final File root = KnowledgeVaultBinding.capture(expectedRoot);
-            requireCurrent(root, selection, access);
+            requireCurrent(root, expectedEpoch, selection, access);
             return confirmInternal(privateDirectory, root, confirmedRootKey, publisher,
-                    () -> requireCurrent(root, selection, access));
+                    () -> requireCurrent(root, expectedEpoch, selection, access));
         }
     }
 
-    private static void requireCurrent(final File root,
+    private static void requireCurrent(final File root, final long expectedEpoch,
             final KnowledgeWorkspaceSession.RootSelection selection,
             final AccessGuard access) throws IOException {
         if (Thread.currentThread().isInterrupted() || selection == null || access == null
+                || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
                 || !access.allowed() || !KnowledgeVaultBinding.matches(root, selection.current())) {
             throw new IOException("Workspace owner confirmation no longer current");
         }
