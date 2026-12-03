@@ -7,7 +7,6 @@ package net.gsantner.markor.knowledge;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
@@ -181,14 +180,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private ScrollView detailView(final String message) {
-        final ScrollView scroll = new ScrollView(activity);
-        final TextView text = new TextView(activity);
-        final int pad = (int) (20 * activity.getResources().getDisplayMetrics().density);
-        text.setPadding(pad, pad, pad, pad);
-        text.setText(message);
-        text.setTextIsSelectable(true);
-        scroll.addView(text);
-        return scroll;
+        return KnowledgeDecisionReviewDialog.textPreview(activity, message);
     }
 
     private String sourceDetail(final JSONObject source) {
@@ -200,16 +192,19 @@ final class KnowledgeSourceAssessmentDialog {
     private void showPreview(final JSONObject preview) {
         final JSONObject source = preview.optJSONObject("source");
         if (source == null) return;
-        final String message = s(R.string.knowledge_source_assessment_preview_warning)
-                + "\n\n" + kindLabel(preview.optString("kind"))
-                + "\n" + sourceDetail(source)
-                + "\n\n" + s(R.string.knowledge_source_assessment_reason) + ": "
-                + preview.optString("reason")
-                + "\n" + s(R.string.knowledge_entity_journal) + ": "
-                + preview.optString("journal_head", "∅");
+        final ScrollView evidence = KnowledgeDecisionReviewDialog.structuredPreview(activity,
+                new KnowledgeDecisionReviewDialog.Evidence(0,
+                        s(R.string.knowledge_source_assessment_preview_warning)),
+                new KnowledgeDecisionReviewDialog.Evidence(0, kindLabel(preview.optString("kind"))),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_decision_source_title,
+                        sourceDetail(source)),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_source_assessment_reason,
+                        preview.optString("reason")),
+                new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_journal,
+                        preview.optString("journal_head", "∅")));
         new MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.knowledge_source_assessment_preview)
-                .setView(detailView(message))
+                .setView(evidence)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.knowledge_entity_view_source,
                         (d, w) -> openNote.accept(source.optString("path")))
