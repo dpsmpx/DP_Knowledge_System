@@ -103,6 +103,31 @@ public class KnowledgeMarkdownMetadataTest {
     }
 
     @Test
+    public void nestedMalformedInlineLabelsSkipSharedFailedDestination() throws Exception {
+        final char[] chars = new char[1900000];
+        Arrays.fill(chars, '[');
+        final String noise = new String(chars);
+        for (final String suffix : Arrays.asList("]no [x](ok.md)",
+                "](invalid title) [x](ok.md)")) {
+            assertEquals(Arrays.asList("ok"),
+                    KnowledgeMarkdownMetadata.parse("note.md", noise + suffix).possibleLinks);
+        }
+        assertEquals(Arrays.asList("first", "with spaces", "after"),
+                KnowledgeMarkdownMetadata.parse("note.md",
+                        "![nested [label](first.md) [x](<with spaces.md> \"title\") "
+                                + "[bad](invalid title) [x](after.md)").possibleLinks);
+        final StringBuilder manyRejected = new StringBuilder();
+        for (int i = 0; i < 256; i++) manyRejected.append("[bad]no ");
+        manyRejected.append("[x](ok.md)");
+        try {
+            KnowledgeMarkdownMetadata.parse("note.md", manyRejected.toString(), () -> true);
+            fail("Expected cancellation while skipping failed labels");
+        } catch (InterruptedIOException expected) {
+            // Cancellation is also checked within a long malformed line.
+        }
+    }
+
+    @Test
     public void searchSyntaxCannotInjectFtsOperators() {
         assertEquals("\"hello\"* \"or\"* \"world\"*", KnowledgeMarkdownMetadata.ftsQuery("hello OR world"));
         assertEquals("\"drop\"* \"table\"*", KnowledgeMarkdownMetadata.ftsQuery("DROP; TABLE"));

@@ -115,10 +115,28 @@ public final class KnowledgeMarkdownMetadata {
             }
             final int inlineEnd = line.lastIndexOf(')') + 1;
             if (inlineEnd > 0 && line.lastIndexOf("](", inlineEnd - 2) >= 0) {
-                final Matcher match = inline.reset(line).region(0, inlineEnd);
-                while (match.find()) {
-                    if ((++matches & 127) == 0) checkCancelled(cancelled);
-                    addTarget(links, match.group(1) != null ? match.group(1) : match.group(2));
+                final Matcher match = inline.reset(line);
+                int position = 0;
+                int rejected = 0;
+                while (position < inlineEnd) {
+                    final int open = line.indexOf('[', position);
+                    if (open < 0 || open >= inlineEnd) break;
+                    final int close = line.indexOf(']', open + 1);
+                    if (close < 0 || close >= inlineEnd - 1) break;
+                    final int candidate = open > position && line.charAt(open - 1) == '!'
+                            ? open - 1 : open;
+                    // Every opening bracket before this first closing bracket
+                    // has the same destination suffix. If the earliest label
+                    // fails, none of its nested starts can succeed.
+                    if (line.charAt(close + 1) == '('
+                            && match.region(candidate, inlineEnd).lookingAt()) {
+                        if ((++matches & 127) == 0) checkCancelled(cancelled);
+                        addTarget(links, match.group(1) != null ? match.group(1) : match.group(2));
+                        position = match.end();
+                    } else {
+                        position = close + 1;
+                        if ((++rejected & 127) == 0) checkCancelled(cancelled);
+                    }
                 }
             }
         }
