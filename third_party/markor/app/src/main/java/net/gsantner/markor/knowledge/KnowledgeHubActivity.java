@@ -1966,19 +1966,19 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (isAppAccessLocked()) return true;
             final int id = item.getItemId();
             if (id == R.id.knowledge_entity_matching) {
-                new KnowledgeEntityReviewDialog(this, workspacePath(), notebook,
+                new KnowledgeEntityReviewDialog(this, notebook,
                         decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
             } else if (id == R.id.knowledge_source_lineage) {
-                new KnowledgeSourceReviewDialog(this, workspacePath(), notebook,
+                new KnowledgeSourceReviewDialog(this, notebook,
                         decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
             } else if (id == R.id.knowledge_source_assessment) {
-                new KnowledgeSourceAssessmentDialog(this, workspacePath(), notebook,
+                new KnowledgeSourceAssessmentDialog(this, notebook,
                         decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
             } else if (id == R.id.knowledge_version_reviews) {
-                new KnowledgeVersionReviewDialog(this, workspacePath(), notebook,
+                new KnowledgeVersionReviewDialog(this, notebook,
                         decisionWorker, null, null, () -> loadDecisionPage(0)).history();
             } else if (id == R.id.knowledge_policy_registry) {
-                new KnowledgePolicyRegistryDialog(this, workspacePath(), notebook,
+                new KnowledgePolicyRegistryDialog(this, notebook,
                         decisionWorker, () -> loadDecisionPage(0)).show();
             } else return false;
             return true;
@@ -3708,7 +3708,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         (d, which) -> openIndexedNote(relation.optString("path")));
         if (dated) {
             dialog.setNeutralButton(R.string.knowledge_version_action,
-                    (d, which) -> new KnowledgeVersionReviewDialog(this, workspacePath(),
+                    (d, which) -> new KnowledgeVersionReviewDialog(this,
                             notebook, decisionWorker, sourcePath, relation,
                             () -> showSemanticRelations(sourcePath)).show());
             dialog.setNegativeButton(R.string.knowledge_relation_open_inspected,
@@ -3801,7 +3801,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         ? R.string.knowledge_source_assessment_history
                         : R.string.knowledge_source_assessment_new, (d, w) -> {
                     final KnowledgeSourceAssessmentDialog dialog =
-                            new KnowledgeSourceAssessmentDialog(this, workspacePath(), notebook,
+                            new KnowledgeSourceAssessmentDialog(this, notebook,
                                     decisionWorker, this::openIndexedNote,
                                     () -> loadDecisionPage(0));
                     if (alreadyReviewed) dialog.showReviewed(path);
@@ -3825,7 +3825,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.knowledge_source_lineage_choose_candidate)
                 .setItems(labels.toArray(new String[0]), (d, index) ->
-                        new KnowledgeSourceReviewDialog(this, workspacePath(), notebook,
+                        new KnowledgeSourceReviewDialog(this, notebook,
                                 decisionWorker, this::openIndexedNote,
                                 () -> loadDecisionPage(0)).showNew(
                                         sourcePath, index < paths.size() ? paths.get(index) : ""))

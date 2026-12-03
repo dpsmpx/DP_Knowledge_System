@@ -27,18 +27,19 @@ import java.util.function.Consumer;
 final class KnowledgeSourceReviewDialog {
     private final KnowledgeHubActivity activity;
     private final KnowledgeSpecializedReviewSession session;
-    private final String workspace;
+    private final KnowledgeWorkspaceSession workspaceSession;
     private final File notebook;
     private final ExecutorService worker;
     private final Consumer<String> openNote;
     private final Runnable onChanged;
 
-    KnowledgeSourceReviewDialog(final KnowledgeHubActivity activity, final String workspace,
+    KnowledgeSourceReviewDialog(final KnowledgeHubActivity activity,
                                 final File notebook, final ExecutorService worker,
                                 final Consumer<String> openNote, final Runnable onChanged) {
         this.activity = activity;
         this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
-        this.workspace = workspace;
+        this.workspaceSession = KnowledgeWorkspaceSession.captureLegacy(
+                activity.getNoBackupFilesDir(), notebook);
         this.notebook = notebook;
         this.worker = worker;
         this.openNote = openNote;
@@ -50,7 +51,7 @@ final class KnowledgeSourceReviewDialog {
     }
 
     private interface Task {
-        JSONObject run() throws Exception;
+        JSONObject run(String workspace) throws Exception;
     }
 
     private void async(final Task task, final Consumer<JSONObject> done) {
@@ -58,7 +59,7 @@ final class KnowledgeSourceReviewDialog {
         worker.submit(() -> {
             if (!session.isOpen()) return;
             try {
-                final JSONObject result = task.run();
+                final JSONObject result = session.runWorkspace(workspaceSession, task::run);
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) done.accept(result);
                 });
@@ -134,7 +135,7 @@ final class KnowledgeSourceReviewDialog {
                         return;
                     }
                     dialog.dismiss();
-                    async(() -> {
+                    async(workspace -> {
                         activity.verifyBookSourceInNotebook(notebook, a);
                         activity.verifyBookSourceInNotebook(notebook, b);
                         return KnowledgePythonBridge.previewSourceLink(activity, workspace,
@@ -175,7 +176,7 @@ final class KnowledgeSourceReviewDialog {
                 .setNeutralButton(R.string.knowledge_source_lineage_open_source,
                         (d, w) -> chooseSource(sources))
                 .setPositiveButton(R.string.knowledge_source_lineage_confirm,
-                        (d, w) -> async(() -> {
+                        (d, w) -> async(workspace -> {
                             activity.verifyBookSourceInNotebook(notebook, first.getString("path"));
                             activity.verifyBookSourceInNotebook(notebook, second.getString("path"));
                             return KnowledgePythonBridge.confirmSourceLink(
@@ -204,7 +205,7 @@ final class KnowledgeSourceReviewDialog {
     }
 
     private void history() {
-        async(() -> KnowledgePythonBridge.sourceLineageDecisions(activity, workspace), result ->
+        async(workspace -> KnowledgePythonBridge.sourceLineageDecisions(activity, workspace), result ->
                 session.historyList(s(R.string.knowledge_source_lineage_history),
                         R.string.knowledge_source_lineage_none, result.optJSONArray("active"),
                         result.optJSONArray("recent"),
@@ -253,7 +254,7 @@ final class KnowledgeSourceReviewDialog {
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
                 .setNegativeButton(R.string.knowledge_editor_dock_back, (d, w) -> history())
                 .setPositiveButton(R.string.knowledge_source_lineage_revoke, (d, w) ->
-                        async(() -> KnowledgePythonBridge.previewSourceUnlink(
+                        async(workspace -> KnowledgePythonBridge.previewSourceUnlink(
                                         activity, workspace, record.getString("journal_id")),
                                 this::confirmRevocation));
         if (sources != null && sources.length() > 0) {
@@ -273,7 +274,7 @@ final class KnowledgeSourceReviewDialog {
                                 preview.optString("decision_id"))))
                 .setNegativeButton(android.R.string.cancel, (d, w) -> history())
                 .setPositiveButton(R.string.knowledge_source_lineage_revoke, (d, w) ->
-                        async(() -> KnowledgePythonBridge.confirmSourceUnlink(activity,
+                        async(workspace -> KnowledgePythonBridge.confirmSourceUnlink(activity,
                                         workspace, preview.getString("decision_id"),
                                         preview.getString("preview_token"),
                                         preview.isNull("journal_head") ? null

@@ -17,8 +17,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.model.AppSettings;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -54,6 +56,16 @@ final class KnowledgeSpecializedReviewSession {
     /** Worker-side cancellation gate: do not touch views or lifecycle off the UI thread. */
     boolean isOpen() {
         return !closed;
+    }
+
+    /** Worker-only: recheck closure after waiting on the workspace monitor.
+     * The operation receives the path only for synchronous use. */
+    <T, E extends Exception> T runWorkspace(final KnowledgeWorkspaceSession workspace,
+            final KnowledgeWorkspaceSession.Operation<T, E> operation) throws IOException, E {
+        return workspace.withPath(() -> AppSettings.get(activity).getNotebookDirectory(), path -> {
+            if (!isOpen()) throw new IOException("Review session closed");
+            return operation.run(path);
+        });
     }
 
     boolean canAct(final DialogInterface dialog) {

@@ -187,4 +187,48 @@ public class KnowledgeWorkspaceSessionTest {
         assertEquals(session.requirePath(root), session.withPath(() -> root, path -> path));
     }
 
+    @Test public void transitionalLegacySessionRetainsJournalAndRejectsChangedRoot() throws Exception {
+        final File base = temp.newFolder("private");
+        final File a = temp.newFolder("a");
+        final File b = temp.newFolder("b");
+        final File legacy = new File(base, KnowledgeWorkspaceRoute.LEGACY);
+        assertTrue(legacy.mkdir());
+        final File journal = new File(legacy, "journal");
+        Files.write(journal.toPath(), new byte[]{7});
+        final KnowledgeWorkspaceSession session = KnowledgeWorkspaceSession.captureLegacy(base, a);
+        assertEquals(legacy.getAbsolutePath(), session.withPath(() -> a, path -> path));
+        refuses(() -> session.withPath(() -> b, path -> {
+            fail("Changed root must not reach legacy journal");
+            return path;
+        }));
+        assertArrayEquals(new byte[]{7}, Files.readAllBytes(journal.toPath()));
+        assertEquals(1, base.list().length);
+    }
+
+    @Test public void transitionalLegacySessionCannotBypassNewAuthority() throws Exception {
+        for (String name : new String[]{KnowledgeWorkspaceRoute.OWNER,
+                KnowledgeWorkspaceRoute.NAMESPACES}) {
+            final File base = temp.newFolder();
+            final File root = temp.newFolder();
+            final KnowledgeWorkspaceSession session = KnowledgeWorkspaceSession.captureLegacy(base, root);
+            assertFalse(new File(base, KnowledgeWorkspaceRoute.LEGACY).exists());
+            assertTrue(new File(base, name).createNewFile());
+            refuses(() -> session.withPath(() -> root, path -> {
+                fail("New authority must not reach legacy journal");
+                return path;
+            }));
+            assertFalse(new File(base, KnowledgeWorkspaceRoute.LEGACY).exists());
+        }
+    }
+
+    @Test public void transitionalLegacySessionRejectsMissingIdentityAndInvalidPath() throws Exception {
+        final File base = temp.newFolder("private");
+        final File root = temp.newFolder("root");
+        final KnowledgeWorkspaceSession missing = KnowledgeWorkspaceSession.captureLegacy(base, null);
+        refuses(() -> missing.withPath(() -> root, path -> path));
+        assertTrue(new File(base, KnowledgeWorkspaceRoute.LEGACY).createNewFile());
+        final KnowledgeWorkspaceSession session = KnowledgeWorkspaceSession.captureLegacy(base, root);
+        refuses(() -> session.withPath(() -> root, path -> path));
+    }
+
 }

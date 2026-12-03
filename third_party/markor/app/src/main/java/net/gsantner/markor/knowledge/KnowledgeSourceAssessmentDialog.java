@@ -34,18 +34,19 @@ final class KnowledgeSourceAssessmentDialog {
 
     private final KnowledgeHubActivity activity;
     private final KnowledgeSpecializedReviewSession session;
-    private final String workspace;
+    private final KnowledgeWorkspaceSession workspaceSession;
     private final File notebook;
     private final ExecutorService worker;
     private final Consumer<String> openNote;
     private final Runnable onChanged;
 
-    KnowledgeSourceAssessmentDialog(final KnowledgeHubActivity activity, final String workspace,
-                                    final File notebook, final ExecutorService worker,
+    KnowledgeSourceAssessmentDialog(final KnowledgeHubActivity activity,
+                                final File notebook, final ExecutorService worker,
                                     final Consumer<String> openNote, final Runnable onChanged) {
         this.activity = activity;
         this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
-        this.workspace = workspace;
+        this.workspaceSession = KnowledgeWorkspaceSession.captureLegacy(
+                activity.getNoBackupFilesDir(), notebook);
         this.notebook = notebook;
         this.worker = worker;
         this.openNote = openNote;
@@ -64,7 +65,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private interface Task {
-        JSONObject run() throws Exception;
+        JSONObject run(String workspace) throws Exception;
     }
 
     private void async(final Task task, final Consumer<JSONObject> done) {
@@ -72,7 +73,7 @@ final class KnowledgeSourceAssessmentDialog {
         worker.submit(() -> {
             if (!session.isOpen()) return;
             try {
-                final JSONObject result = task.run();
+                final JSONObject result = session.runWorkspace(workspaceSession, task::run);
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) done.accept(result);
                 });
@@ -109,7 +110,7 @@ final class KnowledgeSourceAssessmentDialog {
 
     /** Open the exact reviewed note, without requiring a full-history search. */
     void showReviewed(final String exactPath) {
-        async(() -> KnowledgePythonBridge.sourceAssessmentDecisions(activity, workspace), data -> {
+        async(workspace -> KnowledgePythonBridge.sourceAssessmentDecisions(activity, workspace), data -> {
             final JSONArray active = data.optJSONArray("active");
             if (active != null) for (int i = 0; i < active.length(); i++) {
                 final JSONObject record = active.optJSONObject(i);
@@ -173,7 +174,7 @@ final class KnowledgeSourceAssessmentDialog {
                         return;
                     }
                     dialog.dismiss();
-                    async(() -> {
+                    async(workspace -> {
                         activity.verifyBookSourceInNotebook(notebook, file);
                         return KnowledgePythonBridge.previewSourceAssessment(activity, workspace,
                                 notebook.getAbsolutePath(), file, kind, explanation);
@@ -208,7 +209,7 @@ final class KnowledgeSourceAssessmentDialog {
                 .setNeutralButton(R.string.knowledge_entity_view_source,
                         (d, w) -> openNote.accept(source.optString("path")))
                 .setPositiveButton(R.string.knowledge_source_assessment_confirm,
-                        (d, w) -> async(() -> {
+                        (d, w) -> async(workspace -> {
                             activity.verifyBookSourceInNotebook(notebook, preview.getString("path"));
                             return KnowledgePythonBridge.confirmSourceAssessment(
                                     activity, workspace, notebook.getAbsolutePath(),
@@ -221,7 +222,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private void history() {
-        async(() -> KnowledgePythonBridge.sourceAssessmentDecisions(activity, workspace), data ->
+        async(workspace -> KnowledgePythonBridge.sourceAssessmentDecisions(activity, workspace), data ->
                 session.historyList(s(R.string.knowledge_source_assessment_history),
                         R.string.knowledge_source_assessment_none, data.optJSONArray("active"),
                         data.optJSONArray("recent"),
@@ -265,7 +266,7 @@ final class KnowledgeSourceAssessmentDialog {
                 .setNegativeButton(back == null ? android.R.string.cancel : R.string.knowledge_editor_dock_back,
                         back == null ? null : (d, w) -> back.run())
                 .setPositiveButton(R.string.knowledge_source_assessment_revoke,
-                        (d, w) -> async(() -> KnowledgePythonBridge.previewSourceUnassessment(
+                        (d, w) -> async(workspace -> KnowledgePythonBridge.previewSourceUnassessment(
                                         activity, workspace, record.getString("journal_id")),
                                 this::confirmRevocation));
         if (source != null) dialog.setNeutralButton(R.string.knowledge_entity_view_source,
@@ -287,7 +288,7 @@ final class KnowledgeSourceAssessmentDialog {
                                 preview.optString("decision_id"))))
                 .setNegativeButton(android.R.string.cancel, (d, w) -> history())
                 .setPositiveButton(R.string.knowledge_source_assessment_revoke,
-                        (d, w) -> async(() -> KnowledgePythonBridge.confirmSourceUnassessment(
+                        (d, w) -> async(workspace -> KnowledgePythonBridge.confirmSourceUnassessment(
                                         activity, workspace, preview.getString("decision_id"),
                                         preview.getString("preview_token"),
                                         preview.isNull("journal_head") ? null

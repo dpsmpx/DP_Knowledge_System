@@ -632,6 +632,24 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("reviewNotebookCurrent(expectedNotebook)", editor)
         self.assertIn("resetDockNavigation() {\n        closeSpecializedReview();", editor)
 
+    def test_specialized_workers_use_typed_workspace_gate(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        shared = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        gate = shared.split(" T runWorkspace(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspace.withPath(", gate)
+        self.assertLess(gate.index("if (!isOpen())"), gate.index("operation.run(path)"))
+        self.assertIn("AppSettings.get(activity).getNotebookDirectory()", gate)
+        for name in ("KnowledgeEntityReviewDialog", "KnowledgeSourceReviewDialog",
+                     "KnowledgeSourceAssessmentDialog", "KnowledgeVersionReviewDialog",
+                     "KnowledgePolicyRegistryDialog"):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("KnowledgeWorkspaceSession.captureLegacy(", source)
+            self.assertIn("session.runWorkspace(workspaceSession, task::run)", source)
+            self.assertNotIn("private final String workspace;", source)
+            self.assertNotIn("async(() ->", source)
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(base)", session)
+
     def test_specialized_history_rows_keep_exact_record_identity_and_return_routes(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
         session = (java / "KnowledgeSpecializedReviewSession.java").read_text()

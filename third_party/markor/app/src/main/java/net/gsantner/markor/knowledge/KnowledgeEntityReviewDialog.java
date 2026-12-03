@@ -31,18 +31,19 @@ import java.util.function.Consumer;
 final class KnowledgeEntityReviewDialog {
     private final KnowledgeHubActivity activity;
     private final KnowledgeSpecializedReviewSession session;
-    private final String workspace;
+    private final KnowledgeWorkspaceSession workspaceSession;
     private final File notebook;
     private final ExecutorService worker;
     private final Consumer<String> openNote;
     private final Runnable onChanged;
 
-    KnowledgeEntityReviewDialog(final KnowledgeHubActivity activity, final String workspace,
+    KnowledgeEntityReviewDialog(final KnowledgeHubActivity activity,
                                 final File notebook, final ExecutorService worker,
                                 final Consumer<String> openNote, final Runnable onChanged) {
         this.activity = activity;
         this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
-        this.workspace = workspace;
+        this.workspaceSession = KnowledgeWorkspaceSession.captureLegacy(
+                activity.getNoBackupFilesDir(), notebook);
         this.notebook = notebook;
         this.worker = worker;
         this.openNote = openNote;
@@ -71,7 +72,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private interface ResultTask {
-        JSONObject run() throws Exception;
+        JSONObject run(String workspace) throws Exception;
     }
 
     private void async(final ResultTask task, final Consumer<JSONObject> done) {
@@ -79,7 +80,7 @@ final class KnowledgeEntityReviewDialog {
         worker.submit(() -> {
             if (!session.isOpen()) return;
             try {
-                final JSONObject value = task.run();
+                final JSONObject value = session.runWorkspace(workspaceSession, task::run);
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) done.accept(value);
                 });
@@ -134,7 +135,7 @@ final class KnowledgeEntityReviewDialog {
                         return;
                     }
                     dialog.dismiss();
-                    async(() -> KnowledgePythonBridge.entityAliasWorkspace(activity, workspace,
+                    async(workspace -> KnowledgePythonBridge.entityAliasWorkspace(activity, workspace,
                                     notebook.getAbsolutePath(), a, c),
                             found -> chooseSource(found, true, why, null));
                 }));
@@ -196,7 +197,7 @@ final class KnowledgeEntityReviewDialog {
 
     private void previewMatch(final JSONObject found, final String reason,
                               final JSONObject left, final JSONObject right) {
-        async(() -> KnowledgePythonBridge.previewEntityAlias(activity, workspace,
+        async(workspace -> KnowledgePythonBridge.previewEntityAlias(activity, workspace,
                         notebook.getAbsolutePath(), found.getString("alias"),
                         found.getString("canonical"), left.getString("path"),
                         left.getString("fragment_id"), right.getString("path"),
@@ -223,7 +224,7 @@ final class KnowledgeEntityReviewDialog {
                     .setView(scrolling)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.knowledge_entity_confirm, (d, w) ->
-                            async(() -> KnowledgePythonBridge.confirmEntityAlias(
+                            async(workspace -> KnowledgePythonBridge.confirmEntityAlias(
                                             activity, workspace, notebook.getAbsolutePath(),
                                             preview.getString("alias"), preview.getString("canonical"),
                                             a.getString("path"), a.getString("fragment_id"),
@@ -245,7 +246,7 @@ final class KnowledgeEntityReviewDialog {
     }
 
     private void activeDecisions() {
-        async(() -> KnowledgePythonBridge.entityAliasDecisions(activity, workspace), data ->
+        async(workspace -> KnowledgePythonBridge.entityAliasDecisions(activity, workspace), data ->
                 session.historyList(s(R.string.knowledge_entity_active)
                                 + (data.optBoolean("journal_limited")
                                 ? " · " + s(R.string.knowledge_entity_journal_limited) : ""),
@@ -296,7 +297,7 @@ final class KnowledgeEntityReviewDialog {
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
                 .setNegativeButton(R.string.knowledge_editor_dock_back, (d, w) -> activeDecisions())
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
-                        async(() -> KnowledgePythonBridge.previewEntityUnalias(
+                        async(workspace -> KnowledgePythonBridge.previewEntityUnalias(
                                         activity, workspace, mapping.getString("alias")),
                                 this::confirmRevocation));
         if (sources != null && sources.length() > 0) {
@@ -319,7 +320,7 @@ final class KnowledgeEntityReviewDialog {
                                 preview.optString("journal_id"))))
                 .setNegativeButton(android.R.string.cancel, (d, w) -> activeDecisions())
                 .setPositiveButton(R.string.knowledge_entity_revoke, (d, w) ->
-                        async(() -> KnowledgePythonBridge.confirmEntityUnalias(
+                        async(workspace -> KnowledgePythonBridge.confirmEntityUnalias(
                                         activity, workspace, preview.getString("alias"),
                                         preview.getString("preview_token"),
                                         preview.isNull("journal_head") ? null

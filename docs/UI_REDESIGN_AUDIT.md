@@ -823,3 +823,30 @@ by this gate; a concurrent preference change during a callback cannot
 undo a committed write to the original workspace. Explicit owner UI and
 complete call-site conversion must precede activation. No main merge,
 release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.2 — Typed specialized review worker routes
+
+All five specialized review dialogs (entity aliases, source lineage,
+source assessment, version review and policy registry) now take the
+notebook rather than a raw workspace String from Hub/editor. Each
+captures a typed workspace session; asynchronous tasks receive the
+workspace path only within a synchronous callback under the common
+operation monitor. The current preference and closed review state are
+rechecked after waiting for the monitor, before bridge calls and source
+verification inside the task.
+
+For compatibility during the staged conversion, these sessions explicitly
+retain the original legacy journal path; the compatibility route fails
+closed if either owner or namespace identity is present, if root identity
+changes or if the legacy path is redirected/not a directory. No owner
+marker or namespace is created; disconnected but still-selected canonical
+roots retain legacy history access. This is not legacy ownership proof.
+Other Hub/editor paths remain unchanged; do not activate owner binding
+or scoped restore yet. A preference/lifecycle change during an operation
+does not roll back an already committed write.
+
+Three JVM regressions cover changed roots, new authority, missing identity
+and invalid legacy path. A static regression checks the five worker
+routes. Next: convert the remaining direct Hub/editor calls and filesystem
+journal access, then switch all production routes together. No main merge,
+release or physical QA. CI pending.

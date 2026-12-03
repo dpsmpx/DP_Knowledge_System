@@ -20,6 +20,7 @@ final class KnowledgeWorkspaceSession {
     private final File root;
     private final File workspace;
     private final KnowledgeWorkspaceRoute.Status status;
+    private final boolean legacyCompatibility;
 
     private KnowledgeWorkspaceSession(final File base, final File root,
             final KnowledgeWorkspaceRoute.Selection route) {
@@ -27,6 +28,24 @@ final class KnowledgeWorkspaceSession {
         this.root = root;
         this.workspace = route.workspace;
         this.status = route.status;
+        this.legacyCompatibility = false;
+    }
+
+    /** Transitional route while the remaining global callers are converted.
+     * Captures identity only; no monitor acquisition or writes on the UI thread.
+     * Never usable once any new-layout authority is present. */
+    static KnowledgeWorkspaceSession captureLegacy(final File privateDirectory,
+            final File selectedRoot) {
+        return new KnowledgeWorkspaceSession(KnowledgeVaultBinding.capture(privateDirectory),
+                KnowledgeVaultBinding.capture(selectedRoot));
+    }
+
+    private KnowledgeWorkspaceSession(final File base, final File root) {
+        this.base = base;
+        this.root = root;
+        this.workspace = base == null ? null : new File(base, KnowledgeWorkspaceRoute.LEGACY);
+        this.status = null;
+        this.legacyCompatibility = true;
     }
 
     static KnowledgeWorkspaceSession open(final File privateDirectory,
@@ -68,6 +87,14 @@ final class KnowledgeWorkspaceSession {
     String requirePath(final File currentRoot) throws IOException {
         if (!KnowledgeVaultBinding.matches(root, currentRoot)) {
             throw new IOException("Selected vault changed");
+        }
+        if (legacyCompatibility) {
+            KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(base);
+            if (workspace == null || !workspace.equals(workspace.getCanonicalFile())
+                    || (workspace.exists() && !workspace.isDirectory())) {
+                throw new IOException("Legacy workspace unavailable");
+            }
+            return workspace.getAbsolutePath();
         }
         final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(base, root);
         if (route.status != status || !workspace.equals(route.workspace)) {

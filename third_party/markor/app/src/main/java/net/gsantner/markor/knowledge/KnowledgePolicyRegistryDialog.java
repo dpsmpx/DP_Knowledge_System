@@ -25,17 +25,18 @@ import java.util.function.Consumer;
 final class KnowledgePolicyRegistryDialog {
     private final KnowledgeHubActivity activity;
     private final KnowledgeSpecializedReviewSession session;
-    private final String workspace;
+    private final KnowledgeWorkspaceSession workspaceSession;
     private final File notebook;
     private final ExecutorService worker;
     private final Runnable changed;
     private boolean busy;
 
-    KnowledgePolicyRegistryDialog(KnowledgeHubActivity activity, String workspace,
-                                  File notebook, ExecutorService worker, Runnable changed) {
+    KnowledgePolicyRegistryDialog(KnowledgeHubActivity activity,
+                                File notebook, ExecutorService worker, Runnable changed) {
         this.activity = activity;
         this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
-        this.workspace = workspace;
+        this.workspaceSession = KnowledgeWorkspaceSession.captureLegacy(
+                activity.getNoBackupFilesDir(), notebook);
         this.notebook = notebook;
         this.worker = worker;
         this.changed = changed;
@@ -43,7 +44,7 @@ final class KnowledgePolicyRegistryDialog {
 
     private String s(int id) { return activity.getString(id); }
 
-    private interface Task { JSONObject run() throws Exception; }
+    private interface Task { JSONObject run(String workspace) throws Exception; }
 
     private void error() {
         session.error(R.string.knowledge_policy_title, R.string.knowledge_policy_error, this::show);
@@ -56,7 +57,7 @@ final class KnowledgePolicyRegistryDialog {
         worker.submit(() -> {
             JSONObject result = null;
             try {
-                if (session.isOpen() && activity.policyDialogAvailable(notebook)) result = task.run();
+                if (session.isOpen() && activity.policyDialogAvailable(notebook)) result = session.runWorkspace(workspaceSession, task::run);
             } catch (Exception ignored) {
                 // Source paths, excerpts and journal content never reach logs.
             }
@@ -72,7 +73,7 @@ final class KnowledgePolicyRegistryDialog {
     }
 
     void show() {
-        async(() -> KnowledgePythonBridge.policyRegistry(activity, workspace), this::showList);
+        async(workspace -> KnowledgePythonBridge.policyRegistry(activity, workspace), this::showList);
     }
 
     private boolean revoked(JSONObject record) {
@@ -193,7 +194,7 @@ final class KnowledgePolicyRegistryDialog {
                                 .put("max_batch", Integer.parseInt(budget.getText().toString()));
                         final String serialized = policy.toString();
                         form.dismiss();
-                        async(() -> KnowledgePythonBridge.previewPolicyGrant(activity, workspace,
+                        async(workspace -> KnowledgePythonBridge.previewPolicyGrant(activity, workspace,
                                 notebook.getAbsolutePath(), serialized, expected),
                                 preview -> confirmGrant(preview, serialized, expected));
                     } catch (Exception invalid) {
@@ -223,7 +224,7 @@ final class KnowledgePolicyRegistryDialog {
                         new KnowledgeDecisionReviewDialog.Evidence(0, notebook.getAbsolutePath())))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_policy_confirm, (d, w) ->
-                        async(() -> KnowledgePythonBridge.confirmPolicyGrant(activity, workspace,
+                        async(workspace -> KnowledgePythonBridge.confirmPolicyGrant(activity, workspace,
                                 notebook.getAbsolutePath(), policy, expected,
                                 preview.getString("preview_sha256")),
                                 response -> afterWrite(response, "policy_grant")))
@@ -234,7 +235,7 @@ final class KnowledgePolicyRegistryDialog {
         final JSONObject p = record.optJSONObject("policy");
         if (p == null) { error(); return; }
         final String id = p.optString("id"), grant = record.optString("grant_id");
-        async(() -> KnowledgePythonBridge.previewPolicyRevoke(activity, workspace, id, grant),
+        async(workspace -> KnowledgePythonBridge.previewPolicyRevoke(activity, workspace, id, grant),
                 preview -> {
                     if (!"policy_revoke".equals(preview.optString("operation"))
                             || !preview.optBoolean("read_only")
@@ -247,7 +248,7 @@ final class KnowledgePolicyRegistryDialog {
                                     new KnowledgeDecisionReviewDialog.Evidence(0, details(record))))
                             .setNegativeButton(android.R.string.cancel, (d, w) -> show())
                             .setPositiveButton(R.string.knowledge_policy_revoke, (d, w) ->
-                                    async(() -> KnowledgePythonBridge.confirmPolicyRevoke(activity,
+                                    async(workspace -> KnowledgePythonBridge.confirmPolicyRevoke(activity,
                                             workspace, id, grant, preview.getString("preview_sha256")),
                                             response -> afterWrite(response, "policy_revoke")))
                             .show();

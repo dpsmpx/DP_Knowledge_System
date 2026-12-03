@@ -1695,8 +1695,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 || "temporal_uncertainty".equals(kind)) {
             addContextRow(body, getString(R.string.knowledge_version_action), view ->
                     new KnowledgeVersionReviewDialog(this,
-                            new File(getNoBackupFilesDir(), "knowledge_workspace_v1")
-                                    .getAbsolutePath(), selectedVault, knowledgeWorker,
+                            selectedVault, knowledgeWorker,
                             sourcePath, relation, this::refreshKnowledgeContext).show());
         }
         showDockPage(getString(title), body);
