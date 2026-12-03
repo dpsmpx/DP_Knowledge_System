@@ -194,6 +194,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private boolean modelImportActive;
     private KnowledgeModelSettingsDialog modelManager;
     private boolean modelManagerForeground;
+    private KnowledgeSpecializedReviewSession specializedReview;
     private AlertDialog modelProgressDialog;
     private TextView modelProgressText;
     private int modelProgressOfferedGeneration = -1;
@@ -2010,6 +2011,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void showWorkspacePage(final int requested) {
+        closeSpecializedReview();
         final int page = workspaceNavigation.select(requested);
         if (page != R.id.knowledge_nav_library && filter != null && filter.hasFocus()) {
             filter.clearFocus();
@@ -2677,6 +2679,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         modelManagerForeground = false;
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
+        closeSpecializedReview();
         super.onPause();
     }
 
@@ -3918,6 +3921,18 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             b.append(getString(R.string.knowledge_inspection_partial));
         }
         return b.toString();
+    }
+
+    KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
+        closeSpecializedReview();
+        specializedReview = new KnowledgeSpecializedReviewSession(this,
+                () -> modelManagerForeground && policyDialogAvailable(expectedNotebook));
+        return specializedReview;
+    }
+
+    private void closeSpecializedReview() {
+        if (specializedReview != null) specializedReview.close();
+        specializedReview = null;
     }
 
     /** Policy UI callbacks must not publish after app lock or notebook change. */
@@ -6831,6 +6846,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         modelManagerForeground = false;
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
+        closeSpecializedReview();
         modelGeneration.incrementAndGet();
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();

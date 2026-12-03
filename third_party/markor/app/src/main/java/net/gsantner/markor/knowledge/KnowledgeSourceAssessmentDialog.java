@@ -11,7 +11,6 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import net.gsantner.markor.R;
 
@@ -34,6 +33,7 @@ final class KnowledgeSourceAssessmentDialog {
             R.string.knowledge_source_assessment_unclassified};
 
     private final KnowledgeHubActivity activity;
+    private final KnowledgeSpecializedReviewSession session;
     private final String workspace;
     private final File notebook;
     private final ExecutorService worker;
@@ -44,6 +44,7 @@ final class KnowledgeSourceAssessmentDialog {
                                     final File notebook, final ExecutorService worker,
                                     final Consumer<String> openNote, final Runnable onChanged) {
         this.activity = activity;
+        this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
         this.workspace = workspace;
         this.notebook = notebook;
         this.worker = worker;
@@ -67,17 +68,19 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private void async(final Task task, final Consumer<JSONObject> done) {
+        if (!session.allowed()) return;
         worker.submit(() -> {
+            if (!session.isOpen()) return;
             try {
                 final JSONObject result = task.run();
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) done.accept(result);
+                    if (session.allowed()) done.accept(result);
                 });
             } catch (Exception error) {
                 // No private excerpts, source paths or journal data in logs.
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) {
-                        new MaterialAlertDialogBuilder(activity)
+                    if (session.allowed()) {
+                        session.builder()
                                 .setTitle(R.string.knowledge_source_assessment_error)
                                 .setMessage(error instanceof KnowledgeBookReviewGuard.SourceVerificationException
                                         ? R.string.knowledge_book_source_unverified
@@ -90,7 +93,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     void show() {
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_source_assessment_title)
                 .setMessage(R.string.knowledge_source_assessment_explanation)
                 .setItems(new String[]{s(R.string.knowledge_source_assessment_new),
@@ -134,7 +137,7 @@ final class KnowledgeSourceAssessmentDialog {
         }
         final String[] labels = new String[KINDS.length];
         for (int i = 0; i < KINDS.length; i++) labels[i] = s(KIND_LABELS[i]);
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_source_assessment_choose_kind)
                 .setItems(labels, (d, which) -> showFields(KINDS[which], initialPath))
                 .setNegativeButton(android.R.string.cancel, null).show();
@@ -155,7 +158,7 @@ final class KnowledgeSourceAssessmentDialog {
         reason.setMaxLines(4);
         reason.setHint(R.string.knowledge_source_assessment_reason);
         fields.addView(reason);
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog dialog = session.builder()
                 .setTitle(kindLabel(kind))
                 .setMessage(R.string.knowledge_source_assessment_exact_path)
                 .setView(fields)
@@ -163,6 +166,7 @@ final class KnowledgeSourceAssessmentDialog {
                 .setPositiveButton(R.string.knowledge_source_assessment_preview, null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
+                    if (!session.canAct(dialog)) return;
                     final String file = path.getText().toString().trim();
                     final String explanation = reason.getText().toString().trim();
                     if (file.isEmpty() || explanation.isEmpty() || explanation.length() > 500) {
@@ -177,7 +181,7 @@ final class KnowledgeSourceAssessmentDialog {
                                 notebook.getAbsolutePath(), file, kind, explanation);
                     }, this::showPreview);
                 }));
-        dialog.show();
+        session.show(dialog);
     }
 
     private String sourceDetail(final JSONObject source) {
@@ -199,7 +203,7 @@ final class KnowledgeSourceAssessmentDialog {
                         preview.optString("reason")),
                 new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_entity_journal,
                         preview.optString("journal_head", "∅")));
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_source_assessment_preview)
                 .setView(evidence)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -235,7 +239,7 @@ final class KnowledgeSourceAssessmentDialog {
                 if (record != null) labels[count + i] = record.optString("time")
                         + " · " + record.optString("op") + " · " + record.optString("path");
             }
-            final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
+            final AlertDialog.Builder dialog = session.builder()
                     .setTitle(R.string.knowledge_source_assessment_history)
                     .setNegativeButton(android.R.string.cancel, null);
             if (labels.length == 0) dialog.setMessage(R.string.knowledge_source_assessment_none);
@@ -245,7 +249,7 @@ final class KnowledgeSourceAssessmentDialog {
                     if (record != null) showActive(record);
                 } else {
                     final JSONObject event = recent.optJSONObject(i - count);
-                    if (event != null) new MaterialAlertDialogBuilder(activity)
+                    if (event != null) session.builder()
                             .setTitle(R.string.knowledge_source_assessment_history)
                             .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                                     new KnowledgeDecisionReviewDialog.Evidence(0, event.optString("op") + " · " + event.optString("path")),
@@ -274,7 +278,7 @@ final class KnowledgeSourceAssessmentDialog {
                 record.optString("reason")));
         if (source != null) evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
                 R.string.knowledge_decision_source_title, sourceDetail(source)));
-        final AlertDialog.Builder dialog = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog.Builder dialog = session.builder()
                 .setTitle(R.string.knowledge_source_assessment_history)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
@@ -289,7 +293,7 @@ final class KnowledgeSourceAssessmentDialog {
     }
 
     private void confirmRevocation(final JSONObject preview) {
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_source_assessment_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, s(R.string.knowledge_source_assessment_revoke_warning)),

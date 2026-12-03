@@ -10,7 +10,6 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import net.gsantner.markor.R;
 
@@ -31,6 +30,7 @@ final class KnowledgeVersionReviewDialog {
             R.string.knowledge_version_different_contexts, R.string.knowledge_version_consistent};
 
     private final Activity activity;
+    private final KnowledgeSpecializedReviewSession session;
     private final String workspace;
     private final File notebook;
     private final ExecutorService worker;
@@ -43,6 +43,7 @@ final class KnowledgeVersionReviewDialog {
                                  final String sourcePath, final JSONObject relation,
                                  final Runnable onChanged) {
         this.activity = activity;
+        this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
         this.workspace = workspace;
         this.notebook = notebook;
         this.worker = worker;
@@ -56,19 +57,21 @@ final class KnowledgeVersionReviewDialog {
     }
 
     private void async(final Task task, final Consumer<JSONObject> onSuccess) {
+        if (!session.allowed()) return;
         worker.submit(() -> {
+            if (!session.isOpen()) return;
             try {
                 final JSONObject result = task.run();
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) {
+                    if (session.allowed()) {
                         onSuccess.accept(result);
                     }
                 });
             } catch (Exception ignored) {
                 // Never put original note text, paths or journal content in logs.
                 activity.runOnUiThread(() -> {
-                    if (!activity.isFinishing() && !activity.isDestroyed()) {
-                        new MaterialAlertDialogBuilder(activity)
+                    if (session.allowed()) {
+                        session.builder()
                                 .setTitle(R.string.knowledge_version_error)
                                 .setMessage(R.string.knowledge_version_error_detail)
                                 .setPositiveButton(android.R.string.ok, null).show();
@@ -109,7 +112,7 @@ final class KnowledgeVersionReviewDialog {
     }
 
     private void explainAndChoose() {
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_version_title)
                 .setMessage(R.string.knowledge_version_scope)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -124,7 +127,7 @@ final class KnowledgeVersionReviewDialog {
         }
         final String[] items = new String[CHOICES.length];
         for (int i = 0; i < CHOICES.length; i++) items[i] = activity.getString(LABELS[i]);
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_version_title)
                 .setItems(items, (dialog, index) -> enterReason(CHOICES[index]))
                 .setNegativeButton(android.R.string.cancel, null).show();
@@ -137,13 +140,14 @@ final class KnowledgeVersionReviewDialog {
         reason.setSingleLine(false);
         reason.setMaxLines(4);
         reason.setHint(R.string.knowledge_version_reason);
-        final AlertDialog dialog = new MaterialAlertDialogBuilder(activity)
+        final AlertDialog dialog = session.builder()
                 .setTitle(label(choice))
                 .setView(reason)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_version_preview, null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
+                    if (!session.canAct(dialog)) return;
                     final String explanation = reason.getText().toString().trim();
                     if (explanation.isEmpty() || explanation.length() > 500) {
                         Toast.makeText(activity, R.string.knowledge_version_invalid,
@@ -156,7 +160,7 @@ final class KnowledgeVersionReviewDialog {
                             notebook.getAbsolutePath(), sourcePath, selected, choice, explanation),
                             preview -> confirm(preview, selected, choice, explanation));
                 }));
-        dialog.show();
+        session.show(dialog);
     }
 
     private void confirm(final JSONObject preview, final String selected,
@@ -176,7 +180,7 @@ final class KnowledgeVersionReviewDialog {
         }
         evidence.add(new KnowledgeDecisionReviewDialog.Evidence(
                 R.string.knowledge_version_reason, label(choice) + " · " + reason));
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_version_confirm)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
@@ -200,7 +204,7 @@ final class KnowledgeVersionReviewDialog {
             final int activeCount = active == null ? 0 : active.length();
             final int recentCount = recent == null ? 0 : recent.length();
             if (activeCount + recentCount == 0) {
-                new MaterialAlertDialogBuilder(activity)
+                session.builder()
                         .setTitle(R.string.knowledge_version_history)
                         .setMessage(R.string.knowledge_version_empty)
                         .setPositiveButton(android.R.string.ok, null).show();
@@ -223,7 +227,7 @@ final class KnowledgeVersionReviewDialog {
                         + " · " + (event == null ? "?" : event.optString("op"))
                         + " · " + (event == null ? "?" : event.optString("time"));
             }
-            new MaterialAlertDialogBuilder(activity)
+            session.builder()
                     .setTitle(R.string.knowledge_version_history)
                     .setItems(labels, (dialog, index) -> {
                         if (index < activeCount) {
@@ -249,7 +253,7 @@ final class KnowledgeVersionReviewDialog {
         if (!event.optString("reason").isEmpty()) {
             details.append("\n").append(event.optString("reason"));
         }
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_version_event)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, details),
@@ -260,7 +264,7 @@ final class KnowledgeVersionReviewDialog {
 
     private void showActive(final JSONObject record) {
         final String decision = record.optString("journal_id");
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_version_history)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, activity.getString(R.string.knowledge_version_offline_warning)),
@@ -276,7 +280,7 @@ final class KnowledgeVersionReviewDialog {
     }
 
     private void revoke(final JSONObject preview, final String decision) {
-        new MaterialAlertDialogBuilder(activity)
+        session.builder()
                 .setTitle(R.string.knowledge_version_revoke)
                 .setView(KnowledgeDecisionReviewDialog.structuredPreview(activity,
                         new KnowledgeDecisionReviewDialog.Evidence(0, activity.getString(R.string.knowledge_version_revoke_warning)),
