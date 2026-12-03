@@ -1081,4 +1081,11 @@
     <string name="knowledge_models_resource_section">Resources and compatibility</string>
     <string name="knowledge_models_actions_show">Show package and diagnostic actions</string>
     <string name="knowledge_models_actions_hide">Hide package and diagnostic actions</string>
+    <string name="knowledge_models_measurement_title">Measured performance</string>
+    <string name="knowledge_models_measurement_unsupported">No supported real-model diagnostic for this variant. A synthetic CPU test is not a model benchmark.</string>
+    <string name="knowledge_models_measurement_missing">No completed measurement for this model package and current runtime. Run the explicit real E5 diagnostic to measure it.</string>
+    <string name="knowledge_models_measurement_when">Last successful diagnostic: %1$s. Four fixed samples; not a quality score or runtime authorization.</string>
+    <string name="knowledge_models_measurement_saved">Measurement saved on this device.</string>
+    <string name="knowledge_models_measurement_not_saved">Measurement completed, but local retention was unavailable.</string>
+    <string name="knowledge_models_measurement_open">Open model card</string>
 </resources>

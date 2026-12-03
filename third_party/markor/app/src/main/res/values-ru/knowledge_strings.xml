@@ -1081,4 +1081,11 @@
     <string name="knowledge_models_resource_section">Ресурсы и совместимость</string>
     <string name="knowledge_models_actions_show">Показать операции с пакетом и диагностику</string>
     <string name="knowledge_models_actions_hide">Скрыть операции с пакетом и диагностику</string>
+    <string name="knowledge_models_measurement_title">Измеренная производительность</string>
+    <string name="knowledge_models_measurement_unsupported">Для этого варианта нет поддерживаемой диагностики реальной модели. Синтетический тест CPU не является бенчмарком модели.</string>
+    <string name="knowledge_models_measurement_missing">Нет завершённого измерения для этого пакета и текущей среды. Запустите вручную диагностику реальной E5.</string>
+    <string name="knowledge_models_measurement_when">Последняя успешная диагностика: %1$s. Четыре фиксированных примера; не оценка качества и не разрешение на запуск.</string>
+    <string name="knowledge_models_measurement_saved">Измерение сохранено на этом устройстве.</string>
+    <string name="knowledge_models_measurement_not_saved">Измерение завершено, но локальное сохранение недоступно.</string>
+    <string name="knowledge_models_measurement_open">Открыть карточку модели</string>
 </resources>

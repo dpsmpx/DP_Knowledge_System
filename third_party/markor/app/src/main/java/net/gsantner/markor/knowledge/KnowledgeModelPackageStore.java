@@ -318,7 +318,7 @@ final class KnowledgeModelPackageStore {
         return new E5AuditedMetadata(graph, after);
     }
 
-    private String installedManifestSha256(final KnowledgeModelFiles.Entry entry)
+    synchronized String installedManifestSha256(final KnowledgeModelFiles.Entry entry)
             throws IOException {
         return hex(newDigest().digest(installedManifestBytes(entry)));
     }

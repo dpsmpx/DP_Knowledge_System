@@ -952,22 +952,39 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 for (int i = 0; i < vectors[1].length; i++) {
                     similarity += vectors[1][i] * vectors[2][i];
                 }
+                final KnowledgeModelMeasurementStore.Result measurement =
+                        new KnowledgeModelMeasurementStore.Result(System.currentTimeMillis(),
+                                vectors[0].length, loaded - started, ended - loaded, similarity,
+                                KnowledgeE5RuntimeTimings.fourSampleRows(tokenizerNanos, inferenceNanos),
+                                KnowledgeE5RuntimeTimings.workerPssMiB(client.openMemory(), client.lastMemory()),
+                                KnowledgeE5RuntimeTimings.workerVmHwmMiB(client.openMemory(), client.lastMemory()));
                 final String summary = getString(R.string.knowledge_models_e5_local_smoke_report,
-                        vectors[0].length, loaded - started, ended - loaded, similarity,
-                        KnowledgeE5RuntimeTimings.fourSampleRows(
-                                tokenizerNanos, inferenceNanos),
-                        KnowledgeE5RuntimeTimings.workerPssMiB(
-                                client.openMemory(), client.lastMemory()),
-                        KnowledgeE5RuntimeTimings.workerVmHwmMiB(
-                                client.openMemory(), client.lastMemory()));
+                        measurement.dimensions, measurement.loadMs, measurement.runMs,
+                        measurement.similarity, measurement.timings, measurement.pss, measurement.vmHwm);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
                     modelImportActive = false;
                     restoreModelButton();
                     modelStatus.setText(R.string.knowledge_models_e5_local_smoke_passed);
+                    boolean stored = false;
+                    try {
+                        if (evidence.manifestSha256.equals(modelPackages.installedManifestSha256(entry))) {
+                            KnowledgeModelMeasurementStore.save(this, entry, evidence.manifestSha256, measurement);
+                            stored = true;
+                        }
+                    } catch (IOException | RuntimeException unavailable) {
+                        // The completed diagnostic remains reportable even if its cache is unavailable.
+                    }
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
                     new AlertDialog.Builder(this)
                             .setTitle(R.string.knowledge_models_e5_local_smoke)
-                            .setMessage(summary)
+                            .setMessage(summary + "\n\n" + getString(stored
+                                    ? R.string.knowledge_models_measurement_saved
+                                    : R.string.knowledge_models_measurement_not_saved))
+                            .setNegativeButton(R.string.knowledge_models_measurement_open,
+                                    (dialog, button) -> {
+                                        if (modelManager != null) modelManager.openMeasuredModel(entry);
+                                    })
                             .setNeutralButton(R.string.knowledge_models_e5_local_copy_golden,
                                     (dialog, button) -> {
                                         final ClipboardManager clipboard = (ClipboardManager)

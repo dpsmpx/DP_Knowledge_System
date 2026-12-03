@@ -512,6 +512,31 @@ final class KnowledgeModelSettingsDialog {
         }
     }
 
+    void openMeasuredModel(final KnowledgeModelFiles.Entry entry) {
+        if (accessGuard.allowed()) showDetails(entry);
+    }
+
+    private String measurementReport(final KnowledgeModelFiles.Entry entry) {
+        if (!KnowledgeE5LocalClient.available()
+                || KnowledgeModelCatalog.e5Companions(entry.role, entry.sha256).isEmpty()) {
+            return context.getString(R.string.knowledge_models_measurement_unsupported);
+        }
+        try {
+            final KnowledgeModelMeasurementStore.Result result = KnowledgeModelMeasurementStore.load(
+                    context, entry, packages.installedManifestSha256(entry));
+            if (result != null) {
+                return context.getString(R.string.knowledge_models_measurement_when,
+                        java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(result.measuredAt)))
+                        + "\n\n" + context.getString(R.string.knowledge_models_e5_local_smoke_report,
+                        result.dimensions, result.loadMs, result.runMs, result.similarity,
+                        result.timings, result.pss, result.vmHwm);
+            }
+        } catch (IOException | RuntimeException unavailable) {
+            // Missing or changed package cannot inherit a previous result.
+        }
+        return context.getString(R.string.knowledge_models_measurement_missing);
+    }
+
     private void showDetails(final KnowledgeModelFiles.Entry entry) {
         showDetails(entry, false);
     }
@@ -611,6 +636,7 @@ final class KnowledgeModelSettingsDialog {
         addDetailSection(body, R.string.knowledge_models_package_manage,
                 packageFiles + "\n\n" + packageSummary);
         addDetailSection(body, R.string.knowledge_models_resource_section, resources);
+        addDetailSection(body, R.string.knowledge_models_measurement_title, measurementReport(entry));
         addDetailSection(body, R.string.knowledge_models_manager_info,
                 context.getString(R.string.knowledge_models_imported_not_runnable));
         final LinearLayout actions = new LinearLayout(context);
@@ -1010,6 +1036,7 @@ final class KnowledgeModelSettingsDialog {
                     if (!stillInstalled(entry)) return;
                     try {
                         packages.forget(entry);
+                        KnowledgeModelMeasurementStore.forget(context, entry);
                         showDetails(entry);
                     } catch (IOException invalid) {
                         managedBuilder()
@@ -1043,9 +1070,11 @@ final class KnowledgeModelSettingsDialog {
                 .setPositiveButton(R.string.knowledge_models_delete, (dialog, which) -> {
                     if (!stillInstalled(entry)) return;
                     try {
-                        if (files.delete(entry)
-                                && entry.sha256.equals(preferences.getString(entry.role.name(), ""))) {
-                            preferences.edit().remove(entry.role.name()).apply();
+                        if (files.delete(entry)) {
+                            KnowledgeModelMeasurementStore.forget(context, entry);
+                            if (entry.sha256.equals(preferences.getString(entry.role.name(), ""))) {
+                                preferences.edit().remove(entry.role.name()).apply();
+                            }
                         }
                         showRole(entry.role);
                     } catch (IOException error) {
