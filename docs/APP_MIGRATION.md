@@ -133,3 +133,15 @@ V2 явно показывает корень, количество событи
 V1 codec не меняет политику проверки настроек. Согласованность SQLite/WAL,
 переносимость отдельных ключей настроек, source seals и установка остаются
 отдельными gate. Данные не записываются, device QA не проводилась.
+
+В срезе 6c.3b.2b.4c.3c Python preflight сравнивает исторические seals
+из accept/revise/split/merge/batch_accept, merged_sources, alias evidence,
+source_link/source_assess/version_review с authenticated notebook path/SHA
+манифеста. Только точный относительный путь и SHA, без открытия путей из
+журнала, поиска перемещений, сверки цитат/смысла и изменения authority.
+Считаются все вхождения в поддерживаемых событиях, включая отозванные,
+не уникальные документы. Missing/changed/unverified/non-vault разделены,
+лимит 200k ссылок отклоняет весь preview. Java сверяет staged notebook
+байты отдельно, выводит только счётчики RU/EN и повторяет report при recheck.
+Это не проверка всех произвольных полей provenance или текущей истины;
+запись v2 остаётся выключена до согласованного install/activation gate.

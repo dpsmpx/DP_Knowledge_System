@@ -3138,6 +3138,120 @@ def portable_journal_validate(content: str, expected_sha256: str) -> str:
     return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
 
 
+def portable_journal_source_preflight(content: str, expected_sha256: str,
+                                     manifest_json: str) -> str:
+    """Compare historical source revisions to authenticated archive hashes.
+
+    Never open a path from the journal, infer relocations, or confer authority.
+    Count reference occurrences (including obsolete/revoked events), not
+    unique documents. Non-vault provenance and malformed seals remain distinct.
+    The Java caller verifies staged notebook bytes against this same manifest.
+    """
+    import re
+    import unicodedata
+
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    if not isinstance(manifest_json, str) or len(manifest_json) > 16 * 1024 * 1024:
+        raise ValueError("Portable source manifest exceeds limit")
+
+    def safe_path(path):
+        return (isinstance(path, str) and 0 < len(path) <= 1024
+                and len(path.encode("utf-8")) <= 1024
+                and ":" not in path and chr(92) not in path
+                and not any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")
+                            for c in path)
+                and all(part not in ("", ".", "..") for part in path.split("/")))
+
+    def valid_hash(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+    manifest = json.loads(manifest_json)
+    if not isinstance(manifest, list) or len(manifest) > 50_000:
+        raise ValueError("Invalid portable source manifest")
+    hashes = {}
+    for item in manifest:
+        if (not isinstance(item, dict) or set(item) != {"path", "sha256"}
+                or not safe_path(item["path"]) or not valid_hash(item["sha256"])
+                or item["path"] in hashes):
+            raise ValueError("Invalid or duplicate portable source manifest item")
+        hashes[item["path"]] = item["sha256"]
+
+    counts = dict(matching=0, changed=0, missing=0, unverified=0, non_vault=0)
+    # Bound work by the existing journal byte cap, with a separate occurrence
+    # cap. Exceeding it rejects the preview, never reports partial success.
+    total = 0
+
+    def add(status):
+        nonlocal total
+        total += 1
+        if total > 200_000:
+            raise ValueError("Portable source reference limit reached")
+        counts[status] += 1
+
+    def seal(path, sha):
+        if not safe_path(path) or not valid_hash(sha):
+            add("unverified")
+        elif path not in hashes:
+            add("missing")
+        elif hashes[path] != sha:
+            add("changed")
+        else:
+            add("matching")
+
+    def provenance(value):
+        # Iterative traversal of explicitly known merged_sources only.
+        stack = [value]
+        while stack:
+            source = stack.pop()
+            if not isinstance(source, dict):
+                add("unverified")
+                continue
+            if source.get("source_type") == "vault_note":
+                seal(source.get("document"), source.get("document_sha"))
+            elif isinstance(source.get("source_type"), str) and source["source_type"]:
+                add("non_vault")
+            else:
+                add("unverified")
+            if "merged_sources" in source:
+                children = source["merged_sources"]
+                if not isinstance(children, list):
+                    add("unverified")
+                else:
+                    stack.extend(reversed(children))
+
+    def review_source(value):
+        if isinstance(value, dict):
+            seal(value.get("path"), value.get("source_sha256"))
+        else:
+            add("unverified")
+
+    def review_list(value):
+        if not isinstance(value, list) or not value:
+            add("unverified")
+        else:
+            for source in value:
+                review_source(source)
+
+    for line in content.split("\n"):
+        if not line.strip():
+            continue
+        event = json.loads(line)
+        op, data = event["op"], event["data"]
+        if op in ("accept", "revise", "split", "merge"):
+            provenance(data.get("provenance"))
+        elif op == "batch_accept":
+            for item in data["items"]:
+                provenance(item.get("provenance"))
+        elif op in ("source_link", "version_review"):
+            review_list(data.get("sources"))
+        elif op == "source_assess":
+            review_source(data.get("source"))
+        elif op == "alias" and "evidence" in data:
+            review_list(data["evidence"])
+    return json.dumps(dict(info, source_protocol="dpksys.portable_sources.v1",
+                           source_references=total, **counts), sort_keys=True)
+
+
 def portable_journal_install(workspace_dir: str, content: str, expected_sha256: str) -> str:
     """Install only into a fresh scoped workspace; never replace any journal.
 

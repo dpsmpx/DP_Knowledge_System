@@ -23,13 +23,14 @@ final class KnowledgePortableRestorePreview {
     final int count;
     final KnowledgePortableNotebookPlan notebook;
     final KnowledgePortablePrivatePlan privateData;
+    final KnowledgePortableSourceReport sources;
     private final String workspace;
     private final long selectionEpoch;
 
     private KnowledgePortableRestorePreview(final String rootKey,
             final KnowledgePortableWorkspacePlan plan, final String head, final int count,
             final long selectionEpoch, final KnowledgePortableNotebookPlan notebook,
-            final KnowledgePortablePrivatePlan privateData) {
+            final KnowledgePortablePrivatePlan privateData, final KnowledgePortableSourceReport sources) {
         this.selectionEpoch = selectionEpoch;
         this.rootKey = rootKey;
         this.journalSha256 = plan.journalSha256;
@@ -38,6 +39,7 @@ final class KnowledgePortableRestorePreview {
         this.count = count;
         this.notebook = notebook;
         this.privateData = privateData;
+        this.sources = sources;
     }
 
     static KnowledgePortableRestorePreview inspect(final Context context,
@@ -59,9 +61,10 @@ final class KnowledgePortableRestorePreview {
         final String text = KnowledgePortableJournalText.read(verified, plan.journalSha256);
         requireAccess(context, expectedEpoch);
         final JSONObject result = KnowledgePythonBridge.portableJournalValidate(context,
-                text, plan.journalSha256);
+                text, plan.journalSha256, KnowledgePortableSourceReport.manifest(verified));
         final String head = result.getString("head");
         final int count = result.getInt("count");
+        final KnowledgePortableSourceReport sources = KnowledgePortableSourceReport.parse(result);
         if (!"dpksys.backup.v1".equals(result.getString("protocol"))
                 || !plan.journalSha256.equals(result.getString("sha256"))
                 || count < 1 || head.isEmpty() || !head.startsWith("J:")) {
@@ -77,7 +80,7 @@ final class KnowledgePortableRestorePreview {
                 AppSettings.get(context).getNotebookDirectory());
         plan.recheck(verified, context.getNoBackupFilesDir(), current);
         requireAccess(context, expectedEpoch);
-        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook, privateData);
+        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook, privateData, sources);
     }
 
     private static void requireAccess(final Context context, final long expectedEpoch) throws IOException {
@@ -95,5 +98,6 @@ final class KnowledgePortableRestorePreview {
         }
         notebook.requireUnchanged(current.notebook);
         privateData.requireUnchanged(current.privateData);
+        sources.requireUnchanged(current.sources);
     }
 }

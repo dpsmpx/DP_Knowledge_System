@@ -1160,6 +1160,7 @@
     <string name="knowledge_portable_export_progress">Exported files: %1$d</string>
     <string name="knowledge_portable_export_done">Portable ZIP written and read back: %1$d files. Protect the open data. Restore v2 is not yet enabled.</string>
     <string name="knowledge_portable_export_failed">Portable export was not verified. Check the selected notebook, journal and access; an incomplete or unverified ZIP may remain. Keep the originals and retry.</string>
-    <string name="knowledge_portable_notebook_plan">Notebook files in archive: %1$d missing, %2$d identical, %3$d conflicting. Extra local files and historical journal source references are not checked. Nothing is installed; conflicts must be resolved before activation.</string>
+    <string name="knowledge_portable_notebook_plan">Notebook files in archive: %1$d missing, %2$d identical, %3$d conflicting. Extra local files are not checked. Nothing is installed; conflicts must be resolved before activation.</string>
     <string name="knowledge_portable_private_plan">App files: %1$d missing, %2$d identical, %3$d conflicting. Database payloads: %4$d (byte checks only, database consistency not established). Authenticated settings: %5$d groups, %6$d entries. No settings or files applied.</string>
+    <string name="knowledge_portable_sources">Historical source references in supported events: %1$d exact archive revision, %2$d changed, %3$d absent, %4$d unverified, %5$d non-notebook. Includes revoked and obsolete decisions; counts references, not unique notes. Revision equality does not verify excerpts, meaning or truth. No links or decisions changed.</string>
 </resources>

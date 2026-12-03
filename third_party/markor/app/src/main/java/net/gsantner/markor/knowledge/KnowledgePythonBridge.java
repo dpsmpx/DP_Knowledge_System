@@ -488,6 +488,12 @@ public final class KnowledgePythonBridge {
         return invoke(context, "portable_journal_validate", text, expectedSha);
     }
 
+    /** Read-only historical revision comparison; no filesystem paths are opened by Python. */
+    static JSONObject portableJournalValidate(final Context context, final String text,
+            final String expectedSha, final String sourceManifest) throws JSONException {
+        return invoke(context, "portable_journal_source_preflight", text, expectedSha, sourceManifest);
+    }
+
     /** Internal primitive; activation and migration must be coordinated by caller. */
     static JSONObject portableJournalInstall(final Context context, final String workspace,
             final String text, final String expectedSha) throws JSONException {
