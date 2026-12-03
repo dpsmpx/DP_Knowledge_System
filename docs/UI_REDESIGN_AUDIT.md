@@ -256,3 +256,33 @@ measured benchmark result retention tied to exact role/SHA/backend/device,
 external API settings route consolidation, and device acceptance including
 back gesture, scroll/font scale, SAF and lock/cancel. Existing synthetic
 benchmark numbers must not be presented as model-specific performance.
+
+
+## Slice 4b.2a — Historical measurements for pinned E5 variants (2026-12-03)
+
+The actual user-requested E5 CPU smoke diagnostic now retains its last
+completed four-sample measurement in a bounded atomic no-backup cache.
+Identity is scoped to the role, exact pinned weight SHA-256, audited package
+manifest SHA-256, CPU backend schema and a hash of the current OS/build/ABI
+and app installation/version identity. No raw device fingerprint, note text,
+reference vectors, credentials, or network endpoints are stored. A changed
+manifest or runtime, unsupported model, missing record or malformed record
+does not display an old result as a current measurement. Deleting the model
+or removing the package clears its record. No additional inference, download,
+or readiness authorization occurs when opening a card.
+
+The model card exposes timestamp, loading and four-sample run times,
+tokenizer and inference wall times, sample cosine, worker PSS snapshots and
+VmHWM, with the original diagnostic limitations. Synthetic CPU tests are
+never recorded as model-specific performance. Other roles/unknown variants
+show unsupported or unmeasured rather than a fabricated quality score.
+The completion report retains its existing reference JSON export and adds
+an explicit guarded return to the model card; failure to save the local cache
+does not discard the completed report. New EN/RU strings and static
+regressions cover these distinctions. Real device persistence and cancellation
+acceptance remains pending.
+
+Remaining 4b.2b: unify progress/cancel and return navigation for all Hub-owned
+model operations, consolidate external API settings, and device-test the
+manager. No broad performance/quality benchmark for arbitrary GGUF/ONNX
+models is implied; only the previously supported pinned E5 backend is measured.
