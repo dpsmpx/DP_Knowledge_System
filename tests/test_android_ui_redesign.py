@@ -278,3 +278,65 @@ class RedesignTests(unittest.TestCase):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             for name in ("role_label", "shelf_count", "manager_info"):
                 self.assertTrue(strings["knowledge_models_" + name])
+
+
+    def test_model_details_workspace_preserves_package_and_native_diagnostic_routes(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeModelSettingsDialog.java").read_text()
+        details = source.split("private void showDetails(final KnowledgeModelFiles.Entry entry, final boolean expanded)", 1)[1].split(
+            "private void addDetailSection(", 1)[0]
+        for invariant in ("if (!accessGuard.allowed()) return;", "if (!stillInstalled(entry))",
+                          "KnowledgeModelPackageContract.inspect(entry)", "packages.installed(entry)",
+                          "resourceReport(entry, installed)", "new ScrollView(context)",
+                          "new Dialog(context, R.style.Theme_Dpks_Knowledge)",
+                          "preferences.edit().putString(entry.role.name(), entry.sha256).apply()",
+                          "actions.setVisibility(expanded ? View.VISIBLE : View.GONE)",
+                          "addPackageActions(actions, page, entry)", "showRole(entry.role)",
+                          "knowledge_models_imported_not_runnable"):
+            self.assertIn(invariant, details)
+        self.assertLess(details.index("window.addFlags("), details.index("page.show();"))
+        actions = source.split("private void addPackageActions(", 1)[1].split(
+            "/** Exact real weights only", 1)[0]
+        for handler in ("packageImporter.pick(entry)", "auditor.verify(entry)",
+                        "confirmPrepareOnnx(entry)", "confirmOnnxSession(entry)",
+                        "confirmE5Qa(entry)", "confirmE5Graph(entry)",
+                        "showE5Companions(entry)", "confirmE5Build(entry)",
+                        "confirmE5FdVerify(entry)", "confirmLocalE5Run(entry)",
+                        "confirmRemovePackage(entry)", "confirmDelete(entry)",
+                        "knowledge_models_package_import_help"):
+            self.assertIn(handler, actions)
+        self.assertIn("if (knownE5)", actions)
+        self.assertIn("if (cpuSession)", actions)
+        self.assertIn("KnowledgeE5LocalClient.available()", actions)
+        self.assertIn("!KnowledgeModelCatalog.e5Companions(entry.role, entry.sha256).isEmpty()", actions)
+        action = source.split("private void addDetailAction(", 1)[1].split(
+            "private void addPackageActions(", 1)[0]
+        self.assertIn("manager != page || !accessGuard.allowed() || !stillInstalled(entry)", action)
+        self.assertLess(action.index("close();"), action.index("action.run();"))
+        for method in ("confirmRemovePackage", "confirmDelete"):
+            block = source.split("private void " + method + "(", 1)[1].split(
+                "\n    private ", 1)[0]
+            self.assertIn("if (!stillInstalled(entry)) return;", block)
+            self.assertIn("managedBuilder()", block)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("details_section", "preferred_now", "resource_section", "actions_show", "actions_hide"):
+                self.assertTrue(strings["knowledge_models_" + name])
+
+    def test_model_confirmation_dialogs_are_epoch_bound_and_closed_on_pause(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeModelSettingsDialog.java").read_text()
+        close = source.split("void close() {", 1)[1].split("private AlertDialog.Builder managedBuilder()", 1)[0]
+        self.assertIn("dialogEpoch++;", close)
+        self.assertIn("manager = null;", close)
+        self.assertIn("modelRows = null;", close)
+        self.assertIn("new ArrayList<>(childDialogs)) child.dismiss()", close)
+        self.assertIn("childDialogs.clear()", close)
+        builder = source.split("private AlertDialog.Builder managedBuilder()", 1)[1].split("void show()", 1)[0]
+        self.assertIn("epoch == dialogEpoch && accessGuard.allowed()", builder)
+        self.assertIn("epoch != dialogEpoch || !accessGuard.allowed()", builder)
+        self.assertIn("childDialogs.add(dialog)", builder)
+        self.assertIn("childDialogs.remove(dialog)", builder)
+        self.assertLess(builder.index("window.addFlags("), builder.index("dialog.show();"))
+        for callback in ("setPositiveButton", "setNegativeButton", "setNeutralButton", "setItems"):
+            self.assertIn("super." + callback, builder)
+        legacy = source.split("private void showOnnxDiagnostics()", 1)[1]
+        self.assertNotIn("new AlertDialog.Builder(context)", legacy)
