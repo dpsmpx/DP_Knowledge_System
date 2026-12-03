@@ -731,3 +731,36 @@ class RedesignTests(unittest.TestCase):
         self.assertEqual("true", activities[".activity.DocumentActivity"].get(A + "exported"))
         self.assertEqual("false", activities[".knowledge.KnowledgeDocumentActivity"].get(A + "exported"))
         self.assertEqual("true", activities[".activity.MainActivity"].get(A + "exported"))
+
+    def test_dpks_editor_compacts_document_tools_without_removing_engine_actions(self):
+        java = ROOT / "java/net/gsantner/markor/activity"
+        fragment = (java / "DocumentEditAndViewFragment.java").read_text()
+        create = fragment.split("public void onCreateOptionsMenu(", 1)[1].split(
+            "private static void compactKnowledgeEditorMenu(", 1)[0]
+        self.assertIn("if (dpksEditor && isText) compactKnowledgeEditorMenu(menu);", create)
+        self.assertLess(create.index("compactKnowledgeEditorMenu(menu)"),
+                        create.index("_cu.tintMenuItems"))
+        for marker in ("_undoMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)",
+                       "_redoMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)",
+                       "_saveMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)",
+                       "setupSearchView((SearchView) menu.findItem(R.id.action_search_view).getActionView())"):
+            self.assertIn(marker, create)
+        compact = fragment.split("private static void compactKnowledgeEditorMenu(", 1)[1].split(
+            "public void showMoreOptionsMenu()", 1)[0]
+        for marker in ("R.id.submenu_tools", "parent.hasSubMenu()", "menu.removeItem(id)",
+                       "tools.add(group, id, order++, title)", ".setIcon(icon)",
+                       ".setVisible(visible).setEnabled(enabled)",
+                       "R.string.knowledge_editor_document_tools"):
+            self.assertIn(marker, compact)
+        actions = ("action_show_file_browser", "action_info", "action_reload")
+        engine = xml("res/menu/document__edit__menu.xml")
+        for action in actions:
+            self.assertIn("R.id." + action, compact)
+            self.assertIn("case R.id." + action + ":", fragment)
+            self.assertEqual(1, ids(engine).count(action))
+        self.assertIn("action_preview_edit_toggle", ids(engine))
+        document = (java / "DocumentActivity.java").read_text()
+        self.assertIn("performIdentifierAction(R.id.action_preview_edit_toggle, 0)", document)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            self.assertTrue(strings["knowledge_editor_document_tools"])
