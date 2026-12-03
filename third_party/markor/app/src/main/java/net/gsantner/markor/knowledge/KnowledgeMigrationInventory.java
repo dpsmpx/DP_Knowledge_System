@@ -124,7 +124,8 @@ public final class KnowledgeMigrationInventory {
                 }
                 if (folder.depth == 0 && excluded.contains(original.getName())) continue;
                 if (folder.depth == 0 && "nobackup/".equals(prefix)
-                        && KnowledgeWorkspaceMigrationGuard.isOwnerStagingName(original.getName())) continue;
+                        && (KnowledgeWorkspaceMigrationGuard.isOwnerStagingName(original.getName())
+                        || KnowledgeWorkspaceMigrationGuard.isJournalStagingName(original.getName()))) continue;
                 if (original.getName().contains(".dpks-migration.zip")) continue;
                 final File child = original.getCanonicalFile();
                 if (!child.getPath().startsWith(rootPath)) continue; // No external symlinks.

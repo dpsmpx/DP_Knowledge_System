@@ -942,3 +942,18 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("KnowledgeVaultBinding.matches(root, currentRoot)", session)
         self.assertIn("route.status != status || !workspace.equals(route.workspace)", session)
         self.assertNotIn("mkdir", session)
+
+    def test_portable_restore_preflight_remains_read_only(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        preview = (java / "KnowledgePortableRestorePreview.java").read_text()
+        self.assertIn("KnowledgePortableSafRoot.requireSelectedRoot", preview)
+        self.assertIn("KnowledgePortableJournalText.read(verified, plan.journalSha256)", preview)
+        self.assertIn("KnowledgePythonBridge.portableJournalValidate", preview)
+        self.assertIn("plan.recheck(verified", preview)
+        self.assertNotIn("portableJournalInstall", preview)
+        self.assertNotIn("setNotebookDirectory", preview)
+        staged = (java / "KnowledgePortableJournalText.java").read_text()
+        self.assertIn("onMalformedInput(CodingErrorAction.REPORT)", staged)
+        self.assertIn("onUnmappableCharacter(CodingErrorAction.REPORT)", staged)
+        inventory = (java / "KnowledgeMigrationInventory.java").read_text()
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.isJournalStagingName(original.getName())", inventory)

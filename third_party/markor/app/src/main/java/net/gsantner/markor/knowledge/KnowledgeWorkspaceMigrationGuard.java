@@ -13,6 +13,10 @@ final class KnowledgeWorkspaceMigrationGuard {
         return name.startsWith("workspace-owner-") && name.endsWith(".tmp");
     }
 
+    static boolean isJournalStagingName(final String name) {
+        return name.startsWith("workspace-journal-") && name.endsWith(".tmp");
+    }
+
     private static boolean inTree(final String path, final String root) {
         return path.equals(root) || path.startsWith(root + "/");
     }
@@ -27,7 +31,7 @@ final class KnowledgeWorkspaceMigrationGuard {
         final String first = relative.split("/", 2)[0];
         if (inTree(relative, KnowledgeWorkspaceRoute.NAMESPACES)
                 || inTree(relative, KnowledgeWorkspaceRoute.OWNER)
-                || isOwnerStagingName(first)) {
+                || isOwnerStagingName(first) || isJournalStagingName(first)) {
             throw new IOException("Workspace identity requires explicit migration mapping");
         }
     }

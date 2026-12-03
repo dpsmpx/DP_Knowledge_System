@@ -702,3 +702,28 @@ read staged bytes strictly as UTF-8, enforce explicit confirmation and
 coordinate workspace activation/migration/writes. No production call site
 enabled, no legacy data moved, no multi-vault format, main merge or release.
 CI and device QA pending.
+
+## Slice 6c.3b.2b.3a — Strict SAF root and authenticated UTF-8 preflight
+
+The first portable restore mapping supports only a bare tree URI from
+com.android.externalstorage.documents on the primary local volume. The
+document ID must describe an existing specific directory, with no traversal,
+redirected path or ambiguous volume. Canonical identity must match the
+currently selected notebook; SAF access and direct read access are checked.
+Cloud providers, removable volumes and nested document URIs are refused;
+legacy SAF-only note migration retains its existing behavior.
+
+Added a bounded exact-byte SHA-256 snapshot reader with strict UTF-8
+decoding, and a read-only Android preflight that checks the selected root,
+fresh workspace, authenticated journal, Python complete-chain replay,
+head/count/hash, then repeats the root and route checks. It is not a
+production UI or authorization to install. Five JVM tests and a static
+regression exercise the pure mapping and snapshot boundaries; actual SAF
+permission/provider behavior needs device QA.
+
+Both owner and journal staging names are now refused as archive paths and
+excluded from the no-backup root inventory. Interrupted temporary journal
+files remain private and inert; they are not automatically deleted, and
+reserved workspace recovery is still pending. No new writes, root changes,
+main merge or release. Next: coordinate activation/transfer/write gates
+and define interrupted-install inspection before wiring the commit flow.

@@ -84,7 +84,9 @@ public class KnowledgeWorkspaceSessionTest {
                 "nobackup/knowledge_workspaces_v2",
                 "nobackup/knowledge_workspaces_v2/hash/data/journal",
                 "nobackup/workspace-owner-123.tmp",
-                "nobackup/workspace-owner-123.tmp/child"}) {
+                "nobackup/workspace-owner-123.tmp/child",
+                "nobackup/workspace-journal-123.tmp",
+                "nobackup/workspace-journal-123.tmp/child"}) {
             refuses(() -> KnowledgeWorkspaceMigrationGuard.requirePortablePath(path));
         }
     }
