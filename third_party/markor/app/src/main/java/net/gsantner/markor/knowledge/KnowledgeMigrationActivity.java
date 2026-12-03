@@ -493,10 +493,13 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                         noticeFailure(getString(R.string.knowledge_portable_preview_failed));
                         return;
                     }
-                    status.setText(getString(R.string.knowledge_portable_preview_ready, result.count));
+                    final String detail = getString(R.string.knowledge_portable_preview_ready, result.count)
+                            + "\n\n" + getString(R.string.knowledge_portable_notebook_plan,
+                                    result.notebook.missing, result.notebook.identical, result.notebook.conflicts);
+                    status.setText(detail);
                     new AlertDialog.Builder(this)
                             .setTitle(R.string.knowledge_portable_preview_title)
-                            .setMessage(getString(R.string.knowledge_portable_preview_ready, result.count))
+                            .setMessage(detail)
                             .setPositiveButton(android.R.string.ok, null).show();
                 }, failure -> {
                     releaseStage();

@@ -21,18 +21,20 @@ final class KnowledgePortableRestorePreview {
     final String journalSha256;
     final String head;
     final int count;
+    final KnowledgePortableNotebookPlan notebook;
     private final String workspace;
     private final long selectionEpoch;
 
     private KnowledgePortableRestorePreview(final String rootKey,
             final KnowledgePortableWorkspacePlan plan, final String head, final int count,
-            final long selectionEpoch) {
+            final long selectionEpoch, final KnowledgePortableNotebookPlan notebook) {
         this.selectionEpoch = selectionEpoch;
         this.rootKey = rootKey;
         this.journalSha256 = plan.journalSha256;
         this.workspace = plan.workspace;
         this.head = head;
         this.count = count;
+        this.notebook = notebook;
     }
 
     static KnowledgePortableRestorePreview inspect(final Context context,
@@ -62,11 +64,14 @@ final class KnowledgePortableRestorePreview {
                 || count < 1 || head.isEmpty() || !head.startsWith("J:")) {
             throw new IOException("Invalid portable journal validation response");
         }
+        final KnowledgePortableNotebookPlan notebook = KnowledgePortableNotebookPlan.inspect(
+                verified, root, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
+                        && !AppLockManager.needsAuthentication(context));
         final File current = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
         plan.recheck(verified, context.getNoBackupFilesDir(), current);
         requireAccess(context, expectedEpoch);
-        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch);
+        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook);
     }
 
     private static void requireAccess(final Context context, final long expectedEpoch) throws IOException {
@@ -82,5 +87,6 @@ final class KnowledgePortableRestorePreview {
                 || count != current.count || !journalSha256.equals(current.journalSha256)) {
             throw new IOException("Portable restore preview changed");
         }
+        notebook.requireUnchanged(current.notebook);
     }
 }
