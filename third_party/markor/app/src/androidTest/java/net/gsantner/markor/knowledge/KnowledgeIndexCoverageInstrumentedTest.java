@@ -54,9 +54,32 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             assertEquals(1, index.search("violet", 8).size());
             assertCoverage(index, 2, 0, 0);
 
+            // Two different model keys: unfinished metadata belongs to its
+            // exact model, not to the other model's coverage denominator.
+            final byte[] largeSha = KnowledgeLlmEvidence.rawSha256(
+                    "# Large\nSynthetic violet.".getBytes(StandardCharsets.UTF_8));
+            final byte[] smallSha = KnowledgeLlmEvidence.rawSha256(
+                    "# Small\nSynthetic amber.".getBytes(StandardCharsets.UTF_8));
+            index.beginEmbedding("large.md", large.lastModified(), large.length(),
+                    "model-a", 1, false, largeSha);
+            index.beginEmbedding("small.md", small.lastModified(), small.length(),
+                    "model-b", 1, false, smallSha);
+            assertArrayEquals(new int[]{0, 0, 1, 1},
+                    index.healthReport("model-a").configuredModelCoverage);
+            assertArrayEquals(new int[]{0, 0, 1, 1},
+                    index.healthReport("model-b").configuredModelCoverage);
+            assertArrayEquals(new int[]{0, 0, 0, 2},
+                    index.healthReport("other-model").configuredModelCoverage);
+            assertEquals(2, index.healthReport().vectorIncomplete);
+            assertNull(index.healthReport().configuredModelCoverage);
+
             result = index.synchronize(vault, KnowledgeVaultScanner.scan(vault, 1, null), null);
             assertTrue(result.keptMissingEntries);
-            assertCoverage(index, 1, 0, 1);
+            final KnowledgeLocalIndex.IndexHealth partial = index.healthReport();
+            assertEquals(1, partial.scannedBodyRows);
+            assertEquals(1, partial.unverifiedSources);
+            assertEquals(1, partial.vectorIncomplete);
+            assertEquals(0, partial.vectorNotCurrent);
         } finally {
             SQLiteDatabase.deleteDatabase(database);
             large.delete();

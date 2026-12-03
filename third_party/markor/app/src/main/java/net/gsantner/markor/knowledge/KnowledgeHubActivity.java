@@ -6029,12 +6029,23 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         return out.toString();
     }
 
+    private String configuredEmbeddingModelKey() {
+        try {
+            return KnowledgeEmbeddingClient.modelKey(KnowledgeEmbeddingClient.endpoint(
+                    getPreferences(MODE_PRIVATE).getString("knowledge_embedding_endpoint", "")),
+                    getPreferences(MODE_PRIVATE).getString("knowledge_embedding_model", ""));
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
     private void showIndexHealth() {
         final int generation = scanGeneration.get();
+        final String modelKey = configuredEmbeddingModelKey();
         status.setText(R.string.knowledge_index_health_checking);
         worker.submit(() -> {
             try {
-                final KnowledgeLocalIndex.IndexHealth health = index.healthReport();
+                final KnowledgeLocalIndex.IndexHealth health = index.healthReport(modelKey);
                 final String lastScan = health.lastScanMillis == 0
                         ? getString(R.string.knowledge_index_never)
                         : java.text.DateFormat.getDateTimeInstance().format(
@@ -6061,9 +6072,18 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         health.orphanEmbeddingNotes, health.orphanChunks, health.orphanLsh)
                         + "\n\n" + getString(R.string.knowledge_index_vector_coverage,
                         health.vectorComplete, health.vectorTruncated,
-                        health.vectorIncomplete, health.vectorNotCurrent);
+                        health.vectorIncomplete, health.vectorNotCurrent)
+                        + "\n\n" + (health.configuredModelCoverage == null
+                        ? getString(R.string.knowledge_index_vector_model_unconfigured)
+                        : getString(R.string.knowledge_index_vector_model_coverage,
+                                health.configuredModelCoverage[0], health.configuredModelCoverage[1],
+                                health.configuredModelCoverage[2], health.configuredModelCoverage[3]));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != generation) {
+                        return;
+                    }
+                    if (!java.util.Objects.equals(modelKey, configuredEmbeddingModelKey())) {
+                        showIndexHealth();
                         return;
                     }
                     status.setText(health.isHealthy()

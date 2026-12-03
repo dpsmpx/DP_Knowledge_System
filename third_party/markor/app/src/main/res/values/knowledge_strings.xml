@@ -568,6 +568,8 @@
     <string name="knowledge_index_health_coverage">Last committed scan coverage (not live verification):\nBody-index rows: %1$d\nFilename-only rows: %2$d\nMissing FTS rows: %3$d</string>
     <string name="knowledge_index_health_vectors">Embedding notes: %1$d\nEmbedding chunks: %2$d\nLSH postings: %3$d\nIncomplete embeddings: %4$d\nTruncated notes: %5$d\nStale embedding notes: %6$d\nOrphan chunks: %7$d\nOrphan LSH rows: %8$d</string>
     <string name="knowledge_index_vector_coverage">Stored embedding metadata for last-scan body-index rows (all saved models; not live verification):\nCompleted without truncation: %1$d\nCompleted with truncation: %2$d\nIncomplete: %3$d\nAbsent or not current: %4$d</string>
+    <string name="knowledge_index_vector_model_coverage">Configured embedding API model (saved metadata only):\nCompleted without truncation: %1$d\nCompleted with truncation: %2$d\nIncomplete: %3$d\nAbsent or not current for this model: %4$d</string>
+    <string name="knowledge_index_vector_model_unconfigured">Embedding API model is not configured.</string>
     <string name="knowledge_index_unavailable">The disposable derived index could not be read or checked. You may rebuild it after confirmation; personal Markdown notes and the knowledge journal are not touched.</string>
     <string name="knowledge_index_rebuild">Rebuild derived index</string>
     <string name="knowledge_index_rebuild_warning">Delete ONLY the disposable local SQLite search index, including cached embeddings, and rescan the selected Markdown library? This will NOT delete or modify any personal note or the separately stored knowledge journal. Creating embeddings again will require your explicit consent and model service.</string>

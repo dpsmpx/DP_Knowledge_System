@@ -158,7 +158,9 @@ public final class KnowledgeLocalIndex {
         public final boolean lastScanIncomplete;
         public final int unreadableDirectories;
 
-        private IndexHealth(final SQLiteDatabase db) {
+        public final int[] configuredModelCoverage;
+
+        private IndexHealth(final SQLiteDatabase db, final String modelKey) {
             try (Cursor version = db.rawQuery("SELECT sqlite_version()", null)) {
                 sqliteVersion = version.moveToFirst() ? version.getString(0) : "unknown";
             }
@@ -204,42 +206,13 @@ public final class KnowledgeLocalIndex {
                     scannedMissingFts = 0;
                 }
             }
-            // Classification of stored metadata across all model keys, not a
-            // live source check or proof of retrieval coverage for one model.
-            // Legacy indexes without byte seals cannot establish current vectors.
-            if (lastGeneration == null || db.getVersion() < SCHEMA_VERSION) {
-                vectorComplete = 0;
-                vectorTruncated = 0;
-                vectorIncomplete = 0;
-                vectorNotCurrent = scannedBodyRows;
-            } else {
-                try (Cursor c = db.rawQuery(
-                        "SELECT COUNT(CASE WHEN coverage=1 THEN 1 END), "
-                        + "COUNT(CASE WHEN coverage=2 THEN 1 END), "
-                        + "COUNT(CASE WHEN coverage=3 THEN 1 END), "
-                        + "COUNT(CASE WHEN coverage=0 THEN 1 END) FROM ("
-                        + "SELECT CASE WHEN e.path IS NULL OR e.completed<0 "
-                        + "OR e.completed>e.chunks OR e.chunks<1 OR e.chunks>? "
-                        + "OR e.truncated NOT IN (0,1) "
-                        + "OR (e.completed>0 AND e.dimension<=0) THEN 0 "
-                        + "WHEN e.completed<e.chunks THEN 3 WHEN e.truncated=1 THEN 2 "
-                        + "ELSE 1 END AS coverage FROM notes n "
-                        + "JOIN documents_fts f ON f.docid=n.id LEFT JOIN embedding_notes e "
-                        + "ON e.path=n.path AND e.modified=n.modified AND e.size=n.size "
-                        + "AND length(n.raw_sha256)=32 AND n.raw_sha256=e.source_sha256 "
-                        + "AND e.chunker_version=? WHERE n.generation=? AND n.oversized=0)",
-                        new String[]{Integer.toString(KnowledgeEmbeddingChunks.MAX_CHUNKS_PER_NOTE),
-                                Integer.toString(KnowledgeEmbeddingChunks.CHUNKER_VERSION),
-                                lastGeneration})) {
-                    if (!c.moveToFirst()) {
-                        throw new IllegalStateException("Missing vector coverage aggregate");
-                    }
-                    vectorComplete = c.getInt(0);
-                    vectorTruncated = c.getInt(1);
-                    vectorIncomplete = c.getInt(2);
-                    vectorNotCurrent = c.getInt(3);
-                }
-            }
+            final int[] allCoverage = vectorCoverage(db, lastGeneration, scannedBodyRows, null);
+            vectorComplete = allCoverage[0];
+            vectorTruncated = allCoverage[1];
+            vectorIncomplete = allCoverage[2];
+            vectorNotCurrent = allCoverage[3];
+            configuredModelCoverage = modelKey == null ? null
+                    : vectorCoverage(db, lastGeneration, scannedBodyRows, modelKey);
             textRows = count(db, "SELECT COUNT(*) FROM documents_fts");
             missingTextRows = count(db, "SELECT COUNT(*) FROM notes n "
                     + "LEFT JOIN documents_fts f ON f.docid=n.id WHERE f.docid IS NULL");
@@ -266,6 +239,42 @@ public final class KnowledgeLocalIndex {
             lastScanCount = (int) parseLong(getMeta(db, "last_scan_count"));
             lastScanIncomplete = "1".equals(getMeta(db, "last_scan_incomplete"));
             unreadableDirectories = (int) parseLong(getMeta(db, "last_scan_unreadable"));
+        }
+
+        // Counts metadata only, preserving the full body-index denominator.
+        private static int[] vectorCoverage(final SQLiteDatabase db, final String lastGeneration,
+                                            final int bodyRows, final String modelKey) {
+            if (lastGeneration == null || db.getVersion() < SCHEMA_VERSION) {
+                return new int[]{0, 0, 0, bodyRows};
+            }
+            final String maxChunks = Integer.toString(KnowledgeEmbeddingChunks.MAX_CHUNKS_PER_NOTE);
+            final String version = Integer.toString(KnowledgeEmbeddingChunks.CHUNKER_VERSION);
+            final String[] args = modelKey == null
+                    ? new String[]{maxChunks, version, lastGeneration}
+                    : new String[]{maxChunks, version, modelKey, lastGeneration};
+            try (Cursor c = db.rawQuery(
+                    "SELECT COUNT(CASE WHEN coverage=1 THEN 1 END), "
+                    + "COUNT(CASE WHEN coverage=2 THEN 1 END), "
+                    + "COUNT(CASE WHEN coverage=3 THEN 1 END), "
+                    + "COUNT(CASE WHEN coverage=0 THEN 1 END) FROM ("
+                    + "SELECT CASE WHEN e.path IS NULL OR e.completed<0 "
+                    + "OR e.completed>e.chunks OR e.chunks<1 OR e.chunks>? "
+                    + "OR e.truncated NOT IN (0,1) "
+                    + "OR (e.completed>0 AND e.dimension<=0) THEN 0 "
+                    + "WHEN e.completed<e.chunks THEN 3 WHEN e.truncated=1 THEN 2 "
+                    + "ELSE 1 END AS coverage FROM notes n "
+                    + "JOIN documents_fts f ON f.docid=n.id LEFT JOIN embedding_notes e "
+                    + "ON e.path=n.path AND e.modified=n.modified AND e.size=n.size "
+                    + "AND length(n.raw_sha256)=32 AND n.raw_sha256=e.source_sha256 "
+                    + "AND e.chunker_version=?"
+                    + (modelKey == null ? "" : " AND e.model_key=?")
+                    + " WHERE n.generation=? AND n.oversized=0)",
+                    args)) {
+                if (!c.moveToFirst()) {
+                    throw new IllegalStateException("Missing vector coverage aggregate");
+                }
+                return new int[]{c.getInt(0), c.getInt(1), c.getInt(2), c.getInt(3)};
+            }
         }
 
         private static String scopedQuickCheck(final SQLiteDatabase db, final String query) {
@@ -1373,12 +1382,17 @@ public final class KnowledgeLocalIndex {
 
     /** Snapshot-only integrity report. Never rewrites, repairs or exports private notes. */
     public synchronized IndexHealth healthReport() {
+        return healthReport(null);
+    }
+
+    /** Optional exact model key; null keeps aggregate-only diagnostics. */
+    public synchronized IndexHealth healthReport(final String modelKey) {
         // Do not call open(): that method initializes and migrates the schema.
         // Diagnostics must never change the index under investigation.
         final SQLiteDatabase db = SQLiteDatabase.openDatabase(databaseFile.getAbsolutePath(),
                 null, SQLiteDatabase.OPEN_READONLY);
         try {
-            return new IndexHealth(db);
+            return new IndexHealth(db, modelKey);
         } finally {
             db.close();
         }
@@ -1395,7 +1409,7 @@ public final class KnowledgeLocalIndex {
         final SQLiteDatabase db = SQLiteDatabase.openDatabase(databaseFile.getAbsolutePath(),
                 null, SQLiteDatabase.OPEN_READWRITE);
         try {
-            return new IndexHealth(db);
+            return new IndexHealth(db, null);
         } finally {
             db.close();
         }
