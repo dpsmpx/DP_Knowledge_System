@@ -172,6 +172,9 @@ public final class KnowledgeDeviceQaRunner {
                 step("BACKUP-WRITE-01", this::checkSyntheticBackupWriter);
                 step("MIGRATE-ZIP-01", this::checkSyntheticMigrationPackage);
                 step(stress ? "STRESS-20K" : "SANDBOX-01", this::checkSyntheticIndex);
+                if (stress) {
+                    step("INDEX-LARGE-11", this::checkSyntheticLargeFiles);
+                }
                 step("RECONCILE-16", this::checkSyntheticReconciliation);
                 step("LEX-PHRASE-19", this::checkSyntheticPhraseRetrieval);
                 step("CITE-EXCERPT-19", this::checkSyntheticExcerptSelection);
@@ -1317,6 +1320,141 @@ public final class KnowledgeDeviceQaRunner {
 
     private static String synthetic20kPath(final int index) {
         return String.format(Locale.ROOT, "group-%03d/qa-%05d.md", index / 200, index);
+    }
+
+    /** Size limits and transaction rollback using disposable synthetic files only. */
+    private String checkSyntheticLargeFiles() throws Exception {
+        if (context.getCacheDir().getUsableSpace() < MIN_STRESS_AVAILABLE_BYTES) {
+            throw new SkippedCheck("need at least 128 MiB free cache");
+        }
+        final File sandbox = new File(context.getCacheDir(),
+                "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) {
+            throw new IOException("Could not create large-file QA sandbox");
+        }
+        try {
+            final File vault = new File(sandbox, "vault");
+            if (!vault.mkdir()) throw new IOException("Could not create fixture vault");
+            final File control = new File(vault, "a-control.md");
+            final File below = new File(vault, "b-below.md");
+            final File exact = new File(vault, "c-exact.md");
+            final File above = new File(vault, "d-above.md");
+            final File[] files = {control, below, exact, above};
+            final int cap = KnowledgeLocalIndex.MAX_INDEX_BYTES_PER_NOTE;
+            writeFixture(control, "oldcontrol");
+            writeLargeFixture(below, cap - 1, "tailbelow");
+            writeLargeFixture(exact, cap, "tailexact");
+            writeLargeFixture(above, cap + 1, "tailabove");
+            final byte[][] hashes = new byte[files.length][];
+            for (int i = 0; i < files.length; i++) hashes[i] = sha256(files[i]);
+
+            final KnowledgeLocalIndex index = new KnowledgeLocalIndex(
+                    new File(sandbox, "qa-index.sqlite"));
+            final KnowledgeVaultScanner.Snapshot firstScan = KnowledgeVaultScanner.scan(
+                    vault, 10, this::isCancelled);
+            final KnowledgeLocalIndex.SyncResult first = index.synchronize(
+                    vault, firstScan, this::isCancelled);
+            final KnowledgeLocalIndex.IndexHealth initial = index.healthReport();
+            if (first.indexed != 4 || first.oversized != 1
+                    || initial.scannedBodyRows != 3 || initial.scannedFilenameOnlyRows != 1
+                    || initial.scannedMissingFts != 0
+                    || index.search("tailbelow", 8).size() != 1
+                    || index.search("tailexact", 8).size() != 1
+                    || !index.search("tailabove", 8).isEmpty()) {
+                throw new SyntheticMismatch("verdict=LARGE_BOUNDARY_COVERAGE_MISMATCH");
+            }
+            ensureRunning();
+            final byte[] exactBytes = readFixtureBytes(exact);
+            if (exactBytes.length != cap || !index.matchesIndexedEvidenceSource(
+                    "c-exact.md", exact.lastModified(), exact.length(), exactBytes)) {
+                throw new SyntheticMismatch("verdict=EXACT_LIMIT_SOURCE_SEAL_MISMATCH");
+            }
+            final String exactText = new String(exactBytes, StandardCharsets.UTF_8);
+            final List<KnowledgeEmbeddingChunks.Chunk> chunks =
+                    KnowledgeEmbeddingChunks.fromNote(exactText);
+            if (chunks.size() != KnowledgeEmbeddingChunks.MAX_CHUNKS_PER_NOTE
+                    || !KnowledgeEmbeddingChunks.coverageTruncated(exactText, chunks)
+                    || chunks.get(chunks.size() - 1).end() >= exactText.length()) {
+                throw new SyntheticMismatch("verdict=LARGE_CHUNK_CAP_MISMATCH");
+            }
+            final KnowledgeLocalIndex.SyncResult reused = index.synchronize(
+                    vault, KnowledgeVaultScanner.scan(vault, 10, this::isCancelled),
+                    this::isCancelled);
+            if (reused.indexed != 0 || reused.reused != 4 || reused.oversized != 1) {
+                throw new SyntheticMismatch("verdict=LARGE_INCREMENTAL_COVERAGE_MISMATCH");
+            }
+            for (int i = 0; i < files.length; i++) {
+                if (!Arrays.equals(hashes[i], sha256(files[i]))) {
+                    throw new SyntheticMismatch("verdict=LARGE_SOURCE_CHANGED");
+                }
+            }
+
+            // Intentional edits to disposable fixtures, not a side effect of sync.
+            // Different sizes guarantee the first two sorted rows require reindex.
+            writeFixture(control, "newcontrol revised");
+            writeLargeFixture(below, cap - 2, "tailrevised");
+            hashes[0] = sha256(control);
+            hashes[1] = sha256(below);
+            final KnowledgeVaultScanner.Snapshot changed = KnowledgeVaultScanner.scan(
+                    vault, 10, this::isCancelled);
+            final int[] checks = {0};
+            boolean interrupted = false;
+            try {
+                index.synchronize(vault, changed, () -> isCancelled() || ++checks[0] >= 8);
+            } catch (InterruptedIOException expected) {
+                ensureRunning(); // External cancellation must still stop the QA.
+                interrupted = true;
+            }
+            if (!interrupted || checks[0] != 8
+                    || index.search("oldcontrol", 8).size() != 1
+                    || !index.search("newcontrol", 8).isEmpty()
+                    || index.search("tailbelow", 8).size() != 1
+                    || !index.search("tailrevised", 8).isEmpty()
+                    || index.matchesIndexedEvidenceSource("a-control.md",
+                            control.lastModified(), control.length(), readFixtureBytes(control))) {
+                throw new SyntheticMismatch("verdict=LARGE_CANCEL_ROLLBACK_MISMATCH");
+            }
+            final KnowledgeLocalIndex.SyncResult recovered = index.synchronize(
+                    vault, changed, this::isCancelled);
+            final KnowledgeLocalIndex.IndexHealth finalHealth = index.healthReport();
+            if (recovered.indexed != 2 || recovered.reused != 2 || recovered.oversized != 1
+                    || finalHealth.scannedBodyRows != 3 || finalHealth.scannedFilenameOnlyRows != 1
+                    || finalHealth.scannedMissingFts != 0
+                    || !index.search("oldcontrol", 8).isEmpty()
+                    || index.search("newcontrol", 8).size() != 1
+                    || index.search("tailrevised", 8).size() != 1) {
+                throw new SyntheticMismatch("verdict=LARGE_RECOVERY_MISMATCH");
+            }
+            for (int i = 0; i < files.length; i++) {
+                if (!Arrays.equals(hashes[i], sha256(files[i]))) {
+                    throw new SyntheticMismatch("verdict=LARGE_SOURCE_CHANGED");
+                }
+            }
+            return "syntheticFiles=4, byteCap=" + cap
+                    + ", boundaryCases=3, indexedBodies=3, filenameOnly=1"
+                    + ", exactLimitSeal=true, chunkCap=" + chunks.size()
+                    + ", truncated=true, incrementalReuse=4, cancelledRead=true"
+                    + ", rollback=true, recovered=true, sourceHashesUnchanged=true";
+        } finally {
+            removeSandbox(sandbox);
+        }
+    }
+
+    private static void writeLargeFixture(final File file, final int size, final String marker)
+            throws IOException {
+        final byte[] tail = ("\n" + marker + "\n").getBytes(StandardCharsets.UTF_8);
+        final byte[] block = new byte[8192];
+        final byte[] line = "synthetic padding line\n".getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < block.length; i++) block[i] = line[i % line.length];
+        int remaining = size - tail.length;
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            while (remaining > 0) {
+                final int count = Math.min(remaining, block.length);
+                out.write(block, 0, count);
+                remaining -= count;
+            }
+            out.write(tail);
+        }
     }
 
     /** Synthetic rename, complete/partial scan and cancellation regression. */
