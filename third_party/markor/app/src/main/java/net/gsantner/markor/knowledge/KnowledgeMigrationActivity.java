@@ -10,6 +10,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -17,6 +18,10 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 
 import net.gsantner.markor.activity.MarkorBaseActivity;
+import net.gsantner.markor.R;
+import net.gsantner.markor.model.AppSettings;
+
+import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
@@ -40,6 +45,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private char[] pendingExportKey;
     private TextView status;
     private boolean busy;
+    private Button exportButton;
+    private Button importButton;
+    private Button pendingButton;
+    private String portableRootKey;
     private int generation;
 
     @Override
@@ -62,23 +71,29 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 + "Выбирайте для архива только надёжное место хранения.");
         page.addView(notice);
 
-        final Button export = new Button(this);
-        export.setText("Экспортировать пакет миграции");
-        export.setOnClickListener(view -> prepareExport());
-        page.addView(export);
-        final Button importButton = new Button(this);
+        exportButton = new Button(this);
+        exportButton.setText("Экспортировать пакет миграции");
+        exportButton.setOnClickListener(view -> prepareExport());
+        page.addView(exportButton);
+        importButton = new Button(this);
         importButton.setText("Импортировать пакет миграции");
         importButton.setOnClickListener(view -> selectImport());
         page.addView(importButton);
+        pendingButton = new Button(this);
+        pendingButton.setText(R.string.knowledge_portable_pending_check);
+        pendingButton.setOnClickListener(view -> inspectPending());
+        page.addView(pendingButton);
         status = new TextView(this);
         status.setText("Готово к выбору операции. Прямой импорт/экспорт заметок остаётся доступным отдельно.");
         page.addView(status);
-        setContentView(page);
+        final ScrollView scroll = new ScrollView(this);
+        scroll.addView(page);
+        setContentView(scroll);
         purgeOldStages();
     }
 
     private void prepareExport() {
-        if (busy) return;
+        if (busy || isAppAccessLocked()) return;
         execute("Инвентаризация данных без чтения содержимого…",
                 () -> KnowledgeMigrationInventory.collect(this), list -> {
                     inventory = list;
@@ -111,7 +126,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     }
 
     private void selectImport() {
-        if (busy) return;
+        if (busy || isAppAccessLocked()) return;
+        portableRootKey = null;
         releaseStage();
         final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -126,6 +142,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         super.onActivityResult(requestCode, resultCode, data);
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == EXPORT_URI) clearExportKey();
+            if (requestCode == DESTINATION_TREE && portableRootKey != null) releaseStage();
             return;
         }
         if (isAppAccessLocked()) {
@@ -145,7 +162,11 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         } else if (requestCode == IMPORT_URI) {
             requestPassword(false, key -> inspectImport(uri, key));
         } else if (requestCode == DESTINATION_TREE && verified != null) {
-            previewRestore(uri);
+            if (KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
+                previewPortableRestore(uri);
+            } else {
+                previewRestore(uri);
+            }
         }
     }
 
@@ -250,6 +271,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         }, result -> {
             releaseStage();
             verified = result;
+            if (KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(result.format)) {
+                preparePortablePreview(result);
+                return;
+            }
             int trained = 0;
             int open = 0;
             for (final KnowledgeMigrationPackage.Entry entry : result.entries) {
@@ -275,9 +300,101 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         }, failure -> noticeFailure("Импорт отклонён: архив повреждён или пароль неверен"));
     }
 
+    /** This is a diagnostic route, not a partial install of a mixed archive.
+     * Keep every v2 entry out of the v1 restore path until all workspace
+     * readers/writers and the full migration mapping have been switched.
+     */
+    private void preparePortablePreview(final KnowledgeMigrationPackage.Verified stage) {
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            final File root = KnowledgeVaultBinding.capture(
+                    AppSettings.get(this).getNotebookDirectory());
+            return new String[]{KnowledgeWorkspaceRoute.rootKey(root), root.getAbsolutePath()};
+        }, root -> {
+            if (verified != stage || isAppAccessLocked()) { releaseStage(); return; }
+            new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_portable_preview_title)
+                    .setMessage(getString(R.string.knowledge_portable_choose_root, root[1]))
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
+                    .setOnCancelListener(d -> releaseStage())
+                    .setPositiveButton(R.string.knowledge_portable_choose_folder, (d, w) -> {
+                        if (verified != stage || busy || isAppAccessLocked()) return;
+                        portableRootKey = root[0];
+                        final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                        startActivityForResult(intent, DESTINATION_TREE);
+                    }).show();
+        }, failure -> {
+            releaseStage();
+            noticeFailure(getString(R.string.knowledge_portable_preview_failed));
+        });
+    }
+
+    private void previewPortableRestore(final Uri destination) {
+        final KnowledgeMigrationPackage.Verified stage = verified;
+        final String rootKey = portableRootKey;
+        if (stage == null || rootKey == null || busy || isAppAccessLocked()) {
+            releaseStage();
+            return;
+        }
+        execute(getString(R.string.knowledge_portable_checking),
+                () -> KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey),
+                result -> {
+                    releaseStage();
+                    status.setText(getString(R.string.knowledge_portable_preview_ready, result.count));
+                    new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_portable_preview_title)
+                            .setMessage(getString(R.string.knowledge_portable_preview_ready, result.count))
+                            .setPositiveButton(android.R.string.ok, null).show();
+                }, failure -> {
+                    releaseStage();
+                    noticeFailure(getString(R.string.knowledge_portable_preview_failed));
+                });
+    }
+
+    private void inspectPending() {
+        if (busy || isAppAccessLocked()) return;
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            final File root = KnowledgeVaultBinding.capture(
+                    AppSettings.get(this).getNotebookDirectory());
+            final String key = KnowledgeWorkspaceRoute.rootKey(root);
+            final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(
+                    getNoBackupFilesDir(), root);
+            final JSONObject result;
+            if (route.status == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING) {
+                result = KnowledgePendingRestore.inspect(this, key);
+            } else {
+                result = new JSONObject().put("status",
+                        route.status == KnowledgeWorkspaceRoute.Status.UNAVAILABLE
+                                ? "unavailable" : "missing_marker");
+            }
+            if (!KnowledgeVaultBinding.matches(root, AppSettings.get(this).getNotebookDirectory())) {
+                throw new IOException("Notebook changed");
+            }
+            return result;
+        }, result -> {
+            final int message;
+            switch (result.optString("status")) {
+                case "missing_marker": message = R.string.knowledge_portable_pending_none; break;
+                case "invalid_marker": message = R.string.knowledge_portable_pending_bad_marker; break;
+                case "missing_journal": message = R.string.knowledge_portable_pending_no_journal; break;
+                case "invalid_journal": message = R.string.knowledge_portable_pending_bad_journal; break;
+                case "hash_mismatch": message = R.string.knowledge_portable_pending_hash; break;
+                case "ready": message = R.string.knowledge_portable_pending_ready; break;
+                default: message = R.string.knowledge_portable_pending_unavailable;
+            }
+            final String detail = message == R.string.knowledge_portable_pending_ready
+                    ? getString(message, result.optInt("count")) : getString(message);
+            status.setText(detail);
+            new AlertDialog.Builder(this).setTitle(R.string.knowledge_portable_pending_check)
+                    .setMessage(detail).setPositiveButton(android.R.string.ok, null).show();
+        }, failure -> noticeFailure(getString(R.string.knowledge_portable_pending_unavailable)));
+    }
+
     private void restore(final Uri destination, final char[] key) {
         final KnowledgeMigrationPackage.Verified stage = verified;
-        if (stage == null) { Arrays.fill(key, '\0'); return; }
+        if (stage == null || !KnowledgeMigrationPackage.FORMAT.equals(stage.format)
+                || busy || isAppAccessLocked()) { Arrays.fill(key, '\0'); return; }
         execute("Восстановление без перезаписи существующих файлов…", () -> {
             try {
                 return KnowledgeMigrationRestore.install(this, stage, destination, key);
@@ -296,7 +413,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
 
     private void previewRestore(final Uri destination) {
         final KnowledgeMigrationPackage.Verified stage = verified;
-        if (stage == null) return;
+        if (stage == null || !KnowledgeMigrationPackage.FORMAT.equals(stage.format)) return;
         execute("Проверка существующих файлов в папке восстановления…",
                 () -> KnowledgeMigrationRestore.inspect(this, stage, destination), result ->
                         new AlertDialog.Builder(this)
@@ -325,6 +442,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                              final Done<T> done, final Failed failed) {
         if (busy) return;
         busy = true;
+        setActionsEnabled(false);
         final int run = ++generation;
         status.setText(message);
         worker.submit(() -> {
@@ -337,10 +455,25 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             runOnUiThread(() -> {
                 busy = false;
                 if (isFinishing() || isDestroyed() || generation != run) return;
+                setActionsEnabled(true);
+                if (isAppAccessLocked()) {
+                    if (result instanceof KnowledgeMigrationPackage.Verified) {
+                        final File stage = ((KnowledgeMigrationPackage.Verified) result).staging;
+                        worker.submit(() -> deleteStage(stage));
+                    }
+                    releaseStage();
+                    return;
+                }
                 if (failure == null) done.done(result);
                 else failed.failed(failure);
             });
         });
+    }
+
+    private void setActionsEnabled(final boolean enabled) {
+        exportButton.setEnabled(enabled);
+        importButton.setEnabled(enabled);
+        pendingButton.setEnabled(enabled);
     }
 
     private void progress(final String message) {
@@ -363,6 +496,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private void releaseStage() {
         final KnowledgeMigrationPackage.Verified old = verified;
         verified = null;
+        portableRootKey = null;
         if (old != null) worker.submit(() -> deleteStage(old.staging));
     }
 

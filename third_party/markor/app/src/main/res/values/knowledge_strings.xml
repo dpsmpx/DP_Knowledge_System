@@ -1125,4 +1125,18 @@
     <string name="knowledge_editor_advanced_behavior_summary">Multiple windows and optional experimental features.</string>
     <string name="knowledge_editor_language_restart">Language saved. Restart the app after finishing active tasks to apply it to all screens.</string>
     <string name="knowledge_vault_changed_reopen">The selected notebook has changed. Reopen the library. Existing journal data has not been moved.</string>
+    <string name="knowledge_portable_pending_check">Check interrupted journal restore</string>
+    <string name="knowledge_portable_checking">Checking notebook and journal…</string>
+    <string name="knowledge_portable_preview_title">Portable journal: verification only</string>
+    <string name="knowledge_portable_choose_root">Current notebook: %1$s. Select this exact directory on primary local storage. This preview does not install notes, settings or the journal; portable restore is not enabled yet.</string>
+    <string name="knowledge_portable_choose_folder">Choose notebook directory</string>
+    <string name="knowledge_portable_preview_ready">Journal verified: %1$d decisions. No files or settings were installed. Portable restore is not enabled yet.</string>
+    <string name="knowledge_portable_preview_failed">Cannot verify the portable journal or selected notebook. No files were installed.</string>
+    <string name="knowledge_portable_pending_none">No interrupted restore for the selected notebook.</string>
+    <string name="knowledge_portable_pending_bad_marker">Restore marker is invalid. No files changed.</string>
+    <string name="knowledge_portable_pending_no_journal">The journal is missing. No files changed.</string>
+    <string name="knowledge_portable_pending_bad_journal">The journal is invalid or unreadable. No files changed.</string>
+    <string name="knowledge_portable_pending_hash">Journal hash does not match the restore marker. No files changed.</string>
+    <string name="knowledge_portable_pending_ready">Complete journal verified: %1$d decisions. The marker remains intact until the new storage routes are enabled. No files changed.</string>
+    <string name="knowledge_portable_pending_unavailable">Cannot verify the selected notebook or interrupted restore. No files changed.</string>
 </resources>

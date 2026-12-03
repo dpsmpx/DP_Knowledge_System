@@ -968,3 +968,23 @@ class RedesignTests(unittest.TestCase):
         self.assertIn('".restore-pending"', route)
         self.assertIn("if (pending.exists()) return new Selection(Status.RESTORE_PENDING, null);",
                       route)
+
+    def test_portable_restore_ui_is_diagnostic_and_does_not_fall_through(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        activity = (java / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(result.format)", activity)
+        self.assertIn("preparePortablePreview(result);\n                return;", activity)
+        self.assertIn("previewPortableRestore(uri);", activity)
+        self.assertIn("!KnowledgeMigrationPackage.FORMAT.equals(stage.format)", activity)
+        self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey)", activity)
+        self.assertIn("KnowledgePendingRestore.inspect(this, key)", activity)
+        for forbidden in ("portableJournalInstall(", "KnowledgePendingRestore.finish(",
+                          "setNotebookDirectory("):
+            self.assertNotIn(forbidden, activity)
+        self.assertIn("setActionsEnabled(false);", activity)
+        self.assertIn("setActionsEnabled(true);", activity)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for key in ("pending_check", "choose_root", "preview_ready", "pending_ready",
+                        "pending_unavailable", "preview_failed"):
+                self.assertTrue(strings["knowledge_portable_" + key])

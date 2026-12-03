@@ -1125,4 +1125,18 @@
     <string name="knowledge_editor_advanced_behavior_summary">Несколько окон и дополнительные экспериментальные функции.</string>
     <string name="knowledge_editor_language_restart">Язык сохранён. После завершения активных задач перезапустите приложение, чтобы применить его ко всем экранам.</string>
     <string name="knowledge_vault_changed_reopen">Выбранная папка изменилась. Откройте библиотеку заново. Данные существующего журнала не перемещены.</string>
+    <string name="knowledge_portable_pending_check">Проверить прерванное восстановление журнала</string>
+    <string name="knowledge_portable_checking">Проверка блокнота и журнала…</string>
+    <string name="knowledge_portable_preview_title">Переносимый журнал: только проверка</string>
+    <string name="knowledge_portable_choose_root">Текущий блокнот: %1$s. Выберите именно эту папку на основном локальном накопителе. Предпросмотр не устанавливает заметки, настройки или журнал; переносимое восстановление пока не включено.</string>
+    <string name="knowledge_portable_choose_folder">Выбрать папку блокнота</string>
+    <string name="knowledge_portable_preview_ready">Журнал проверен: решений — %1$d. Файлы и настройки не установлены. Переносимое восстановление пока не включено.</string>
+    <string name="knowledge_portable_preview_failed">Не удалось проверить переносимый журнал или выбранный блокнот. Файлы не установлены.</string>
+    <string name="knowledge_portable_pending_none">Для выбранного блокнота нет прерванного восстановления.</string>
+    <string name="knowledge_portable_pending_bad_marker">Маркер восстановления повреждён. Файлы не изменены.</string>
+    <string name="knowledge_portable_pending_no_journal">Журнал отсутствует. Файлы не изменены.</string>
+    <string name="knowledge_portable_pending_bad_journal">Журнал повреждён или недоступен. Файлы не изменены.</string>
+    <string name="knowledge_portable_pending_hash">Хеш журнала не совпадает с маркером восстановления. Файлы не изменены.</string>
+    <string name="knowledge_portable_pending_ready">Полный журнал проверен: решений — %1$d. Маркер сохранён до включения новых маршрутов хранения. Файлы не изменены.</string>
+    <string name="knowledge_portable_pending_unavailable">Не удалось проверить выбранный блокнот или прерванное восстановление. Файлы не изменены.</string>
 </resources>

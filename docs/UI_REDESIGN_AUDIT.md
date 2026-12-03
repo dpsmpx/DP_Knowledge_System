@@ -778,3 +778,25 @@ archive. This does not guarantee directory durability on power loss or
 coordination of noncooperating processes. Next: coordinated portable
 commit and UI routing, then normal workspace call-site switch. No main
 merge, release or device QA; CI pending.
+
+## Slice 6c.3b.2b.4a — User-facing diagnostic routes without activation
+
+The full migration activity now recognizes authenticated workspace-v2
+archives separately from v1. A distinct read-only preview displays the
+current canonical notebook, requests its exact primary SAF tree, verifies
+the journal and shows the decision count. It never silently installs a
+subset of a mixed archive; the v1 install/preview also reject v2 explicitly.
+A separate diagnostic action classifies an interrupted restore of the
+selected notebook and shows the verified count if ready. Neither UI route
+calls install or finish, because Hub/editor still use the global legacy
+workspace and a newly written scoped journal could become invisible.
+
+Added bilingual strings, scrolling for smaller screens and disabled action
+buttons during worker execution. The portable root confirmation is cleared
+when the staging session is released. Access lock is checked at entry and
+before rendering worker results; no background writes were added by these
+routes. Static regression checks dispatch, absence of install/finish calls
+and resource parity. Device SAF and lifecycle QA remain outstanding.
+Next priority: switch all Hub/editor routes together with explicit owner
+binding and stale-session protection, then enable coordinated restore and
+finish. No main merge or release; CI pending.
