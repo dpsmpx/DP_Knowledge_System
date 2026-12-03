@@ -3342,6 +3342,99 @@ def _portable_journal_publish(workspace_dir: str, content: str,
     return json.dumps(info, sort_keys=True)
 
 
+def portable_journal_repair_coordinated(workspace_dir: str, content: str,
+                                        expected_sha256: str, package_sha256: str) -> str:
+    """Recover a missing publication only, with the original authenticated binding.
+
+    Caller must confirm the package and selected root and serialize activation.
+    An exact installed journal is idempotent; unexpected data is never replaced.
+    The pending marker remains authoritative even after successful repair.
+    """
+    import os
+    import re
+    import stat
+    from ksys.store.journal import Journal, journal_write_lock
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    if not isinstance(package_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", package_sha256) is None:
+        raise ValueError("Invalid coordinated package binding")
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    report, pending, path, stamp = _portable_pending_snapshot(workspace_dir)
+    if report["status"] != "coordinated_pending" or stamp is None:
+        raise ValueError("Coordinated pending marker required")
+    workspace = Path(workspace_dir)
+    binding = ("v2:" + info["sha256"] + ":" + package_sha256).encode("ascii")
+    lock_path = path.with_name("." + path.name + ".lock")
+
+    def require_marker():
+        if Journal._stat_stamp(pending.lstat()) != stamp:
+            raise ValueError("Coordinated pending marker changed")
+        with pending.open("rb") as source:
+            raw = source.read(133)
+            if (raw != binding or Journal._stat_stamp(os.fstat(source.fileno())) != stamp
+                    or Journal._stat_stamp(pending.lstat()) != stamp):
+                raise ValueError("Coordinated package binding changed")
+
+    def require_layout():
+        # A pre-publication interruption can leave only this directory
+        # chain and the stable empty lock. Never adopt arbitrary contents.
+        for directory, allowed in ((workspace, {"data"}),
+                                   (workspace / "data", {"formal"}),
+                                   (path.parent, {path.name, lock_path.name})):
+            if directory.resolve() != directory:
+                raise ValueError("Pending directory redirected")
+            if os.path.lexists(directory):
+                if not stat.S_ISDIR(directory.lstat().st_mode):
+                    raise ValueError("Invalid pending directory")
+                if any(child.name not in allowed for child in directory.iterdir()):
+                    raise ValueError("Unexpected pending workspace contents")
+        for file in (path, lock_path):
+            if file.resolve() != file:
+                raise ValueError("Pending file redirected")
+            if os.path.lexists(file):
+                entry = file.lstat()
+                if not stat.S_ISREG(entry.st_mode) or (file == lock_path and entry.st_size != 0):
+                    raise ValueError("Invalid pending file")
+
+    def require_exact():
+        restored = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+        if any(restored[key] != info[key] for key in ("sha256", "head", "count")):
+            raise ValueError("Existing pending journal differs")
+
+    require_marker()
+    require_layout()
+    # Do not even create a lock for a known conflicting journal.
+    if os.path.lexists(path):
+        require_exact()
+
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=workspace.parent.parent,
+                                         prefix="workspace-journal-", suffix=".tmp",
+                                         delete=False) as target:
+            temporary = Path(target.name)
+            target.write(content.encode("utf-8"))
+            target.flush()
+            os.fsync(target.fileno())
+        require_marker()
+        require_layout()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        require_layout()
+        with journal_write_lock(path):
+            require_marker()
+            require_layout()
+            if not os.path.lexists(path):
+                os.link(temporary, path)  # Atomic no-replace, never truncate.
+            require_exact()
+            require_layout()
+            require_marker()
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return json.dumps(dict(info, status="coordinated_pending",
+                           package_sha256=package_sha256), sort_keys=True)
+
+
 def _portable_pending_snapshot(workspace_dir: str):
     """Classify a pending install without creating a workspace or lock file."""
     import os

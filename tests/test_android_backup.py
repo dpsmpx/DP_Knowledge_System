@@ -14,8 +14,10 @@ from ksys_android_bridge import (journal_export_info, journal_restore_preview, j
                                  journal_recovery_inspect, journal_recovery_candidate,
                                  portable_journal_validate, portable_journal_install,
                                  portable_restore_pending_inspect, portable_restore_pending_finish,
-                                 portable_journal_prepare_coordinated)
+                                 portable_journal_prepare_coordinated,
+                                 portable_journal_repair_coordinated)
 from ksys.core.clock import FixedClock
+from ksys.core.errors import KSError
 from ksys.store.kb import KnowledgeBase
 from ksys.store.workspace import Workspace
 
@@ -321,6 +323,92 @@ class BackupTest(unittest.TestCase):
         self.assertEqual("coordinated_pending", json.loads(
             portable_restore_pending_inspect(str(target)))["status"])
         self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
+
+    def test_coordinated_repair_handles_all_prepublication_directory_stages(self):
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        package = "b" * 64
+        for key, depth in (("a", 0), ("b", 1), ("c", 2), ("d", 3), ("e", 4)):
+            with self.subTest(depth=depth):
+                target = self._portable_target(key)
+                path = Workspace(target).journal_path
+                target.parent.mkdir(exist_ok=True)
+                pending = target.with_name(target.name + ".restore-pending")
+                pending.write_text("v2:" + sha + ":" + package, encoding="ascii")
+                if depth:
+                    (target, target / "data", path.parent, path.parent)[depth - 1].mkdir(parents=True)
+                if depth == 4:
+                    path.with_name("." + path.name + ".lock").touch()
+                for _ in range(2):
+                    result = json.loads(portable_journal_repair_coordinated(
+                        str(target), self.original, sha, package))
+                    self.assertEqual("coordinated_pending", result["status"])
+                    self.assertEqual(self.original.encode(), path.read_bytes())
+                    self.assertEqual("v2:" + sha + ":" + package, pending.read_text())
+                self.assertFalse(Workspace(target).config_path.exists())
+                self.assertFalse(Workspace(target).db_path.exists())
+        self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
+
+    def test_coordinated_repair_refuses_missing_wrong_or_legacy_marker(self):
+        target = self._portable_target()
+        target.parent.mkdir()
+        pending = target.with_name(target.name + ".restore-pending")
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        for marker in (None, sha, "v2:" + sha + ":" + "c" * 64, ""):
+            if marker is not None:
+                pending.write_text(marker, encoding="ascii")
+            with self.assertRaises(ValueError):
+                portable_journal_repair_coordinated(str(target), self.original, sha, "b" * 64)
+            self.assertFalse(target.exists())
+            if marker is not None:
+                self.assertEqual(marker, pending.read_text())
+
+    def test_coordinated_repair_refuses_unexpected_workspace_or_journal(self):
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        for key, extra in (("a", "ks.json"), ("b", "data/formal/journal.jsonl")):
+            target = self._portable_target(key)
+            target.parent.mkdir(exist_ok=True)
+            pending = target.with_name(target.name + ".restore-pending")
+            pending.write_text("v2:" + sha + ":" + "b" * 64, encoding="ascii")
+            file = target / extra
+            file.parent.mkdir(parents=True)
+            file.write_bytes(b"unexpected")
+            with self.assertRaises((ValueError, KSError)):
+                portable_journal_repair_coordinated(str(target), self.original, sha, "b" * 64)
+            self.assertEqual(b"unexpected", file.read_bytes())
+            self.assertTrue(pending.exists())
+            lock = Workspace(target).journal_path.with_name(".journal.jsonl.lock")
+            self.assertFalse(lock.exists())
+
+    def test_coordinated_repair_never_replaces_competing_publication(self):
+        from unittest.mock import patch
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        target, pending, path, _ = self._pending_fixture(
+            marker=("v2:" + sha + ":" + "b" * 64).encode())
+        def competing_link(source, destination):
+            self.assertEqual(path, destination)
+            destination.write_bytes(b"competing")
+            raise FileExistsError("already exists")
+        with patch("os.link", side_effect=competing_link), self.assertRaises(FileExistsError):
+            portable_journal_repair_coordinated(str(target), self.original, sha, "b" * 64)
+        self.assertEqual(b"competing", path.read_bytes())
+        self.assertTrue(pending.exists())
+        self.assertEqual([], list(self.root.glob("workspace-journal-*.tmp")))
+
+    def test_coordinated_repair_rejects_redirected_lock(self):
+        sha = hashlib.sha256(self.original.encode()).hexdigest()
+        target, pending, path, _ = self._pending_fixture(
+            marker=("v2:" + sha + ":" + "b" * 64).encode())
+        outside = self.root / "outside-lock"
+        outside.touch()
+        try:
+            path.with_name(".journal.jsonl.lock").symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlink unavailable")
+        with self.assertRaises(ValueError):
+            portable_journal_repair_coordinated(str(target), self.original, sha, "b" * 64)
+        self.assertFalse(path.exists())
+        self.assertEqual(b"", outside.read_bytes())
+        self.assertTrue(pending.exists())
 
     def test_portable_install_refuses_redirected_namespace(self):
         import hashlib

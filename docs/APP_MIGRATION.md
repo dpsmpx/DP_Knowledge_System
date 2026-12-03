@@ -188,3 +188,13 @@ missing/changed journal или неверный marker остаются забл
 История первоначального in-memory preview после restart не сохраняется:
 новая проверка и подтверждение текущего плана обязательны. UI не подключён,
 repair journal до публикации и mixed activation остаются, DB/settings deferred.
+
+Срез 6c.3b.2b.4c.4d.1: внутренний Python primitive для раннего прерывания
+mixed restore после записи точного package-bound marker. Принимает только
+повторно проверенную цепочку журнала и исходный SHA пакета; допускает лишь
+пустой ожидаемый путь data/formal и штатный lock, либо точный уже установленный
+журнал. Проверки marker/layout до staging, под journal lock и после readback;
+публикация через fsync + hardlink без замены. Непредусмотренные файлы,
+конфликтующий журнал и перенаправленные пути блокируют восстановление.
+Маркер не снимается. Это внутренний primitive: Java preflight, явное
+подтверждение UI, mixed finish, DB/settings и device QA ещё не реализованы.
