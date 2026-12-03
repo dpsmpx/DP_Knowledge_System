@@ -23,16 +23,18 @@ final class KnowledgePortablePrivatePlan {
         final KnowledgeMigrationPackage.Entry entry;
         final File target;
         final KnowledgePortableNotebookPlan.Status status;
+        final boolean databaseDeferred;
         Item(final KnowledgeMigrationPackage.Entry entry, final File target,
                 final KnowledgePortableNotebookPlan.Status status) {
             this.entry = entry;
             this.target = target;
             this.status = status;
+            this.databaseDeferred = KnowledgePortableRestorePolicy.deferredDatabase(entry.path);
         }
     }
 
     final int missing, identical, conflicts, databaseFiles;
-    final int settingsGroups, settingsEntries;
+    final int settingsGroups, settingsEntries, portableSettingsEntries, deferredSettingsEntries;
     private final String settingsSha;
     private final List<Item> items;
 
@@ -42,6 +44,8 @@ final class KnowledgePortablePrivatePlan {
         this.databaseFiles = databaseFiles;
         this.settingsGroups = verified.settingsGroups;
         this.settingsEntries = verified.settingsEntries;
+        this.portableSettingsEntries = verified.portableSettingsEntries;
+        this.deferredSettingsEntries = settingsEntries - portableSettingsEntries;
         this.settingsSha = settingsSha;
         int missing = 0, identical = 0, conflicts = 0;
         for (Item item : items) {
@@ -79,6 +83,8 @@ final class KnowledgePortablePrivatePlan {
             throws IOException {
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)
                 || verified.settingsGroups < 0 || verified.settingsEntries < 0
+                || verified.portableSettingsEntries < 0
+                || verified.portableSettingsEntries > verified.settingsEntries
                 || notebook == null || roots == null) {
             throw new IOException("Authenticated portable settings and notebook required");
         }
@@ -134,8 +140,9 @@ final class KnowledgePortablePrivatePlan {
             final String fromAncestor = target.getPath().substring(ancestor.getPath().length() + 1);
             final KnowledgePortableNotebookPlan.Status status =
                     KnowledgePortableNotebookPlan.inspectTarget(ancestor, fromAncestor, entry, listings, access);
-            items.add(new Item(entry, target, status));
-            if ("databases".equals(prefix)) databaseFiles++;
+            final Item item = new Item(entry, target, status);
+            items.add(item);
+            if (item.databaseDeferred) databaseFiles++;
         }
         if (settingsSha == null) throw new IOException("Missing authenticated portable settings");
         for (File target : mapped.keySet()) {
@@ -157,14 +164,15 @@ final class KnowledgePortablePrivatePlan {
     void requireUnchanged(final KnowledgePortablePrivatePlan current) throws IOException {
         if (current == null || items.size() != current.items.size()
                 || !settingsSha.equals(current.settingsSha) || settingsGroups != current.settingsGroups
-                || settingsEntries != current.settingsEntries || databaseFiles != current.databaseFiles) {
+                || settingsEntries != current.settingsEntries || databaseFiles != current.databaseFiles
+                || portableSettingsEntries != current.portableSettingsEntries) {
             throw new IOException("Private restore plan changed");
         }
         for (int i = 0; i < items.size(); i++) {
             final Item a = items.get(i), b = current.items.get(i);
             if (!a.target.equals(b.target) || !a.entry.path.equals(b.entry.path)
                     || a.entry.bytes != b.entry.bytes || !a.entry.sha256.equals(b.entry.sha256)
-                    || a.status != b.status) throw new IOException("Private restore plan changed");
+                    || a.status != b.status || a.databaseDeferred != b.databaseDeferred) throw new IOException("Private restore plan changed");
         }
     }
 

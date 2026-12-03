@@ -38,8 +38,10 @@ public final class KnowledgeMigrationPreferences {
     public static final class Preview {
         public final int groups;
         public final int entries;
+        final int portableEntries;
         private final JSONObject data;
-        Preview(final JSONObject data, final int groups, final int entries) {
+        Preview(final JSONObject data, final int groups, final int entries, final int portableEntries) {
+            this.portableEntries = portableEntries;
             this.data = data;
             this.groups = groups;
             this.entries = entries;
@@ -143,6 +145,7 @@ public final class KnowledgeMigrationPreferences {
             final JSONObject groups = root.getJSONObject("groups");
             if (groups.length() > MAX_GROUPS) throw new IOException("Too many settings groups");
             int entries = 0;
+            int portableEntries = 0;
             for (final java.util.Iterator<String> it = groups.keys(); it.hasNext(); ) {
                 final String name = it.next();
                 if (!validGroup(name)) throw new IOException("Invalid preference group");
@@ -155,9 +158,11 @@ public final class KnowledgeMigrationPreferences {
                     final JSONObject typed = prefs.getJSONObject(key);
                     if (strict) requireExactType(typed);
                     validateValue(typed);
+                    if (strict && KnowledgePortableRestorePolicy.portablePreference(name, key,
+                            typed.getString("type"), typed.get("value"))) portableEntries++;
                 }
             }
-            return new Preview(groups, groups.length(), entries);
+            return new Preview(groups, groups.length(), entries, strict ? portableEntries : -1);
         } catch (JSONException invalid) {
             throw new IOException("Malformed migration settings", invalid);
         }

@@ -145,3 +145,13 @@ source_link/source_assess/version_review с authenticated notebook path/SHA
 байты отдельно, выводит только счётчики RU/EN и повторяет report при recheck.
 Это не проверка всех произвольных полей provenance или текущей истины;
 запись v2 остаётся выключена до согласованного install/activation gate.
+
+Срез 6c.3b.2b.4c.3d: conservative v2 policy классифицирует настройки
+при аутентификации: только явный allowlist группы app, точный тип и разумные
+границы числовых параметров UI/editor. Остальные записи остаются в encrypted
+payload, но не являются кандидатами на автоматическое применение. V1 не меняется.
+Все databases/ и известные DB/SQLite/WAL/SHM/journal suffix в private payload
+помечены deferred даже при совпадении SHA. Это не доказательство согласованности
+SQLite, не полный детектор произвольных DB и не snapshot; согласованный
+offline backup/restore БД требует отдельного механизма. UI показывает счётчики.
+Никакие настройки или БД не применяются; restore v2 пока diagnostic-only.

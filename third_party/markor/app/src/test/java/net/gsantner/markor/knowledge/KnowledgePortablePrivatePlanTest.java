@@ -45,7 +45,7 @@ public class KnowledgePortablePrivatePlanTest {
 
     private KnowledgePortablePrivatePlan inspect() throws IOException {
         return KnowledgePortablePrivatePlan.inspect(new KnowledgeMigrationPackage.Verified(
-                stage, entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT, 2, 5),
+                stage, entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT, 2, 5, 3),
                 notebook, roots::get, () -> true);
     }
 
@@ -69,9 +69,21 @@ public class KnowledgePortablePrivatePlanTest {
         assertEquals(1, plan.databaseFiles);
         assertEquals(2, plan.settingsGroups);
         assertEquals(5, plan.settingsEntries);
+        assertEquals(3, plan.portableSettingsEntries);
+        assertEquals(2, plan.deferredSettingsEntries);
         assertFalse(roots.get("trained").exists());
         assertFalse(roots.get("databases").exists());
         plan.requireUnchanged(inspect());
+    }
+
+    @Test public void privateDatabaseSidecarsAreDeferredOutsideDatabaseRoot() throws Exception {
+        setup();
+        add("files/a.sqlite", "open", "db");
+        add("files/a.sqlite-wal", "open", "wal");
+        add("files/a.sqlite-shm", "open", "shm");
+        add("files/readme.md", "open", "note");
+        assertEquals(3, inspect().databaseFiles);
+        assertEquals(4, inspect().missing);
     }
 
     @Test public void changedSettingsEnvelopeIsRejected() throws Exception {

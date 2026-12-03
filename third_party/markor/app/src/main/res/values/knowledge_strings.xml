@@ -1163,4 +1163,5 @@
     <string name="knowledge_portable_notebook_plan">Notebook files in archive: %1$d missing, %2$d identical, %3$d conflicting. Extra local files are not checked. Nothing is installed; conflicts must be resolved before activation.</string>
     <string name="knowledge_portable_private_plan">App files: %1$d missing, %2$d identical, %3$d conflicting. Database payloads: %4$d (byte checks only, database consistency not established). Authenticated settings: %5$d groups, %6$d entries. No settings or files applied.</string>
     <string name="knowledge_portable_sources">Historical source references in supported events: %1$d exact archive revision, %2$d changed, %3$d absent, %4$d unverified, %5$d non-notebook. Includes revoked and obsolete decisions; counts references, not unique notes. Revision equality does not verify excerpts, meaning or truth. No links or decisions changed.</string>
+    <string name="knowledge_portable_restore_policy">Restore policy: %1$d allowlisted UI/editor settings, %2$d settings deferred or device-specific, %3$d database or sidecar files deferred. Raw databases will not be activated by this policy. No changes applied.</string>
 </resources>

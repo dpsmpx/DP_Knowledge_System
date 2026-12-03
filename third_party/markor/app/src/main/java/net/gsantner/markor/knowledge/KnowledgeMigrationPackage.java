@@ -92,6 +92,7 @@ public final class KnowledgeMigrationPackage {
         public final long bytes;
         final int settingsGroups;
         final int settingsEntries;
+        final int portableSettingsEntries;
 
         Verified(final File root, final List<Entry> checked, final long total) {
             this(root, checked, total, FORMAT);
@@ -103,6 +104,12 @@ public final class KnowledgeMigrationPackage {
 
         Verified(final File root, final List<Entry> checked, final long total, final String format,
                 final int settingsGroups, final int settingsEntries) {
+            this(root, checked, total, format, settingsGroups, settingsEntries, -1);
+        }
+
+        Verified(final File root, final List<Entry> checked, final long total, final String format,
+                final int settingsGroups, final int settingsEntries, final int portableSettingsEntries) {
+            this.portableSettingsEntries = portableSettingsEntries;
             this.settingsGroups = settingsGroups;
             this.settingsEntries = settingsEntries;
             staging = root;
@@ -409,7 +416,7 @@ public final class KnowledgeMigrationPackage {
                 try {
                     final KnowledgeMigrationPreferences.Preview settings =
                             KnowledgeMigrationPreferences.validatePortable(clear);
-                    return new Verified(stageRoot, verified, total, format, settings.groups, settings.entries);
+                    return new Verified(stageRoot, verified, total, format, settings.groups, settings.entries, settings.portableEntries);
                 } finally {
                     Arrays.fill(clear, (byte) 0);
                 }
