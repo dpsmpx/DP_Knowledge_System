@@ -1099,4 +1099,8 @@
     <string name="knowledge_models_external_save">Save settings</string>
     <string name="knowledge_models_external_saved">Settings saved; no request sent.</string>
     <string name="knowledge_models_external_invalid">Check the endpoint and model ID.</string>
+    <string name="knowledge_decision_evidence_show">Show formalization and provenance</string>
+    <string name="knowledge_decision_evidence_hide">Hide formalization and provenance</string>
+    <string name="knowledge_decision_history_show">Show decision history</string>
+    <string name="knowledge_decision_history_hide">Hide decision history</string>
 </resources>
