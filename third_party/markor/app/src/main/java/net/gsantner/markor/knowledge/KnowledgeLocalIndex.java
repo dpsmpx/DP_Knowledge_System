@@ -502,6 +502,7 @@ public final class KnowledgeLocalIndex {
             setMeta(db, "last_scan_incomplete", incomplete ? "1" : "0");
             setMeta(db, "last_scan_truncated", snapshot.truncated ? "1" : "0");
             setMeta(db, "last_scan_unreadable", Integer.toString(snapshot.unreadableDirectories));
+            checkCancelled(cancellation);
             db.setTransactionSuccessful();
             return new SyncResult(indexed, reused, oversized, removed, incomplete, unverified);
         } finally {

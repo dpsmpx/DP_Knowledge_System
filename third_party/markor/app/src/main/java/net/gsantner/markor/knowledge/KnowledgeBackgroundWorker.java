@@ -55,7 +55,7 @@ public final class KnowledgeBackgroundWorker extends Worker {
         if (periodic && !KnowledgeBackgroundScheduler.isEnabled(context)) {
             return Result.success();
         }
-        final File notebook = AppSettings.get(context).getNotebookDirectory();
+        final File notebook = KnowledgeVaultBinding.capture(AppSettings.get(context).getNotebookDirectory());
         if (notebook == null || !notebook.isDirectory()) {
             KnowledgeBackgroundScheduler.record(context,
                     KnowledgeBackgroundScheduler.LAST_UNAVAILABLE, 0, 0);
@@ -67,43 +67,50 @@ public final class KnowledgeBackgroundWorker extends Worker {
         try {
             setForegroundAsync(foregroundInfo(0, false)).get();
         } catch (Exception foregroundDenied) {
+            if (!notebookStillSelected(context, notebook)) return Result.success();
             KnowledgeBackgroundScheduler.record(context,
                     KnowledgeBackgroundScheduler.LAST_ERROR, 0, 0);
             return Result.retry();
         }
 
         synchronized (INDEX_JOB_GATE) {
+            if (!notebookStillSelected(context, notebook)) return Result.success();
             try {
                 final KnowledgeLocalIndex index = new KnowledgeLocalIndex(context);
                 final boolean alreadyIndexed = index.hasCommittedScanFor(notebook);
                 final KnowledgeVaultScanner.Cancellation cancelled = () -> isStopped()
                         || Thread.currentThread().isInterrupted()
-                        || (periodic && !KnowledgeBackgroundScheduler.isEnabled(context));
+                        || (periodic && !KnowledgeBackgroundScheduler.isEnabled(context))
+                        || !notebookStillSelected(context, notebook);
                 final KnowledgeVaultScanner.Snapshot snapshot = KnowledgeVaultScanner.scan(
                         notebook, KnowledgeVaultScanner.MAX_NOTES, cancelled,
                         (notes, directories) -> publishProgress(notes, false));
                 final KnowledgeLocalIndex.SyncResult sync = index.synchronize(
                         notebook, snapshot, cancelled,
                         (processed, total) -> publishProgress(processed, true));
+                if (cancelled.isCancelled()) return Result.success();
                 final int changed = KnowledgeBackgroundPolicy.changedNotes(
                         sync.indexed, sync.removed);
                 KnowledgeBackgroundScheduler.record(context,
                         sync.keptMissingEntries ? KnowledgeBackgroundScheduler.LAST_PARTIAL
                                 : KnowledgeBackgroundScheduler.LAST_OK,
                         snapshot.notes.size(), changed);
-                if (!isStopped() && KnowledgeBackgroundPolicy.shouldNotify(
+                if (!isStopped() && notebookStillSelected(context, notebook)
+                        && KnowledgeBackgroundPolicy.shouldNotify(
                         KnowledgeBackgroundScheduler.notificationsEnabled(context),
                         alreadyIndexed, !sync.keptMissingEntries, sync.indexed, sync.removed)) {
                     showChangedNotification(changed);
                 }
                 return Result.success();
             } catch (IOException interruptedOrUnavailable) {
+                if (!notebookStillSelected(context, notebook)) return Result.success();
                 if (!isStopped()) {
                     KnowledgeBackgroundScheduler.record(context,
                             KnowledgeBackgroundScheduler.LAST_ERROR, 0, 0);
                 }
                 return Result.retry();
             } catch (RuntimeException invalidIndexOrPermission) {
+                if (!notebookStillSelected(context, notebook)) return Result.success();
                 KnowledgeBackgroundScheduler.record(context,
                         KnowledgeBackgroundScheduler.LAST_ERROR, 0, 0);
                 // A corrupt local projection requires the explicit recovery UI;
@@ -111,6 +118,10 @@ public final class KnowledgeBackgroundWorker extends Worker {
                 return Result.failure();
             }
         }
+    }
+
+    private static boolean notebookStillSelected(final Context context, final File notebook) {
+        return KnowledgeVaultBinding.matches(notebook, AppSettings.get(context).getNotebookDirectory());
     }
 
     private void publishProgress(final int count, final boolean indexing) {

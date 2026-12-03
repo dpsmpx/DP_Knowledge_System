@@ -177,6 +177,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeLocalIndex.SyncResult syncResult;
     private KnowledgeLocalIndex index;
     private File notebook;
+    private File boundNotebookRoot;
     private ArrayAdapter<String> adapter;
     private TextView status;
     private TextView analysisStatus;
@@ -295,6 +296,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
 
         notebook = _appSettings.getNotebookDirectory();
+        boundNotebookRoot = KnowledgeVaultBinding.capture(notebook);
         index = new KnowledgeLocalIndex(this);
         modelFiles = new KnowledgeModelFiles(new File(getFilesDir(), "dpks-models-v1"));
         modelPackages = new KnowledgeModelPackageStore(
@@ -503,6 +505,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onAppUnlocked() {
         if (!deferredInitialKnowledgeSetup || isFinishing() || isDestroyed()) return;
+        if (closeIfNotebookChanged()) return;
         deferredInitialKnowledgeSetup = false;
         final Bundle previous = deferredInitialKnowledgeState;
         deferredInitialKnowledgeState = null;
@@ -510,6 +513,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void finishInitialKnowledgeSetup(final Bundle savedInstanceState) {
+        if (closeIfNotebookChanged()) return;
         scanNotebook();
         final Intent launch = getIntent();
         if (launch != null && launch.hasExtra(EXTRA_EDITOR_REVIEW_PATH)) {
@@ -2108,7 +2112,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     /** Never block the UI thread while replaying the journal or paging the local index. */
     private void loadDecisionPage(final int offset) {
-        if (!decisionWorkspaceReady) return;
+        if (!decisionWorkspaceReady || !notebookStillSelected()) return;
         final int generation = decisionGeneration.incrementAndGet();
         if (runningDecisionLoad != null) runningDecisionLoad.cancel(true);
         final String category = decisionCategory;
@@ -2670,9 +2674,28 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 KnowledgeBackgroundScheduler.lastChanged(this)));
     }
 
+    private boolean notebookStillSelected() {
+        return KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
+    }
+
+    /** Do not reuse a screen or its relative paths after a legacy root change.
+     * Closing the Activity also invalidates its generations and worker queues. */
+    private boolean closeIfNotebookChanged() {
+        if (notebookStillSelected()) return false;
+        modelManagerForeground = false;
+        closeSpecializedReview();
+        if (activeIndexApproval != null) activeIndexApproval.revoke();
+        if (!isFinishing() && !isDestroyed()) {
+            Toast.makeText(this, R.string.knowledge_vault_changed_reopen, Toast.LENGTH_LONG).show();
+            finish();
+        }
+        return true;
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (closeIfNotebookChanged()) return;
         modelManagerForeground = true;
         if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
@@ -2700,6 +2723,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void scanNotebook() {
+        if (closeIfNotebookChanged()) return;
         if (embeddingActive) {
             cancelEmbeddingBuild();
         }
@@ -2732,12 +2756,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         runningScan = worker.submit(() -> {
             try {
                 final KnowledgeVaultScanner.Cancellation cancelled =
-                        () -> Thread.currentThread().isInterrupted() || scanGeneration.get() != generation;
+                        () -> Thread.currentThread().isInterrupted() || scanGeneration.get() != generation
+                                || !notebookStillSelected();
                 final KnowledgeVaultScanner.Snapshot result =
                         KnowledgeVaultScanner.scan(root, KnowledgeVaultScanner.MAX_NOTES,
                                 cancelled, (count, directories) -> runOnUiThread(() -> {
                                     if (!isFinishing() && !isDestroyed()
-                                            && scanGeneration.get() == generation) {
+                                            && scanGeneration.get() == generation && notebookStillSelected()) {
                                         status.setText(getString(R.string.knowledge_scan_progress,
                                                 count, directories));
                                     }
@@ -2746,13 +2771,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         index.synchronize(root, result, cancelled, (count, total) ->
                                 runOnUiThread(() -> {
                                     if (!isFinishing() && !isDestroyed()
-                                            && scanGeneration.get() == generation) {
+                                            && scanGeneration.get() == generation && notebookStillSelected()) {
                                         status.setText(getString(R.string.knowledge_index_progress,
                                                 count, total));
                                     }
                                 }));
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == generation) {
+                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == generation && notebookStillSelected()) {
                         snapshot = result;
                         syncResult = projection;
                         progress.setVisibility(View.GONE);
@@ -2771,7 +2796,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 // An older scan was superseded; never present partial results.
             } catch (Exception failure) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == generation) {
+                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == generation && notebookStillSelected()) {
                         progress.setVisibility(View.GONE);
                         recordProcessEvent(KnowledgeProcessHistory.Operation.SCAN,
                                 KnowledgeProcessHistory.Outcome.FAILED);
@@ -2788,6 +2813,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void startBulkAnalysis() {
+        if (closeIfNotebookChanged()) return;
         if (auditActive) {
             analysisStatus.setText(R.string.knowledge_audit_wait);
             return;
@@ -2812,7 +2838,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final JSONObject result = KnowledgePythonBridge.analyzeVault(
                         this, workspacePath(), root, count -> {
                             if (Thread.currentThread().isInterrupted()
-                                    || analysisGeneration.get() != generation) {
+                                    || analysisGeneration.get() != generation || !notebookStillSelected()) {
                                 return false;
                             }
                             if (count % 25 == 0) {
@@ -2880,6 +2906,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void startFullAudit() {
+        if (closeIfNotebookChanged()) return;
         if (analysisActive) {
             analysisStatus.setText(R.string.knowledge_audit_wait);
             return;
@@ -2901,7 +2928,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final JSONObject result = KnowledgePythonBridge.fullAudit(
                         this, workspacePath(), root, count -> {
                             if (Thread.currentThread().isInterrupted()
-                                    || auditGeneration.get() != generation) {
+                                    || auditGeneration.get() != generation || !notebookStillSelected()) {
                                 return false;
                             }
                             if (count % 25 == 0) {
@@ -3435,6 +3462,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void loadLibraryPage(final int requestedOffset) {
+        if (!notebookStillSelected()) return;
         if (snapshot == null) {
             return;
         }
@@ -3452,7 +3480,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final KnowledgeLocalIndex.SearchPage page = index.searchPage(
                         query, requestedOffset, LIBRARY_PAGE_SIZE);
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && queryGeneration.get() == generation) {
+                    if (!isFinishing() && !isDestroyed() && queryGeneration.get() == generation && notebookStillSelected()) {
                         libraryOffset = page.offset;
                         libraryNextOffset = page.nextOffset;
                         displayed.clear();
@@ -3477,7 +3505,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             } catch (RuntimeException ignored) {
                 runOnUiThread(() -> {
-                    if (queryGeneration.get() == generation && !isFinishing()) {
+                    if (queryGeneration.get() == generation && notebookStillSelected() && !isFinishing()) {
                         status.setText(R.string.knowledge_index_failed);
                         ((TextView) findViewById(R.id.knowledge_library_page_number)).setText(
                                 R.string.knowledge_library_page_unavailable);
@@ -3501,6 +3529,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void openIndexedNote(final String relativePath) {
+        if (closeIfNotebookChanged()) return;
         if (notebook == null) {
             return;
         }
@@ -3864,6 +3893,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private SelectedSource readSelectedSource(final String relativePath) throws IOException {
+        if (!notebookStillSelected()) throw new IOException("Selected notebook changed");
         if (notebook == null) {
             throw new IOException("No notebook");
         }
@@ -3942,6 +3972,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     /** Policy UI callbacks must not publish after app lock or notebook change. */
     boolean policyDialogAvailable(final File expectedNotebook) {
         return !isFinishing() && !isDestroyed() && !isAppAccessLocked()
+                && notebookStillSelected()
                 && java.util.Objects.equals(expectedNotebook, notebook);
     }
 
@@ -6646,6 +6677,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onActivityResult(final int requestCode, final int resultCode, final Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (closeIfNotebookChanged()) return;
         if (requestCode == REQUEST_IMPORT_MODEL) {
             final KnowledgeModelPolicy.Role role = pendingModelImportRole;
             pendingModelImportRole = null;

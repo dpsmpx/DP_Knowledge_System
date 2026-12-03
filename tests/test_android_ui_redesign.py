@@ -877,3 +877,29 @@ class RedesignTests(unittest.TestCase):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             for key in ("advanced_behavior", "advanced_behavior_summary", "language_restart"):
                 self.assertTrue(strings["knowledge_editor_" + key])
+
+    def test_existing_vault_screen_and_background_jobs_check_captured_root(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        self.assertIn("boundNotebookRoot = KnowledgeVaultBinding.capture(notebook);", hub)
+        self.assertIn("KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory())", hub)
+        close = hub.split("private boolean closeIfNotebookChanged()", 1)[1].split(
+            "protected void onResume()", 1)[0]
+        for marker in ("closeSpecializedReview()", "activeIndexApproval.revoke()", "finish()"):
+            self.assertIn(marker, close)
+        for method in ("onResume", "finishInitialKnowledgeSetup", "scanNotebook",
+                       "openIndexedNote", "onActivityResult"):
+            block = hub.split("void " + method + "(", 1)[1].split("\n    }", 1)[0]
+            self.assertIn("if (closeIfNotebookChanged()) return;", block)
+        self.assertIn("if (!notebookStillSelected()) throw new IOException", hub)
+        background = (java / "KnowledgeBackgroundWorker.java").read_text()
+        self.assertIn("KnowledgeVaultBinding.capture(AppSettings.get(context).getNotebookDirectory())", background)
+        self.assertIn("|| !notebookStillSelected(context, notebook)", background)
+        self.assertIn("if (!notebookStillSelected(context, notebook)) return Result.success();", background)
+        self.assertIn("&& notebookStillSelected(context, notebook)", background)
+        index = (java / "KnowledgeLocalIndex.java").read_text()
+        self.assertIn("checkCancelled(cancellation);\n            db.setTransactionSuccessful();", index)
+        self.assertIn('"knowledge_workspace_v1"', hub)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            self.assertTrue(strings["knowledge_vault_changed_reopen"])
