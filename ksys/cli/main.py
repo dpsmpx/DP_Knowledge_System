@@ -471,6 +471,22 @@ def cmd_chat(args) -> int:
     return 0
 
 
+def cmd_review_policy(args) -> int:
+    from ..store.kb import KnowledgeBase
+    from ..store.review_policy import apply_policy_batch, load_request, preview_policy_batch
+
+    if args.apply != (args.expected_preview_sha256 is not None):
+        raise KSError(ErrorKind.QUERY_ERROR, "--apply requires --expected-preview-sha256")
+    request = load_request(Path(args.request))
+    kb = KnowledgeBase(workspace(args), clock_from_env(), use_cache=False)
+    vault = Path(args.vault)
+    result = (apply_policy_batch(kb, vault, request, args.expected_preview_sha256,
+                                 confirmed=True) if args.apply
+              else preview_policy_batch(kb, vault, request))
+    out(args, result)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="knowledge", description="Детерминированная формальная персональная база знаний")
     p.add_argument("--home", default=os.environ.get("KS_HOME", str(DEFAULT_HOME)), help="рабочее пространство")
@@ -504,6 +520,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--export", help="новый файл с проверенным префиксом (явное восстановление)")
     s.add_argument("--expected-sha256", help="SHA-256 исходного журнала из отчёта")
     s.set_defaults(fn=cmd_journal_recovery)
+    s = sub.add_parser("review-policy", help="строгий пакет утверждений по политике (dry-run)")
+    s.add_argument("request", help="локальный JSON политики и выбранных фрагментов")
+    s.add_argument("--vault", required=True, help="явно выбранный корень vault")
+    s.add_argument("--apply", action="store_true", help="явно подтвердить один пакет утверждений")
+    s.add_argument("--expected-preview-sha256", help="отпечаток проверенного dry-run")
+    s.set_defaults(fn=cmd_review_policy)
     sub.add_parser("stats", help="статистика знания").set_defaults(fn=cmd_stats)
     s = sub.add_parser("query", help="вопрос на естественном языке")
     s.add_argument("question")
