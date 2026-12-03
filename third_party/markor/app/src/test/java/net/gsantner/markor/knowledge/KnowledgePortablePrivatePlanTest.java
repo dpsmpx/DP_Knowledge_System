@@ -1,0 +1,119 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import static org.junit.Assert.*;
+
+public class KnowledgePortablePrivatePlanTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+    private File stage, notebook, files;
+    private final Map<String, File> roots = new HashMap<>();
+    private final List<KnowledgeMigrationPackage.Entry> entries = new ArrayList<>();
+
+    private void setup() throws Exception {
+        stage = temp.newFolder("stage").getCanonicalFile();
+        notebook = temp.newFolder("notebook").getCanonicalFile();
+        files = temp.newFolder("files").getCanonicalFile();
+        roots.put("files", files);
+        roots.put("trained", new File(files, KnowledgeMigrationInventory.TRAINED_DIR));
+        roots.put("databases", new File(temp.getRoot().getCanonicalFile(), "db"));
+        add(KnowledgeMigrationPackage.PREFS, "encrypted", "ciphertext fixture");
+    }
+
+    private void add(final String path, final String kind, final String content) throws Exception {
+        final byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        final File file = new File(stage, path);
+        if (!file.getParentFile().isDirectory()) assertTrue(file.getParentFile().mkdirs());
+        Files.write(file.toPath(), bytes);
+        final StringBuilder sha = new StringBuilder();
+        for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes)) {
+            sha.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        }
+        entries.add(new KnowledgeMigrationPackage.Entry(path, kind, bytes.length, sha.toString()));
+    }
+
+    private KnowledgePortablePrivatePlan inspect() throws IOException {
+        return KnowledgePortablePrivatePlan.inspect(new KnowledgeMigrationPackage.Verified(
+                stage, entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT, 2, 5),
+                notebook, roots::get, () -> true);
+    }
+
+    private interface Checked { void run() throws Exception; }
+    private static void rejects(final Checked action) throws Exception {
+        try { action.run(); fail("Expected refusal"); } catch (IOException expected) { }
+    }
+
+    @Test public void classifyPrivatePayloadAndDatabaseWithoutCreatingRoots() throws Exception {
+        setup();
+        add("files/a", "open", "same");
+        add("files/b", "open", "new");
+        add("trained/model", "trained", "weights");
+        add("databases/demo.db", "open", "db");
+        Files.write(new File(files, "a").toPath(), "same".getBytes(StandardCharsets.UTF_8));
+        Files.write(new File(files, "b").toPath(), "old".getBytes(StandardCharsets.UTF_8));
+        final KnowledgePortablePrivatePlan plan = inspect();
+        assertEquals(1, plan.identical);
+        assertEquals(1, plan.conflicts);
+        assertEquals(2, plan.missing);
+        assertEquals(1, plan.databaseFiles);
+        assertEquals(2, plan.settingsGroups);
+        assertEquals(5, plan.settingsEntries);
+        assertFalse(roots.get("trained").exists());
+        assertFalse(roots.get("databases").exists());
+        plan.requireUnchanged(inspect());
+    }
+
+    @Test public void changedSettingsEnvelopeIsRejected() throws Exception {
+        setup();
+        Files.write(new File(stage, KnowledgeMigrationPackage.PREFS).toPath(), new byte[]{1});
+        rejects(() -> inspect());
+    }
+
+    @Test public void noFallbackForUnknownExternalVolume() throws Exception {
+        setup();
+        add("external/vol9/x", "open", "x");
+        rejects(() -> inspect());
+    }
+
+    @Test public void notebookOverlapAndAliasedDestinationsAreRejected() throws Exception {
+        setup();
+        add("files/a", "open", "a");
+        roots.put("files", notebook);
+        rejects(() -> inspect());
+        roots.put("files", files);
+        roots.put("databases", files);
+        add("databases/a", "open", "b");
+        rejects(() -> inspect());
+    }
+
+    @Test public void changedDestinationInvalidatesPriorPlan() throws Exception {
+        setup();
+        add("files/a", "open", "a");
+        final KnowledgePortablePrivatePlan before = inspect();
+        Files.write(new File(files, "a").toPath(), new byte[]{97});
+        rejects(() -> before.requireUnchanged(inspect()));
+    }
+
+    @Test public void fileDirectoryCollisionAndRawLegacyRejected() throws Exception {
+        setup();
+        roots.put("databases", files);
+        add("files/a", "open", "a");
+        add("databases/a/b", "open", "b");
+        rejects(() -> inspect());
+        entries.remove(entries.size() - 1);
+        roots.put("nobackup", files);
+        add("nobackup/knowledge_workspace_v1/journal", "open", "raw");
+        rejects(() -> inspect());
+    }
+}

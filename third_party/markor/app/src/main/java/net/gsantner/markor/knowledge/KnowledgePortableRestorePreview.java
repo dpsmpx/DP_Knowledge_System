@@ -22,12 +22,14 @@ final class KnowledgePortableRestorePreview {
     final String head;
     final int count;
     final KnowledgePortableNotebookPlan notebook;
+    final KnowledgePortablePrivatePlan privateData;
     private final String workspace;
     private final long selectionEpoch;
 
     private KnowledgePortableRestorePreview(final String rootKey,
             final KnowledgePortableWorkspacePlan plan, final String head, final int count,
-            final long selectionEpoch, final KnowledgePortableNotebookPlan notebook) {
+            final long selectionEpoch, final KnowledgePortableNotebookPlan notebook,
+            final KnowledgePortablePrivatePlan privateData) {
         this.selectionEpoch = selectionEpoch;
         this.rootKey = rootKey;
         this.journalSha256 = plan.journalSha256;
@@ -35,6 +37,7 @@ final class KnowledgePortableRestorePreview {
         this.head = head;
         this.count = count;
         this.notebook = notebook;
+        this.privateData = privateData;
     }
 
     static KnowledgePortableRestorePreview inspect(final Context context,
@@ -67,11 +70,14 @@ final class KnowledgePortableRestorePreview {
         final KnowledgePortableNotebookPlan notebook = KnowledgePortableNotebookPlan.inspect(
                 verified, root, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
                         && !AppLockManager.needsAuthentication(context));
+        final KnowledgePortablePrivatePlan privateData = KnowledgePortablePrivatePlan.inspect(
+                context, verified, root, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
+                        && !AppLockManager.needsAuthentication(context));
         final File current = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
         plan.recheck(verified, context.getNoBackupFilesDir(), current);
         requireAccess(context, expectedEpoch);
-        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook);
+        return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook, privateData);
     }
 
     private static void requireAccess(final Context context, final long expectedEpoch) throws IOException {
@@ -88,5 +94,6 @@ final class KnowledgePortableRestorePreview {
             throw new IOException("Portable restore preview changed");
         }
         notebook.requireUnchanged(current.notebook);
+        privateData.requireUnchanged(current.privateData);
     }
 }

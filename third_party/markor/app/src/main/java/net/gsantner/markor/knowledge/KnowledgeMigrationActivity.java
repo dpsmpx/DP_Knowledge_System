@@ -495,7 +495,11 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     }
                     final String detail = getString(R.string.knowledge_portable_preview_ready, result.count)
                             + "\n\n" + getString(R.string.knowledge_portable_notebook_plan,
-                                    result.notebook.missing, result.notebook.identical, result.notebook.conflicts);
+                                    result.notebook.missing, result.notebook.identical, result.notebook.conflicts)
+                            + "\n\n" + getString(R.string.knowledge_portable_private_plan,
+                                    result.privateData.missing, result.privateData.identical, result.privateData.conflicts,
+                                    result.privateData.databaseFiles, result.privateData.settingsGroups,
+                                    result.privateData.settingsEntries);
                     status.setText(detail);
                     new AlertDialog.Builder(this)
                             .setTitle(R.string.knowledge_portable_preview_title)

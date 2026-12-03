@@ -90,12 +90,21 @@ public final class KnowledgeMigrationPackage {
         public final List<Entry> entries;
         public final String format;
         public final long bytes;
+        final int settingsGroups;
+        final int settingsEntries;
 
         Verified(final File root, final List<Entry> checked, final long total) {
             this(root, checked, total, FORMAT);
         }
 
         Verified(final File root, final List<Entry> checked, final long total, final String format) {
+            this(root, checked, total, format, -1, -1);
+        }
+
+        Verified(final File root, final List<Entry> checked, final long total, final String format,
+                final int settingsGroups, final int settingsEntries) {
+            this.settingsGroups = settingsGroups;
+            this.settingsEntries = settingsEntries;
             staging = root;
             entries = Collections.unmodifiableList(new ArrayList<>(checked));
             bytes = total;
@@ -385,6 +394,29 @@ public final class KnowledgeMigrationPackage {
             throw new IOException("Migration package lacks settings");
         }
         requireWorkspaceCount(format, portableJournals);
+        if (WORKSPACE_FORMAT.equals(format)) {
+            final Entry prefs = actual.get(PREFS);
+            final byte[] envelope;
+            try (InputStream input = new FileInputStream(resolve(stageRoot, PREFS))) {
+                envelope = readBounded(input, KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES + 64);
+            }
+            try {
+                if (envelope.length != prefs.bytes
+                        || !hex(sha256().digest(envelope)).equals(prefs.sha256)) {
+                    throw new IOException("Staged portable settings changed");
+                }
+                final byte[] clear = KnowledgeNotesCrypto.decrypt(envelope, password);
+                try {
+                    final KnowledgeMigrationPreferences.Preview settings =
+                            KnowledgeMigrationPreferences.validatePortable(clear);
+                    return new Verified(stageRoot, verified, total, format, settings.groups, settings.entries);
+                } finally {
+                    Arrays.fill(clear, (byte) 0);
+                }
+            } finally {
+                Arrays.fill(envelope, (byte) 0);
+            }
+        }
         return new Verified(stageRoot, verified, total, format);
     }
 

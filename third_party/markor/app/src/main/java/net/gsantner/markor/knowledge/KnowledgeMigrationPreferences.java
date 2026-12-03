@@ -123,6 +123,14 @@ public final class KnowledgeMigrationPreferences {
     }
 
     public static Preview validate(final byte[] json) throws IOException {
+        return validate(json, false);
+    }
+
+    static Preview validatePortable(final byte[] json) throws IOException {
+        return validate(json, true);
+    }
+
+    private static Preview validate(final byte[] json, final boolean strict) throws IOException {
         if (json == null || json.length > KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES) {
             throw new IOException("Invalid settings payload size");
         }
@@ -145,6 +153,7 @@ public final class KnowledgeMigrationPreferences {
                         throw new IOException("Too many or oversized settings");
                     }
                     final JSONObject typed = prefs.getJSONObject(key);
+                    if (strict) requireExactType(typed);
                     validateValue(typed);
                 }
             }
@@ -152,6 +161,32 @@ public final class KnowledgeMigrationPreferences {
         } catch (JSONException invalid) {
             throw new IOException("Malformed migration settings", invalid);
         }
+    }
+
+    private static void requireExactType(final JSONObject item) throws JSONException, IOException {
+        final Object type = item.get("type");
+        final Object value = item.get("value");
+        if (!(type instanceof String)) throw new IOException("Invalid portable settings type");
+        boolean valid;
+        switch ((String) type) {
+            case "string": valid = value instanceof String; break;
+            case "int": valid = value instanceof Integer; break;
+            case "long": valid = value instanceof Integer || value instanceof Long; break;
+            case "float": valid = value instanceof Number; break;
+            case "bool": valid = value instanceof Boolean; break;
+            case "set":
+                valid = value instanceof JSONArray;
+                if (valid) {
+                    final JSONArray array = (JSONArray) value;
+                    if (array.length() > MAX_VALUES) valid = false;
+                    else for (int i = 0; i < array.length(); i++) {
+                        if (!(array.get(i) instanceof String)) { valid = false; break; }
+                    }
+                }
+                break;
+            default: valid = false;
+        }
+        if (!valid) throw new IOException("Invalid portable settings value type");
     }
 
     private static void validateValue(final JSONObject value) throws JSONException, IOException {

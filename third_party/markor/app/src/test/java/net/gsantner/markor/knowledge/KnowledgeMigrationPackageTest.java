@@ -130,7 +130,7 @@ public class KnowledgeMigrationPackageTest {
         final List<KnowledgeMigrationPackage.Source> sources = Arrays.asList(
                 new KnowledgeMigrationPackage.Source(KnowledgeMigrationPackage.PORTABLE_JOURNAL, journal, "open"),
                 new KnowledgeMigrationPackage.Source("notebook/note.md", note, "open"));
-        final byte[] prefs = "settings".getBytes(StandardCharsets.UTF_8);
+        final byte[] prefs = portableSettings();
         final char[] password = "correct long phrase".toCharArray();
         try {
             KnowledgeMigrationPackage.write(new ByteArrayOutputStream(), sources, prefs, password, null);
@@ -142,6 +142,8 @@ public class KnowledgeMigrationPackageTest {
                 new ByteArrayInputStream(output.toByteArray()), new File(temp.getRoot(), "portable-stage"),
                 password, null);
         assertEquals(KnowledgeMigrationPackage.WORKSPACE_FORMAT, verified.format);
+        assertEquals(0, verified.settingsGroups);
+        assertEquals(0, verified.settingsEntries);
         final File base = temp.newFolder("private");
         final File a = temp.newFolder("vault-a");
         final File b = temp.newFolder("vault-b");
@@ -187,7 +189,7 @@ public class KnowledgeMigrationPackageTest {
                 "nobackup/knowledge_workspace_v1/data/formal/journal.jsonl", file, "open");
         final KnowledgeMigrationPackage.Source journal = new KnowledgeMigrationPackage.Source(
                 KnowledgeMigrationPackage.PORTABLE_JOURNAL, file, "open");
-        final byte[] prefs = "settings".getBytes(StandardCharsets.UTF_8);
+        final byte[] prefs = portableSettings();
         final char[] password = "correct long phrase".toCharArray();
         for (List<KnowledgeMigrationPackage.Source> sources : Arrays.asList(
                 Arrays.asList(raw), Arrays.asList(journal, raw), Arrays.asList(journal, journal))) {
@@ -210,7 +212,7 @@ public class KnowledgeMigrationPackageTest {
         final char[] password = "correct long phrase".toCharArray();
         KnowledgeMigrationPackage.writePortableWorkspace(output, Arrays.asList(
                 new KnowledgeMigrationPackage.Source(KnowledgeMigrationPackage.PORTABLE_JOURNAL,
-                        journal, "open")), "settings".getBytes(StandardCharsets.UTF_8), password, null);
+                        journal, "open")), portableSettings(), password, null);
         final KnowledgeMigrationPackage.Verified verified = KnowledgeMigrationPackage.stageAndVerify(
                 new ByteArrayInputStream(output.toByteArray()), new File(temp.getRoot(), "changed-stage"),
                 password, null);
@@ -229,6 +231,26 @@ public class KnowledgeMigrationPackageTest {
             fail("same-length changed journal accepted");
         } catch (java.io.IOException expected) { }
         assertEquals(0, base.list().length);
+    }
+
+    @Test public void v2RejectsAuthenticatedButInvalidSettings() throws Exception {
+        final File journal = file("typed.jsonl", "synthetic");
+        final char[] password = "correct long phrase".toCharArray();
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        KnowledgeMigrationPackage.writePortableWorkspace(out, Arrays.asList(
+                new KnowledgeMigrationPackage.Source(KnowledgeMigrationPackage.PORTABLE_JOURNAL,
+                        journal, "open")),
+                "{\"format\":\"dpks-preferences-v1\",\"groups\":{\"demo\":{\"x\":{\"type\":\"bool\",\"value\":\"true\"}}}}"
+                        .getBytes(StandardCharsets.UTF_8), password, null);
+        try {
+            KnowledgeMigrationPackage.stageAndVerify(new ByteArrayInputStream(out.toByteArray()),
+                    new File(temp.getRoot(), "bad-settings"), password, null);
+            fail("Coerced boolean accepted");
+        } catch (IOException expected) { }
+    }
+
+    private static byte[] portableSettings() {
+        return "{\"format\":\"dpks-preferences-v1\",\"groups\":{}}".getBytes(StandardCharsets.UTF_8);
     }
 
     private File file(final String name, final String content) throws Exception {

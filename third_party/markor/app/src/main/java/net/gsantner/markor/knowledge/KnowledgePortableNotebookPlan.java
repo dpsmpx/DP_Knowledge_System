@@ -109,7 +109,7 @@ final class KnowledgePortableNotebookPlan {
         return null;
     }
 
-    private static Status inspectTarget(final File root, final String relative,
+    static Status inspectTarget(final File root, final String relative,
             final KnowledgeMigrationPackage.Entry entry, final Map<File, Set<String>> listings,
             final KnowledgeWorkspaceOperations.Access access) throws IOException {
         File current = root;
@@ -144,7 +144,7 @@ final class KnowledgePortableNotebookPlan {
         throw new IOException("Empty notebook destination");
     }
 
-    private static boolean matches(final File file, final KnowledgeMigrationPackage.Entry entry,
+    static boolean matches(final File file, final KnowledgeMigrationPackage.Entry entry,
             final KnowledgeWorkspaceOperations.Access access) throws IOException {
         check(access);
         if (!file.isFile() || !file.equals(file.getCanonicalFile())
