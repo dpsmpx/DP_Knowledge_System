@@ -126,3 +126,36 @@ class RedesignTests(unittest.TestCase):
         for icon in nav_icons:
             self.assertTrue(icon.startswith("@drawable/ic_dpks_nav_"))
             xml("res/drawable/" + icon.removeprefix("@drawable/") + ".xml")
+
+
+    def test_book_reader_controls_consolidated_without_losing_routes(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeBooksActivity.java").read_text()
+        reader = source.split("        reader = column();", 1)[1].split(
+            "        collectionResults = column();", 1)[0]
+        self.assertIn("this::resumeReading", reader)
+        self.assertIn("this::showReaderTools", reader)
+        self.assertIn("showSearchModes(anchor, false)", reader)
+        self.assertIn("showSearchModes(anchor, true)", source)
+        self.assertIn("reader.addView(resultList, new LinearLayout.LayoutParams(-1, 0, 1))", reader)
+        tools = source.split("    private void showReaderTools(", 1)[1].split(
+            "    private void showReaderStatus(", 1)[0]
+        for handler in ("showSections", "showEpubToc", "showEpubPages", "showBookmarks",
+                        "showReadThroughActions", "showReaderStatus", "showBibliography",
+                        "showRelatedNotes", "showStudyOutline"):
+            self.assertIn("this::" + handler, tools)
+            self.assertNotIn("this::" + handler, reader)
+        self.assertIn("!extracted.toc.isEmpty()", tools)
+        self.assertIn("!extracted.publisherPages.isEmpty()", tools)
+        status = source.split("    private void showReaderStatus(", 1)[1].split(
+            "    private PopupMenu readerMenu(", 1)[0]
+        for label in ("readingPosition", "readThroughPosition", "epubTocCoverageLabel",
+                      "epubPageCoverageLabel"):
+            self.assertIn(label, status)
+        modes = source.split("    private void showSearchModes(", 1)[1].split(
+            "    private void showReaderTools(", 1)[0]
+        for handler in ("searchCollection", "searchCollectionQuestion", "search",
+                        "searchQuestionEvidence"):
+            self.assertIn("this::" + handler, modes)
+        self.assertIn("!busy && !isAppAccessLocked()", source)
+        for lifecycle in ("onStop()", "onDestroy()"):
+            self.assertIn(lifecycle + " {\n        dismissReaderChrome();", source)
