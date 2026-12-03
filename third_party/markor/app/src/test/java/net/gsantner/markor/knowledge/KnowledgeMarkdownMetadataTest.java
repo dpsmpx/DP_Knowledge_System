@@ -5,6 +5,7 @@
 package net.gsantner.markor.knowledge;
 
 import org.junit.Test;
+import java.io.InterruptedIOException;
 import java.util.Arrays;
 import static org.junit.Assert.*;
 
@@ -54,6 +55,32 @@ public class KnowledgeMarkdownMetadataTest {
         for (int i = 0; i < 200000; i++) longQuery.append("ignored ");
         assertEquals(expected, KnowledgeMarkdownMetadata.ftsQuery(longQuery.toString()));
         assertEquals("\"one\"* \"two\"*", KnowledgeMarkdownMetadata.ftsQuery("one, TWO"));
+    }
+
+    @Test
+    public void cancellableMetadataPreservesResultsAndStopsWithinDenseInputs() throws Exception {
+        final StringBuilder manyLines = new StringBuilder("# Title\n");
+        final StringBuilder manyLinks = new StringBuilder("# Title\n");
+        for (int i = 0; i < 2048; i++) {
+            manyLines.append("plain line\n");
+            manyLinks.append("[[target").append(i).append("]] ");
+        }
+        for (final String text : Arrays.asList(manyLines.toString(), manyLinks.toString())) {
+            final KnowledgeMarkdownMetadata.Parsed original =
+                    KnowledgeMarkdownMetadata.parse("note.md", text);
+            final KnowledgeMarkdownMetadata.Parsed uninterrupted =
+                    KnowledgeMarkdownMetadata.parse("note.md", text, () -> false);
+            assertEquals(original.title, uninterrupted.title);
+            assertEquals(original.possibleLinks, uninterrupted.possibleLinks);
+            assertEquals(original.searchableText, uninterrupted.searchableText);
+            final int[] checks = {0};
+            try {
+                KnowledgeMarkdownMetadata.parse("note.md", text, () -> ++checks[0] == 2);
+                fail("Expected cooperative cancellation");
+            } catch (InterruptedIOException expected) {
+                assertEquals(2, checks[0]);
+            }
+        }
     }
 
     @Test

@@ -424,7 +424,9 @@ public final class KnowledgeLocalIndex {
                 final boolean tooLarge = bounded == null;
                 final String text = tooLarge ? "" : new String(bounded, StandardCharsets.UTF_8);
                 final KnowledgeMarkdownMetadata.Parsed parsed =
-                        KnowledgeMarkdownMetadata.parse(note.relativePath, text);
+                        KnowledgeMarkdownMetadata.parse(note.relativePath, text,
+                                () -> Thread.currentThread().isInterrupted()
+                                        || (cancellation != null && cancellation.isCancelled()));
                 final String title = tooLarge
                         ? KnowledgeMarkdownMetadata.filenameTitle(note.relativePath) : parsed.title;
                 final ContentValues values = new ContentValues();
@@ -449,9 +451,14 @@ public final class KnowledgeLocalIndex {
                 }
                 db.execSQL("INSERT INTO documents_fts(docid, path, title, body) VALUES(?,?,?,?)",
                         new Object[]{rowId, note.relativePath, title, text});
+                int insertedLinks = 0;
                 for (final String link : parsed.possibleLinks) {
+                    if (insertedLinks > 0 && (insertedLinks & 63) == 0) {
+                        checkCancelled(cancellation);
+                    }
                     db.execSQL("INSERT OR IGNORE INTO links(source_path, target_key) VALUES(?,?)",
                             new Object[]{note.relativePath, link});
+                    insertedLinks++;
                 }
                 indexed++;
                 if (tooLarge) {

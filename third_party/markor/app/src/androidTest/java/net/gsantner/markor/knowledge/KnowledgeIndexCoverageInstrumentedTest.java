@@ -165,6 +165,51 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
         }
     }
 
+    @Test public void cancellationDuringLinkWritesRollsBackNoteAndFts() throws Exception {
+        final Context context = getInstrumentation().getTargetContext();
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        assertTrue(sandbox.mkdir());
+        final File vault = new File(sandbox, "vault");
+        final File database = new File(sandbox, "qa-index.sqlite");
+        final File note = new File(vault, "note.md");
+        try {
+            assertTrue(vault.mkdir());
+            write(note, "# Old\noldword [[oldtarget]]");
+            final KnowledgeLocalIndex index = new KnowledgeLocalIndex(database);
+            assertEquals(1, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null).indexed);
+            final StringBuilder changed = new StringBuilder("# New\nnewword ");
+            for (int i = 0; i < 100; i++) changed.append("[[target").append(i).append("]] ");
+            final String updated = changed.toString();
+            write(note, updated);
+            final KnowledgeVaultScanner.Snapshot snapshot = KnowledgeVaultScanner.scan(vault, 10, null);
+            // One per-note check, three checks in the single-block file read,
+            // then the link-write checkpoint after 64 inserts. The fixture
+            // has fewer than 128 matches and 256 lines.
+            final int[] checks = {0};
+            try {
+                index.synchronize(vault, snapshot, () -> ++checks[0] == 5);
+                fail("Expected cancellation inside link writes");
+            } catch (InterruptedIOException expected) {
+                assertEquals(5, checks[0]);
+            }
+            assertEquals(1, index.healthReport().links);
+            assertEquals(1, index.search("oldword", 8).size());
+            assertTrue(index.search("newword", 8).isEmpty());
+            assertEquals(1, index.synchronize(vault, snapshot, null).indexed);
+            assertEquals(100, index.healthReport().links);
+            assertTrue(index.search("oldword", 8).isEmpty());
+            assertEquals(1, index.search("newword", 8).size());
+            assertTrue(index.matchesIndexedEvidenceSource(note.getName(), note.lastModified(),
+                    note.length(), updated.getBytes(StandardCharsets.UTF_8)));
+        } finally {
+            SQLiteDatabase.deleteDatabase(database);
+            note.delete();
+            vault.delete();
+            sandbox.delete();
+        }
+    }
+
     private static void assertCoverage(final KnowledgeLocalIndex index, final int body,
                                        final int filenameOnly, final int retained) {
         final KnowledgeLocalIndex.IndexHealth health = index.healthReport();

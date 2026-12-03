@@ -4,12 +4,14 @@
  */
 package net.gsantner.markor.knowledge;
 
+import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -42,6 +44,19 @@ public final class KnowledgeMarkdownMetadata {
     }
 
     public static Parsed parse(final String relativePath, final String markdown) {
+        try {
+            return parse(relativePath, markdown, null);
+        } catch (InterruptedIOException impossible) {
+            // The legacy, non-cancellable entry point supplies no callback.
+            throw new AssertionError(impossible);
+        }
+    }
+
+    /** Cooperative cancellation between lines and successful link matches.
+     * A null callback preserves the legacy parser's non-cancellable behavior.
+     */
+    static Parsed parse(final String relativePath, final String markdown,
+                        final BooleanSupplier cancelled) throws InterruptedIOException {
         final Set<String> links = new LinkedHashSet<>();
         String title = filenameTitle(relativePath);
         boolean foundTitle = false;
@@ -51,7 +66,10 @@ public final class KnowledgeMarkdownMetadata {
         final Matcher wiki = WIKI_LINK.matcher("");
         final Matcher inline = MARKDOWN_LINK.matcher("");
         int start = 0;
+        int lines = 0;
+        int matches = 0;
         while (start <= markdown.length()) {
+            if ((++lines & 255) == 0) checkCancelled(cancelled);
             final boolean firstLine = start == 0;
             final int newline = markdown.indexOf('\n', start);
             int end = newline < 0 ? markdown.length() : newline;
@@ -86,14 +104,23 @@ public final class KnowledgeMarkdownMetadata {
             }
             Matcher match = wiki.reset(line);
             while (match.find()) {
+                if ((++matches & 127) == 0) checkCancelled(cancelled);
                 addTarget(links, match.group(1));
             }
             match = inline.reset(line);
             while (match.find()) {
+                if ((++matches & 127) == 0) checkCancelled(cancelled);
                 addTarget(links, match.group(1) != null ? match.group(1) : match.group(2));
             }
         }
         return new Parsed(title, links, markdown);
+    }
+
+    private static void checkCancelled(final BooleanSupplier cancelled)
+            throws InterruptedIOException {
+        if (cancelled != null && cancelled.getAsBoolean()) {
+            throw new InterruptedIOException("Index metadata parsing cancelled");
+        }
     }
 
     public static String filenameTitle(final String path) {
