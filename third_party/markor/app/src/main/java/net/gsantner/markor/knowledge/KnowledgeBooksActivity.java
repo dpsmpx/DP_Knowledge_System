@@ -83,9 +83,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button nextPassages;
     private Button previousCollection;
     private Button nextCollection;
-    private Button compareCollection;
-    private Button compareBooks;
-    private Button libraryQuestionWorksheetButton;
+    private Button collectionTools;
     private AlertDialog activeLibraryQuestionDialog;
     private AlertDialog activeReaderStatus;
     private PopupMenu activeReaderMenu;
@@ -252,16 +250,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionStatus = label("", 14);
         collectionStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         collectionResults.addView(collectionStatus);
-        compareCollection = button("Сводка совпадений по книгам", this::showCollectionComparison);
-        compareCollection.setEnabled(false);
-        collectionResults.addView(compareCollection);
-        compareBooks = button("Создать черновик сравнения книг", this::chooseComparisonBooks);
-        compareBooks.setEnabled(false);
-        collectionResults.addView(compareBooks);
-        libraryQuestionWorksheetButton = button("Рабочий лист по вопросу: 2–5 книг",
-                this::chooseLibraryQuestionWorksheet);
-        libraryQuestionWorksheetButton.setEnabled(false);
-        collectionResults.addView(libraryQuestionWorksheetButton);
+        collectionTools = menuButton("Действия с результатами…", this::showCollectionTools);
+        collectionTools.setEnabled(false);
+        collectionResults.addView(collectionTools);
         final LinearLayout collectionPages = new LinearLayout(this);
         collectionPages.setOrientation(LinearLayout.HORIZONTAL);
         previousCollection = button("← Предыдущие", () ->
@@ -1466,18 +1457,15 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                             || !question.contentEquals(collectionQuery.getText())) return;
                     collectionQuestionMode = true;
                     activeLibraryEvidenceQuestion = question;
-                    libraryQuestionWorksheetButton.setEnabled(summary.hits.size()
-                            >= KnowledgeBookLibraryQuestionWorksheet.MIN_BOOKS);
                     activeCollectionQuery = "";
                     collectionPageIndex = 0;
                     previousCollection.setEnabled(false);
                     nextCollection.setEnabled(false);
-                    compareCollection.setEnabled(false);
-                    compareBooks.setEnabled(false);
                     collectionHits.clear();
                     collectionBookCounts.clear();
                     collectionQuestionHits.clear();
                     collectionQuestionHits.addAll(summary.hits);
+                    refreshCollectionTools();
                     final List<String> rows = new ArrayList<>();
                     for (final KnowledgeBookLibraryQuestionEvidence.Hit hit : summary.hits) {
                         rows.add(hit.book.title + " · " + hit.sha256.substring(0, 12)
@@ -1521,7 +1509,6 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     collectionQuestionMode = false;
                     collectionQuestionHits.clear();
                     activeLibraryEvidenceQuestion = "";
-                    libraryQuestionWorksheetButton.setEnabled(false);
                     activeCollectionQuery = phrase;
                     collectionPageIndex = pageIndex;
                     previousCollection.setEnabled(pageIndex > 0);
@@ -1531,8 +1518,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     collectionHits.addAll(summary.hits);
                     collectionBookCounts.clear();
                     collectionBookCounts.addAll(summary.bookCounts);
-                    compareCollection.setEnabled(!collectionBookCounts.isEmpty());
-                    compareBooks.setEnabled(summary.matchingBooks >= KnowledgeBookComparisonDraft.MIN_BOOKS);
+                    refreshCollectionTools();
                     final List<String> rows = new ArrayList<>();
                     for (final KnowledgeBookLibrarySearch.Hit hit : summary.hits) {
                         final KnowledgeBookText.Passage passage = hit.passage;
@@ -1795,6 +1781,43 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     /** Counts are literal occurrences of a phrase across verified sources, not a comparison of claims. */
+    private boolean canBuildCollectionWorksheet() {
+        return collectionQuestionMode
+                && collectionQuestionHits.size() >= KnowledgeBookLibraryQuestionWorksheet.MIN_BOOKS
+                && activeLibraryEvidenceQuestion.contentEquals(collectionQuery.getText());
+    }
+
+    private boolean canCompareCollectionBooks() {
+        if (collectionQuestionMode) return false;
+        int matching = 0;
+        for (final KnowledgeBookLibrarySearch.BookCount count : collectionBookCounts) {
+            if (count.matches > 0 && count.firstHit != null) matching++;
+        }
+        return matching >= KnowledgeBookComparisonDraft.MIN_BOOKS;
+    }
+
+    private void refreshCollectionTools() {
+        collectionTools.setEnabled(collectionQuestionMode ? canBuildCollectionWorksheet()
+                : !collectionBookCounts.isEmpty());
+    }
+
+    private void showCollectionTools(final View anchor) {
+        if (busy || isAppAccessLocked()
+                || collectionResults.getVisibility() != View.VISIBLE) return;
+        final PopupMenu menu = readerMenu(anchor);
+        if (collectionQuestionMode) {
+            if (!canBuildCollectionWorksheet()) return;
+            addAction(menu, "Рабочий лист по вопросу: 2–5 книг", this::chooseLibraryQuestionWorksheet);
+        } else {
+            if (collectionBookCounts.isEmpty()) return;
+            addAction(menu, "Сводка совпадений по книгам", this::showCollectionComparison);
+            if (canCompareCollectionBooks()) {
+                addAction(menu, "Создать черновик сравнения книг", this::chooseComparisonBooks);
+            }
+        }
+        menu.show();
+    }
+
     private void showCollectionComparison() {
         if (busy || isAppAccessLocked() || collectionBookCounts.isEmpty()) return;
         final String[] rows = new String[collectionBookCounts.size()];
@@ -2501,11 +2524,9 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         collectionQuestionHits.clear();
         collectionQuestionMode = false;
         activeLibraryEvidenceQuestion = "";
-        libraryQuestionWorksheetButton.setEnabled(false);
         collectionAdapter.clear();
         collectionBookCounts.clear();
-        compareCollection.setEnabled(false);
-        compareBooks.setEnabled(false);
+        refreshCollectionTools();
         activeCollectionQuery = "";
         collectionPageIndex = 0;
         previousCollection.setEnabled(false);
@@ -2619,8 +2640,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             collectionQuestionHits.clear();
             collectionAdapter.clear();
             activeLibraryEvidenceQuestion = "";
-            libraryQuestionWorksheetButton.setEnabled(false);
             if (collectionQuery != null) collectionQuery.setText("");
+            refreshCollectionTools();
             collectionStatus.setText("Вопрос по библиотеке очищен при уходе в фон.");
         }
         super.onStop();
