@@ -102,15 +102,24 @@ public final class KnowledgeMarkdownMetadata {
                     foundTitle = true;
                 }
             }
-            Matcher match = wiki.reset(line);
-            while (match.find()) {
-                if ((++matches & 127) == 0) checkCancelled(cancelled);
-                addTarget(links, match.group(1));
+            // Every wiki match ends in "]]"; every inline match ends in
+            // ')' and contains "](". Do not repeatedly search an impossible
+            // suffix (e.g. a long run of unmatched opening brackets).
+            final int wikiEnd = line.lastIndexOf("]]") + 2;
+            if (wikiEnd >= 2) {
+                final Matcher match = wiki.reset(line).region(0, wikiEnd);
+                while (match.find()) {
+                    if ((++matches & 127) == 0) checkCancelled(cancelled);
+                    addTarget(links, match.group(1));
+                }
             }
-            match = inline.reset(line);
-            while (match.find()) {
-                if ((++matches & 127) == 0) checkCancelled(cancelled);
-                addTarget(links, match.group(1) != null ? match.group(1) : match.group(2));
+            final int inlineEnd = line.lastIndexOf(')') + 1;
+            if (inlineEnd > 0 && line.lastIndexOf("](", inlineEnd - 2) >= 0) {
+                final Matcher match = inline.reset(line).region(0, inlineEnd);
+                while (match.find()) {
+                    if ((++matches & 127) == 0) checkCancelled(cancelled);
+                    addTarget(links, match.group(1) != null ? match.group(1) : match.group(2));
+                }
             }
         }
         return new Parsed(title, links, markdown);

@@ -84,6 +84,25 @@ public class KnowledgeMarkdownMetadataTest {
     }
 
     @Test
+    public void impossibleLinkSuffixDoesNotDelayOrDiscardEarlierLinks() {
+        final char[] chars = new char[1900000];
+        Arrays.fill(chars, '[');
+        final String suffix = new String(chars);
+        final KnowledgeMarkdownMetadata.Parsed none =
+                KnowledgeMarkdownMetadata.parse("note.md", suffix);
+        assertTrue(none.possibleLinks.isEmpty());
+        final String text = "[[Wiki]] [x](Local.md) " + suffix;
+        final KnowledgeMarkdownMetadata.Parsed parsed =
+                KnowledgeMarkdownMetadata.parse("note.md", text);
+        assertEquals(Arrays.asList("wiki", "local"), parsed.possibleLinks);
+        assertSame(text, parsed.searchableText);
+        assertEquals(Arrays.asList("wiki", "with spaces", "named"),
+                KnowledgeMarkdownMetadata.parse("note.md",
+                        "[[Wiki#part|alias]] [x](<with spaces.md>) [y](named.md \"title\") ](")
+                        .possibleLinks);
+    }
+
+    @Test
     public void searchSyntaxCannotInjectFtsOperators() {
         assertEquals("\"hello\"* \"or\"* \"world\"*", KnowledgeMarkdownMetadata.ftsQuery("hello OR world"));
         assertEquals("\"drop\"* \"table\"*", KnowledgeMarkdownMetadata.ftsQuery("DROP; TABLE"));
