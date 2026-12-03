@@ -6,6 +6,7 @@ import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -20,6 +21,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -81,6 +83,8 @@ final class KnowledgeModelSettingsDialog {
     private AccessGuard accessGuard = () -> false;
     private Dialog manager;
     private AlertDialog managerInfo;
+    private final List<AlertDialog> childDialogs = new ArrayList<>();
+    private int dialogEpoch;
     private KnowledgeModelPolicy.Role currentRole = KnowledgeModelPolicy.Role.EMBEDDING;
     private final List<KnowledgeModelFiles.Entry> visibleEntries = new ArrayList<>();
     private final List<Button> roleActions = new ArrayList<>();
@@ -135,8 +139,55 @@ final class KnowledgeModelSettingsDialog {
     }
 
     void close() {
+        dialogEpoch++;
         if (manager != null) manager.dismiss();
         if (managerInfo != null) managerInfo.dismiss();
+        for (final AlertDialog child : new ArrayList<>(childDialogs)) child.dismiss();
+        childDialogs.clear();
+    }
+
+    /** All legacy confirmations are session-bound and closed with the workspace. */
+    private AlertDialog.Builder managedBuilder() {
+        final int epoch = dialogEpoch;
+        return new AlertDialog.Builder(context) {
+            private DialogInterface.OnClickListener guarded(final DialogInterface.OnClickListener action) {
+                if (action == null) return null;
+                return (dialog, which) -> {
+                    if (epoch == dialogEpoch && accessGuard.allowed()) action.onClick(dialog, which);
+                };
+            }
+
+            @Override public AlertDialog.Builder setPositiveButton(final int textId,
+                    final DialogInterface.OnClickListener listener) {
+                return super.setPositiveButton(textId, guarded(listener));
+            }
+
+            @Override public AlertDialog.Builder setNegativeButton(final int textId,
+                    final DialogInterface.OnClickListener listener) {
+                return super.setNegativeButton(textId, guarded(listener));
+            }
+
+            @Override public AlertDialog.Builder setNeutralButton(final int textId,
+                    final DialogInterface.OnClickListener listener) {
+                return super.setNeutralButton(textId, guarded(listener));
+            }
+
+            @Override public AlertDialog.Builder setItems(final CharSequence[] items,
+                    final DialogInterface.OnClickListener listener) {
+                return super.setItems(items, guarded(listener));
+            }
+
+            @Override public AlertDialog show() {
+                final AlertDialog dialog = create();
+                if (epoch != dialogEpoch || !accessGuard.allowed()) return dialog;
+                final Window window = dialog.getWindow();
+                if (window != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                childDialogs.add(dialog);
+                dialog.setOnDismissListener(dismissed -> childDialogs.remove(dialog));
+                dialog.show();
+                return dialog;
+            }
+        };
     }
 
     void show() {
@@ -329,7 +380,7 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void showOnnxDiagnostics() {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_onnx_diagnostics)
                 .setItems(new String[]{
                         context.getString(R.string.knowledge_models_onnx_smoke),
@@ -343,7 +394,7 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void confirmOnnxFdSmoke() {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_onnx_fd_smoke)
                 .setMessage(R.string.knowledge_models_onnx_fd_warning)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -353,7 +404,7 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void confirmSyntheticBenchmark(final KnowledgeModelPolicy.Role role) {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(roleName(role))
                 .setMessage(R.string.knowledge_models_synthetic_warning)
                 .setPositiveButton(R.string.knowledge_models_synthetic_confirm,
@@ -378,7 +429,7 @@ final class KnowledgeModelSettingsDialog {
         hash.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         hash.setHint(R.string.knowledge_models_download_sha_hint);
         fields.addView(hash);
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_download_url)
                 .setMessage(R.string.knowledge_models_download_url_info)
                 .setView(fields)
@@ -390,7 +441,7 @@ final class KnowledgeModelSettingsDialog {
                         if (!digest.isEmpty() && !digest.matches("[0-9a-f]{64}")) {
                             throw new IOException("Invalid checksum");
                         }
-                        new AlertDialog.Builder(context)
+                        managedBuilder()
                                 .setTitle(R.string.knowledge_models_download_review)
                                 .setMessage(context.getString(R.string.knowledge_models_download_confirm,
                                         source.uri.getHost(), source.filename,
@@ -404,7 +455,7 @@ final class KnowledgeModelSettingsDialog {
                                         showRole(role))
                                 .show();
                     } catch (IOException invalid) {
-                        new AlertDialog.Builder(context)
+                        managedBuilder()
                                 .setMessage(R.string.knowledge_models_download_bad_url)
                                 .setPositiveButton(android.R.string.ok, (error, button) ->
                                         showDownloadPrompt(role))
@@ -428,7 +479,7 @@ final class KnowledgeModelSettingsDialog {
                 downloader.start(role, url, expectedSha);
                 return;
             }
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setTitle(R.string.knowledge_models_resume_title)
                     .setMessage(context.getString(R.string.knowledge_models_resume_message,
                             filename, formatSize(saved)))
@@ -440,7 +491,7 @@ final class KnowledgeModelSettingsDialog {
                                     files.discardResume(expectedSha, filename);
                                     downloader.start(role, url, expectedSha);
                                 } catch (IOException invalid) {
-                                    new AlertDialog.Builder(context)
+                                    managedBuilder()
                                             .setMessage(R.string.knowledge_models_resume_failed)
                                             .setPositiveButton(android.R.string.ok, null)
                                             .show();
@@ -449,13 +500,38 @@ final class KnowledgeModelSettingsDialog {
                     .setNegativeButton(android.R.string.cancel, null)
                     .show();
         } catch (IOException invalid) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_resume_failed)
                     .setPositiveButton(android.R.string.ok, null).show();
         }
     }
 
     private void showDetails(final KnowledgeModelFiles.Entry entry) {
+        showDetails(entry, false);
+    }
+
+    private boolean stillInstalled(final KnowledgeModelFiles.Entry entry) {
+        try {
+            for (final KnowledgeModelFiles.Entry current : files.installed()) {
+                if (current.role == entry.role && current.sha256.equals(entry.sha256)
+                        && current.bytes == entry.bytes && current.format == entry.format) return true;
+            }
+        } catch (IOException unavailable) {
+            // Fail closed; do not act on stale metadata.
+        }
+        return false;
+    }
+
+    private void showDetails(final KnowledgeModelFiles.Entry entry, final boolean expanded) {
+        if (!accessGuard.allowed()) return;
+        close();
+        currentRole = entry.role;
+        if (!stillInstalled(entry)) {
+            showRole(entry.role);
+            managedBuilder().setMessage(R.string.knowledge_models_store_failed)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
         final String summary = context.getString(R.string.knowledge_models_details,
                 entry.name, formatSize(entry.bytes), entry.bytes, entry.format.name(),
                 entry.sha256);
@@ -490,20 +566,97 @@ final class KnowledgeModelSettingsDialog {
                 packageReport.schemaVersion, packageReport.sourceId,
                 packageReport.license, packageReport.engineCandidate, missing.toString());
         final String resources = resourceReport(entry, installed);
-        new AlertDialog.Builder(context)
-                .setTitle(roleName(entry.role))
-                .setMessage(summary + provenance + "\n\n" + packageFiles + "\n\n"
-                        + packageSummary + "\n\n" + resources + "\n\n"
-                        + context.getString(R.string.knowledge_models_imported_not_runnable))
-                .setPositiveButton(R.string.knowledge_models_select, (dialog, which) -> {
-                    preferences.edit().putString(entry.role.name(), entry.sha256).apply();
-                    showRole(entry.role);
-                })
-                .setNeutralButton(R.string.knowledge_models_package_manage,
-                        (dialog, which) -> showPackageActions(entry))
-                .setNegativeButton(R.string.knowledge_models_back, (dialog, which) ->
-                        showRole(entry.role))
-                .show();
+        final Dialog page = new Dialog(context, R.style.Theme_Dpks_Knowledge);
+        page.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        manager = page;
+        final LinearLayout outer = new LinearLayout(context);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(16), dp(8), dp(16), dp(8));
+        final LinearLayout top = new LinearLayout(context);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView title = new TextView(context);
+        title.setText(entry.name);
+        title.setTextSize(20);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        final Button back = new MaterialButton(context, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        back.setText(R.string.knowledge_models_back);
+        back.setMinHeight(dp(48));
+        back.setOnClickListener(view -> {
+            if (manager == page && accessGuard.allowed()) showRole(entry.role);
+        });
+        top.addView(back);
+        outer.addView(top);
+        final ScrollView scroll = new ScrollView(context);
+        final LinearLayout body = new LinearLayout(context);
+        body.setOrientation(LinearLayout.VERTICAL);
+        addDetailSection(body, R.string.knowledge_models_details_section, summary + provenance);
+        final boolean preferred = entry.sha256.equals(preferences.getString(entry.role.name(), ""));
+        final Button select = new MaterialButton(context);
+        select.setMinHeight(dp(48));
+        select.setText(preferred ? R.string.knowledge_models_preferred_now : R.string.knowledge_models_select);
+        select.setEnabled(!preferred);
+        select.setOnClickListener(view -> {
+            if (manager != page || !accessGuard.allowed() || !stillInstalled(entry)) return;
+            preferences.edit().putString(entry.role.name(), entry.sha256).apply();
+            showDetails(entry, expanded);
+        });
+        body.addView(select, new LinearLayout.LayoutParams(-1, -2));
+        addDetailSection(body, R.string.knowledge_models_package_manage,
+                packageFiles + "\n\n" + packageSummary);
+        addDetailSection(body, R.string.knowledge_models_resource_section, resources);
+        addDetailSection(body, R.string.knowledge_models_manager_info,
+                context.getString(R.string.knowledge_models_imported_not_runnable));
+        final LinearLayout actions = new LinearLayout(context);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        final Button disclosure = new MaterialButton(context, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        disclosure.setMinHeight(dp(48));
+        disclosure.setText(expanded ? R.string.knowledge_models_actions_hide : R.string.knowledge_models_actions_show);
+        actions.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        disclosure.setOnClickListener(view -> {
+            if (manager != page || !accessGuard.allowed()) return;
+            final boolean open = actions.getVisibility() != View.VISIBLE;
+            actions.setVisibility(open ? View.VISIBLE : View.GONE);
+            disclosure.setText(open ? R.string.knowledge_models_actions_hide : R.string.knowledge_models_actions_show);
+        });
+        body.addView(disclosure, new LinearLayout.LayoutParams(-1, -2));
+        addPackageActions(actions, page, entry);
+        body.addView(actions);
+        scroll.addView(body);
+        outer.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.setContentView(outer);
+        page.setOnDismissListener(dialog -> {
+            if (manager == page) manager = null;
+        });
+        page.setOnKeyListener((dialog, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK
+                    && event.getAction() == android.view.KeyEvent.ACTION_UP
+                    && manager == page && accessGuard.allowed()) {
+                showRole(entry.role);
+                return true;
+            }
+            return false;
+        });
+        final Window window = page.getWindow();
+        if (window != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page.show();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+    }
+
+    private void addDetailSection(final LinearLayout body, final int heading, final String content) {
+        final TextView label = new TextView(context);
+        label.setText(heading);
+        label.setTextSize(16);
+        label.setTypeface(null, android.graphics.Typeface.BOLD);
+        label.setPadding(0, dp(16), 0, dp(4));
+        body.addView(label);
+        final TextView text = new TextView(context);
+        text.setText(content);
+        text.setTextIsSelectable(true);
+        body.addView(text);
     }
 
     /** No file scan, inference or model download occurs when opening details. */
@@ -567,69 +720,63 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void showPackageActions(final KnowledgeModelFiles.Entry entry) {
+        showDetails(entry, true);
+    }
+
+    private void addDetailAction(final LinearLayout body, final Dialog page,
+                                 final KnowledgeModelFiles.Entry entry, final int label,
+                                 final Runnable action) {
+        final Button button = new MaterialButton(context, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        button.setText(label);
+        button.setMinHeight(dp(48));
+        button.setOnClickListener(view -> {
+            if (manager != page || !accessGuard.allowed() || !stillInstalled(entry)) return;
+            close(); // Existing Hub progress/cancellation and explicit consent remain reachable.
+            action.run();
+        });
+        body.addView(button, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addPackageActions(final LinearLayout body, final Dialog page,
+                                   final KnowledgeModelFiles.Entry entry) {
         final boolean onnx = entry.format == KnowledgeModelFiles.Format.ONNX_UNVERIFIED;
         final boolean cpuSession = onnx && KnowledgeOnnxCpuBackend.available();
         final boolean e5Qa = cpuSession && entry.role == KnowledgeModelPolicy.Role.EMBEDDING;
         final boolean e5Graph = onnx && entry.role == KnowledgeModelPolicy.Role.EMBEDDING;
-        final List<String> menu = new ArrayList<>();
-        menu.add(context.getString(R.string.knowledge_models_package_import));
-        menu.add(context.getString(R.string.knowledge_models_package_audit));
-        final int prepareIndex = onnx ? menu.size() : -1;
-        if (onnx) menu.add(context.getString(R.string.knowledge_models_onnx_prepare));
-        final int sessionIndex = cpuSession ? menu.size() : -1;
-        if (cpuSession) menu.add(context.getString(R.string.knowledge_models_onnx_session));
-        final int e5QaIndex = e5Qa ? menu.size() : -1;
-        if (e5Qa) menu.add(context.getString(R.string.knowledge_models_e5_qa));
-        final int e5GraphIndex = e5Graph ? menu.size() : -1;
-        if (e5Graph) menu.add(context.getString(R.string.knowledge_models_e5_graph));
-        // Show only for an exact known upstream E5 weight SHA. Unknown/custom
-        // E5 exports continue through the standard manual package workflow.
-        final int companionsIndex = KnowledgeModelCatalog.e5Companions(
-                entry.role, entry.sha256).isEmpty() ? -1 : menu.size();
-        if (companionsIndex >= 0) {
-            menu.add(context.getString(R.string.knowledge_models_e5_companions));
+        addDetailAction(body, page, entry, R.string.knowledge_models_package_import,
+                () -> packageImporter.pick(entry));
+        addDetailAction(body, page, entry, R.string.knowledge_models_package_audit,
+                () -> auditor.verify(entry));
+        if (onnx) addDetailAction(body, page, entry, R.string.knowledge_models_onnx_prepare,
+                () -> confirmPrepareOnnx(entry));
+        if (cpuSession) addDetailAction(body, page, entry, R.string.knowledge_models_onnx_session,
+                () -> confirmOnnxSession(entry));
+        if (e5Qa) addDetailAction(body, page, entry, R.string.knowledge_models_e5_qa,
+                () -> confirmE5Qa(entry));
+        if (e5Graph) addDetailAction(body, page, entry, R.string.knowledge_models_e5_graph,
+                () -> confirmE5Graph(entry));
+        final boolean knownE5 = !KnowledgeModelCatalog.e5Companions(entry.role, entry.sha256).isEmpty();
+        if (knownE5) {
+            addDetailAction(body, page, entry, R.string.knowledge_models_e5_companions,
+                    () -> showE5Companions(entry));
+            addDetailAction(body, page, entry, R.string.knowledge_models_e5_build_package,
+                    () -> confirmE5Build(entry));
+            if (cpuSession) addDetailAction(body, page, entry, R.string.knowledge_models_e5_fd_verify,
+                    () -> confirmE5FdVerify(entry));
+            if (KnowledgeE5LocalClient.available()) {
+                addDetailAction(body, page, entry, R.string.knowledge_models_e5_local_smoke,
+                        () -> confirmLocalE5Run(entry));
+            }
         }
-        final int buildE5Index = companionsIndex >= 0 ? menu.size() : -1;
-        if (buildE5Index >= 0) {
-            menu.add(context.getString(R.string.knowledge_models_e5_build_package));
-        }
-        final int verifyE5FdIndex = cpuSession && companionsIndex >= 0 ? menu.size() : -1;
-        if (verifyE5FdIndex >= 0) {
-            menu.add(context.getString(R.string.knowledge_models_e5_fd_verify));
-        }
-        final int realE5Index = KnowledgeE5LocalClient.available()
-                && companionsIndex >= 0 ? menu.size() : -1;
-        if (realE5Index >= 0) {
-            menu.add(context.getString(R.string.knowledge_models_e5_local_smoke));
-        }
-        final int removeIndex = menu.size();
-        menu.add(context.getString(R.string.knowledge_models_package_remove));
-        menu.add(context.getString(R.string.knowledge_models_delete));
-        final String[] actions = menu.toArray(new String[0]);
-        new AlertDialog.Builder(context)
-                .setTitle(R.string.knowledge_models_package_manage)
-                .setItems(actions, (dialog, which) -> {
-                    if (which == 0) packageImporter.pick(entry);
-                    else if (which == 1) auditor.verify(entry);
-                    else if (which == prepareIndex) confirmPrepareOnnx(entry);
-                    else if (which == sessionIndex) confirmOnnxSession(entry);
-                    else if (which == e5QaIndex) confirmE5Qa(entry);
-                    else if (which == e5GraphIndex) confirmE5Graph(entry);
-                    else if (which == companionsIndex) showE5Companions(entry);
-                    else if (which == buildE5Index) confirmE5Build(entry);
-                    else if (which == verifyE5FdIndex) confirmE5FdVerify(entry);
-                    else if (which == realE5Index) confirmLocalE5Run(entry);
-                    else if (which == removeIndex) confirmRemovePackage(entry);
-                    else confirmDelete(entry);
-                })
-                .setNeutralButton(R.string.knowledge_models_package_help, (dialog, which) ->
-                        new AlertDialog.Builder(context)
-                                .setMessage(R.string.knowledge_models_package_import_help)
-                                .setPositiveButton(android.R.string.ok, (help, close) ->
-                                        showPackageActions(entry)).show())
-                .setNegativeButton(R.string.knowledge_models_back, (dialog, which) ->
-                        showDetails(entry))
-                .show();
+        addDetailAction(body, page, entry, R.string.knowledge_models_package_help,
+                () -> managedBuilder().setMessage(R.string.knowledge_models_package_import_help)
+                        .setPositiveButton(android.R.string.ok, (help, which) ->
+                                showPackageActions(entry)).show());
+        addDetailAction(body, page, entry, R.string.knowledge_models_package_remove,
+                () -> confirmRemovePackage(entry));
+        addDetailAction(body, page, entry, R.string.knowledge_models_delete,
+                () -> confirmDelete(entry));
     }
 
     /** Exact real weights only, opt-in synthetic text, no vault or indexing. */
@@ -637,12 +784,12 @@ final class KnowledgeModelSettingsDialog {
         try {
             if (packages.installed(entry) == null) throw new IOException("Missing package");
         } catch (IOException unavailable) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_onnx_session_requires_package)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_e5_local_smoke)
                 .setMessage(R.string.knowledge_models_e5_local_smoke_warning)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -658,12 +805,12 @@ final class KnowledgeModelSettingsDialog {
             // after the user confirms, in the sender thread.
             if (packages.installed(entry) == null) throw new IOException("No E5 package");
         } catch (IOException invalid) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_onnx_session_requires_package)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_e5_fd_verify)
                 .setMessage(R.string.knowledge_models_e5_fd_verify_warning)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -676,18 +823,18 @@ final class KnowledgeModelSettingsDialog {
     private void confirmE5Build(final KnowledgeModelFiles.Entry entry) {
         try {
             if (packages.installed(entry) != null) {
-                new AlertDialog.Builder(context)
+                managedBuilder()
                         .setMessage(R.string.knowledge_models_e5_package_exists)
                         .setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
         } catch (IOException damaged) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_package_invalid)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_e5_build_package)
                 .setMessage(R.string.knowledge_models_e5_build_warning)
                 .setPositiveButton(R.string.knowledge_models_e5_build_package,
@@ -703,7 +850,7 @@ final class KnowledgeModelSettingsDialog {
         if (companions.isEmpty()) return;
         final String[] names = new String[companions.size()];
         for (int i = 0; i < names.length; i++) names[i] = companions.get(i).filename;
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_e5_companions)
                 .setMessage(R.string.knowledge_models_e5_companions_help)
                 .setItems(names, (dialog, which) ->
@@ -715,7 +862,7 @@ final class KnowledgeModelSettingsDialog {
 
     private void showE5CompanionDetails(final KnowledgeModelFiles.Entry entry,
                                         final KnowledgeModelCatalog.Companion companion) {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(companion.filename)
                 .setMessage(context.getString(R.string.knowledge_models_e5_companion_details,
                         companion.sourcePage, companion.expectedSha256))
@@ -725,7 +872,7 @@ final class KnowledgeModelSettingsDialog {
                                 context.startActivity(new Intent(Intent.ACTION_VIEW,
                                         Uri.parse(companion.sourcePage)));
                             } catch (RuntimeException unavailable) {
-                                new AlertDialog.Builder(context)
+                                managedBuilder()
                                         .setMessage(R.string.knowledge_models_no_browser)
                                         .setPositiveButton(android.R.string.ok, null).show();
                             }
@@ -752,12 +899,12 @@ final class KnowledgeModelSettingsDialog {
             // deferred to the user-approved background task.
             packages.e5Tokenizer(entry);
         } catch (IOException invalid) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_e5_qa_missing)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_e5_qa)
                 .setMessage(R.string.knowledge_models_e5_qa_warning)
                 .setPositiveButton(R.string.knowledge_models_e5_qa,
@@ -772,12 +919,12 @@ final class KnowledgeModelSettingsDialog {
             // The user-approved background action rehashes every byte.
             packages.e5Tokenizer(entry);
         } catch (IOException invalid) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_e5_qa_missing)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_e5_graph)
                 .setMessage(R.string.knowledge_models_e5_graph_warning)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -787,7 +934,7 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void confirmOnnxSmoke() {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_onnx_smoke)
                 .setMessage(R.string.knowledge_models_onnx_smoke_warning)
                 .setNegativeButton(android.R.string.cancel, null)
@@ -799,18 +946,18 @@ final class KnowledgeModelSettingsDialog {
     private void confirmOnnxSession(final KnowledgeModelFiles.Entry entry) {
         try {
             if (packages.installed(entry) == null) {
-                new AlertDialog.Builder(context)
+                managedBuilder()
                         .setMessage(R.string.knowledge_models_onnx_session_requires_package)
                         .setPositiveButton(android.R.string.ok, null).show();
                 return;
             }
         } catch (IOException invalid) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_onnx_session_requires_package)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_onnx_session)
                 .setMessage(context.getString(R.string.knowledge_models_onnx_session_warning,
                         entry.name, formatSize(entry.bytes)))
@@ -831,7 +978,7 @@ final class KnowledgeModelSettingsDialog {
             }
             final String required = formatSize(bytes);
             final String available = formatSize(context.getCacheDir().getUsableSpace());
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setTitle(R.string.knowledge_models_onnx_prepare)
                     .setMessage(context.getString(R.string.knowledge_models_onnx_prepare_warning,
                             required, available))
@@ -841,24 +988,25 @@ final class KnowledgeModelSettingsDialog {
                             (dialog, which) -> preparer.prepare(entry))
                     .show();
         } catch (IOException | ArithmeticException invalid) {
-            new AlertDialog.Builder(context)
+            managedBuilder()
                     .setMessage(R.string.knowledge_models_package_invalid)
                     .setPositiveButton(android.R.string.ok, null).show();
         }
     }
 
     private void confirmRemovePackage(final KnowledgeModelFiles.Entry entry) {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_package_remove)
                 .setMessage(R.string.knowledge_models_package_remove_warning)
                 .setNegativeButton(android.R.string.cancel, (dialog, which) ->
                         showPackageActions(entry))
                 .setPositiveButton(R.string.knowledge_models_package_remove, (dialog, which) -> {
+                    if (!stillInstalled(entry)) return;
                     try {
                         packages.forget(entry);
                         showDetails(entry);
                     } catch (IOException invalid) {
-                        new AlertDialog.Builder(context)
+                        managedBuilder()
                                 .setMessage(R.string.knowledge_models_package_invalid)
                                 .setPositiveButton(android.R.string.ok, null).show();
                     }
@@ -882,11 +1030,12 @@ final class KnowledgeModelSettingsDialog {
     }
 
     private void confirmDelete(final KnowledgeModelFiles.Entry entry) {
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_delete)
                 .setMessage(R.string.knowledge_models_delete_warning)
                 .setNegativeButton(android.R.string.cancel, (dialog, which) -> showDetails(entry))
                 .setPositiveButton(R.string.knowledge_models_delete, (dialog, which) -> {
+                    if (!stillInstalled(entry)) return;
                     try {
                         if (files.delete(entry)
                                 && entry.sha256.equals(preferences.getString(entry.role.name(), ""))) {
@@ -894,7 +1043,7 @@ final class KnowledgeModelSettingsDialog {
                         }
                         showRole(entry.role);
                     } catch (IOException error) {
-                        new AlertDialog.Builder(context)
+                        managedBuilder()
                                 .setMessage(R.string.knowledge_models_delete_failed)
                                 .setPositiveButton(android.R.string.ok, null).show();
                     }
@@ -912,7 +1061,7 @@ final class KnowledgeModelSettingsDialog {
             compared = KnowledgeModelComparison.forRole(role, files.installed(),
                     preferences.getString(role.name(), ""), freeBytes, availableRam);
         } catch (IOException unavailable) {
-            new AlertDialog.Builder(context).setMessage(R.string.knowledge_models_store_failed)
+            managedBuilder().setMessage(R.string.knowledge_models_store_failed)
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
@@ -932,7 +1081,7 @@ final class KnowledgeModelSettingsDialog {
             final KnowledgeModelPolicy.Candidate candidate = candidates.get(i);
             labels[compareOffset + curated.size() + i] = candidate.label + " · " + candidate.note;
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(R.string.knowledge_models_catalog)
                 .setMessage(R.string.knowledge_models_catalog_info)
                 .setItems(labels, (dialog, which) -> {
@@ -950,12 +1099,12 @@ final class KnowledgeModelSettingsDialog {
                         try {
                             context.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
                         } catch (RuntimeException unavailable) {
-                            new AlertDialog.Builder(context)
+                            managedBuilder()
                                     .setMessage(R.string.knowledge_models_no_browser)
                                     .setPositiveButton(android.R.string.ok, null).show();
                         }
                     } else {
-                        new AlertDialog.Builder(context)
+                        managedBuilder()
                                 .setMessage(R.string.knowledge_models_personalizer_pending)
                                 .setPositiveButton(android.R.string.ok, null).show();
                     }
@@ -1019,7 +1168,7 @@ final class KnowledgeModelSettingsDialog {
                     : curatedE5ResourceReport(row.artifact, memory);
             if (!e5Estimate.isEmpty()) report.append("\n").append(e5Estimate);
         }
-        new AlertDialog.Builder(context)
+        managedBuilder()
                 .setTitle(roleName(role))
                 .setMessage(report.toString())
                 .setPositiveButton(R.string.knowledge_models_back,
@@ -1044,7 +1193,7 @@ final class KnowledgeModelSettingsDialog {
                 + (lowSpace ? "\n\n" + context.getString(R.string.knowledge_models_space_warning) : "")
                 + (e5Estimate.isEmpty() ? "" : "\n\n" + e5Estimate)
                 + "\n\n" + context.getString(R.string.knowledge_models_imported_not_runnable);
-        final AlertDialog.Builder builder = new AlertDialog.Builder(context)
+        final AlertDialog.Builder builder = managedBuilder()
                 .setTitle(artifact.title)
                 .setMessage(message);
         if (row.installedEntry != null) {
@@ -1062,7 +1211,7 @@ final class KnowledgeModelSettingsDialog {
                                 context.startActivity(new Intent(Intent.ACTION_VIEW,
                                         Uri.parse(artifact.sourcePage)));
                             } catch (RuntimeException unavailable) {
-                                new AlertDialog.Builder(context)
+                                managedBuilder()
                                         .setMessage(R.string.knowledge_models_no_browser)
                                         .setPositiveButton(android.R.string.ok, null).show();
                             }
