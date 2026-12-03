@@ -1073,4 +1073,7 @@
     <string name="dpks_private_info">Storage and privacy information</string>
     <string name="dpks_private_shared">Switch to shared folder (Obsidian)</string>
     <string name="dpks_private_info_body">ZIP and folder imports use the system file picker (SAF). Original unencrypted files remain in place after import. Only text notes are supported in this mode. The knowledge index is disabled here so it does not store unencrypted text. Export uses the encrypted .dpksn format.</string>
+    <string name="knowledge_models_role_label">Model role</string>
+    <string name="knowledge_models_shelf_count">Installed variants: %1$d</string>
+    <string name="knowledge_models_manager_info">Model details and safety</string>
 </resources>

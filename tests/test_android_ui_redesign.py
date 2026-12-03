@@ -228,3 +228,53 @@ class RedesignTests(unittest.TestCase):
                          "settings", "info", "shared", "info_body"):
                 self.assertTrue(strings["dpks_private_" + name])
             self.assertIn(".dpksn", strings["dpks_private_info_body"])
+
+
+    def test_model_manager_single_workspace_preserves_roles_actions_and_hub_guards(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        source = (java / "KnowledgeModelSettingsDialog.java").read_text()
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        page = source.split("    void showRole(", 1)[1].split(
+            "    private int dp(", 1)[0]
+        self.assertIn("new Dialog(context, R.style.Theme_Dpks_Knowledge)", page)
+        self.assertIn("KnowledgeModelPolicy.Role.values()", page)
+        self.assertIn("new Spinner(context)", page)
+        self.assertIn("loadRole(roles[position])", page)
+        self.assertIn("new ListView(context)", page)
+        self.assertIn("list.addHeaderView(header, null, false)", page)
+        self.assertIn("position - list.getHeaderViewsCount()", page)
+        self.assertIn("preferences.edit().remove(currentRole.name()).apply()", page)
+        self.assertIn("showDetails(entry)", page)
+        self.assertIn("WindowManager.LayoutParams.FLAG_SECURE", page)
+        self.assertLess(page.index("window.addFlags("), page.index("page.show();"))
+        self.assertIn("ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT", page)
+        for action in ("importer.pick(currentRole)", "showCatalog(currentRole)",
+                       "showDownloadPrompt(currentRole)", "confirmSyntheticBenchmark(currentRole)",
+                       "this::showOnnxDiagnostics", "this::showManagerInfo"):
+            self.assertIn(action, page)
+        load = source.split("    private void loadRole(", 1)[1].split(
+            "    private void showManagerInfo()", 1)[0]
+        for invariant in ("files.installed()", "model.role == role",
+                          "preferences.getString(role.name()", "formatSize(model.bytes)",
+                          "selected.equals(model.sha256)", "knowledge_models_store_failed",
+                          "action.setEnabled(false)"):
+            self.assertIn(invariant, load)
+        actions = source.split("    private void addManagerAction(", 1)[1].split(
+            "    private void loadRole(", 1)[0]
+        self.assertIn("!accessGuard.allowed() || manager == null", actions)
+        self.assertLess(actions.index("close();"), actions.index("action.run();"))
+        self.assertIn("modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive", hub)
+        self.assertIn("&& !isAppAccessLocked() && !isFinishing() && !isDestroyed()", hub)
+        for lifecycle in ("onPause()", "onDestroy()"):
+            self.assertIn(lifecycle + " {\n        modelManagerForeground = false;\n"
+                          "        if (modelManager != null) modelManager.close();", hub)
+        for handler in ("pickModelFile", "pickModelPackage", "downloadModel", "auditModelPackage",
+                        "prepareOnnxFiles", "runOnnxCpuSmoke", "runOnnxFdSmoke",
+                        "runSyntheticModelBenchmark", "inspectOnnxCpuSession",
+                        "runE5TokenizerGoldenQa", "runE5OnnxMetadataCheck",
+                        "pickOfficialE5Companions", "verifyE5FdOnly", "runLocalE5Smoke"):
+            self.assertIn("this::" + handler, hub)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("role_label", "shelf_count", "manager_info"):
+                self.assertTrue(strings["knowledge_models_" + name])

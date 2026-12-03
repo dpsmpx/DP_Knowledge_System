@@ -1073,4 +1073,7 @@
     <string name="dpks_private_info">О хранении и защите</string>
     <string name="dpks_private_shared">Переключиться на общую папку (Obsidian)</string>
     <string name="dpks_private_info_body">ZIP и папка импортируются через системный выбор файлов (SAF). Открытые исходники после импорта остаются на месте. В этом режиме доступны текстовые заметки; интеграция с индексом знаний не включена, чтобы он не хранил открытый текст. Экспорт использует зашифрованный формат .dpksn.</string>
+    <string name="knowledge_models_role_label">Роль модели</string>
+    <string name="knowledge_models_shelf_count">Установлено вариантов: %1$d</string>
+    <string name="knowledge_models_manager_info">Сведения и ограничения</string>
 </resources>

@@ -2,6 +2,7 @@
 package net.gsantner.markor.knowledge;
 
 import android.app.ActivityManager;
+import android.app.Dialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -9,11 +10,23 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.text.InputType;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.Spinner;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.button.MaterialButton;
 
 import net.gsantner.markor.R;
 
@@ -28,6 +41,7 @@ import java.util.Locale;
  * known, pinned, fully audited E5 Small bundles in the DPKS preview flavor.
  */
 final class KnowledgeModelSettingsDialog {
+    interface AccessGuard { boolean allowed(); }
     interface ImportRequest { void pick(KnowledgeModelPolicy.Role role); }
     interface PackageRequest { void pick(KnowledgeModelFiles.Entry entry); }
     interface AuditRequest { void verify(KnowledgeModelFiles.Entry entry); }
@@ -64,6 +78,14 @@ final class KnowledgeModelSettingsDialog {
     private final BenchmarkRequest benchmarkRunner;
     private final DownloadRequest downloader;
     private final SharedPreferences preferences;
+    private AccessGuard accessGuard = () -> false;
+    private Dialog manager;
+    private AlertDialog managerInfo;
+    private KnowledgeModelPolicy.Role currentRole = KnowledgeModelPolicy.Role.EMBEDDING;
+    private final List<KnowledgeModelFiles.Entry> visibleEntries = new ArrayList<>();
+    private final List<Button> roleActions = new ArrayList<>();
+    private ArrayAdapter<String> modelRows;
+    private TextView shelfStatus;
 
     KnowledgeModelSettingsDialog(final Context activity, final KnowledgeModelFiles modelFiles,
                                  final KnowledgeModelPackageStore modelPackages,
@@ -108,22 +130,202 @@ final class KnowledgeModelSettingsDialog {
         }
     }
 
+    void setAccessGuard(final AccessGuard guard) {
+        accessGuard = guard;
+    }
+
+    void close() {
+        if (manager != null) manager.dismiss();
+        if (managerInfo != null) managerInfo.dismiss();
+    }
+
     void show() {
+        showRole(currentRole);
+    }
+
+    /** The shelf and all four role choices live in one full-screen workspace.
+     * Operations and detail/consent dialogs keep their original handlers. */
+    void showRole(final KnowledgeModelPolicy.Role role) {
+        if (!accessGuard.allowed()) return;
+        close();
+        currentRole = role;
+        final Dialog page = new Dialog(context, R.style.Theme_Dpks_Knowledge);
+        page.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        manager = page;
+        final LinearLayout outer = new LinearLayout(context);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setPadding(dp(16), dp(8), dp(16), dp(8));
+        final LinearLayout titleRow = new LinearLayout(context);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView title = new TextView(context);
+        title.setText(R.string.knowledge_models_title);
+        title.setTextSize(22);
+        titleRow.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final Button back = new MaterialButton(context, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        back.setText(R.string.knowledge_models_back);
+        back.setMinHeight(dp(48));
+        back.setOnClickListener(view -> close());
+        titleRow.addView(back);
+        outer.addView(titleRow);
+
+        final ListView list = new ListView(context);
+        final LinearLayout header = new LinearLayout(context);
+        header.setOrientation(LinearLayout.VERTICAL);
+        final TextView roleLabel = new TextView(context);
+        roleLabel.setText(R.string.knowledge_models_role_label);
+        header.addView(roleLabel);
         final KnowledgeModelPolicy.Role[] roles = KnowledgeModelPolicy.Role.values();
         final String[] titles = new String[roles.length];
-        for (int i = 0; i < titles.length; i++) {
-            titles[i] = roleName(roles[i]);
-        }
-        final AlertDialog.Builder builder = new AlertDialog.Builder(context)
-                .setTitle(R.string.knowledge_models_title)
-                .setMessage(R.string.knowledge_models_four_optional)
-                .setItems(titles, (dialog, which) -> showRole(roles[which]))
-                .setNegativeButton(android.R.string.cancel, null);
+        for (int i = 0; i < roles.length; i++) titles[i] = roleName(roles[i]);
+        final Spinner picker = new Spinner(context);
+        final ArrayAdapter<String> roleAdapter = new ArrayAdapter<>(context,
+                android.R.layout.simple_spinner_item, titles);
+        roleAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        picker.setAdapter(roleAdapter);
+        picker.setContentDescription(context.getString(R.string.knowledge_models_role_label));
+        picker.setMinimumHeight(dp(48));
+        picker.setSelection(role.ordinal());
+        header.addView(picker, new LinearLayout.LayoutParams(-1, -2));
+        final TextView intro = new TextView(context);
+        intro.setText(R.string.knowledge_models_four_optional);
+        intro.setPadding(0, dp(8), 0, dp(8));
+        header.addView(intro);
+
+        roleActions.clear();
+        final LinearLayout acquire = new LinearLayout(context);
+        acquire.setOrientation(LinearLayout.HORIZONTAL);
+        addManagerAction(acquire, R.string.knowledge_models_import,
+                () -> importer.pick(currentRole), true);
+        addManagerAction(acquire, R.string.knowledge_models_catalog,
+                () -> showCatalog(currentRole), true);
+        header.addView(acquire);
+        final LinearLayout tests = new LinearLayout(context);
+        tests.setOrientation(LinearLayout.HORIZONTAL);
+        addManagerAction(tests, R.string.knowledge_models_download_url,
+                () -> showDownloadPrompt(currentRole), true);
+        addManagerAction(tests, R.string.knowledge_models_synthetic_start,
+                () -> confirmSyntheticBenchmark(currentRole), true);
+        header.addView(tests);
+        final LinearLayout advanced = new LinearLayout(context);
+        advanced.setOrientation(LinearLayout.HORIZONTAL);
         if (KnowledgeOnnxCpuBackend.available()) {
-            builder.setNeutralButton(R.string.knowledge_models_onnx_diagnostics,
-                    (dialog, which) -> showOnnxDiagnostics());
+            addManagerAction(advanced, R.string.knowledge_models_onnx_diagnostics,
+                    this::showOnnxDiagnostics, false);
         }
-        builder.show();
+        addManagerAction(advanced, R.string.knowledge_models_manager_info,
+                this::showManagerInfo, false);
+        header.addView(advanced);
+        shelfStatus = new TextView(context);
+        shelfStatus.setTextSize(14);
+        shelfStatus.setPadding(0, dp(8), 0, dp(8));
+        shelfStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        header.addView(shelfStatus);
+        list.addHeaderView(header, null, false);
+        modelRows = new ArrayAdapter<>(context, android.R.layout.simple_list_item_1,
+                new ArrayList<>());
+        list.setAdapter(modelRows);
+        list.setOnItemClickListener((parent, view, position, id) -> {
+            if (manager != page || !accessGuard.allowed()) return;
+            final int item = position - list.getHeaderViewsCount();
+            if (item == 0 && modelRows.getCount() > 0) {
+                preferences.edit().remove(currentRole.name()).apply();
+                loadRole(currentRole);
+            } else if (item > 0 && item <= visibleEntries.size()) {
+                final KnowledgeModelFiles.Entry entry = visibleEntries.get(item - 1);
+                close();
+                showDetails(entry);
+            }
+        });
+        picker.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(final AdapterView<?> parent, final View view,
+                                                  final int position, final long id) {
+                if (manager == page && accessGuard.allowed()
+                        && position >= 0 && position < roles.length) loadRole(roles[position]);
+            }
+
+            @Override public void onNothingSelected(final AdapterView<?> parent) { }
+        });
+        outer.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        page.setContentView(outer);
+        page.setOnDismissListener(dialog -> {
+            if (manager == page) {
+                manager = null;
+                visibleEntries.clear();
+                roleActions.clear();
+                modelRows = null;
+                shelfStatus = null;
+            }
+        });
+        loadRole(role);
+        final Window window = page.getWindow();
+        if (window != null) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        page.show();
+        if (window != null) {
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+    }
+
+    private int dp(final int value) {
+        return (int) (value * context.getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private void addManagerAction(final LinearLayout row, final int label,
+                                  final Runnable action, final boolean requiresShelf) {
+        final Button button = new MaterialButton(context, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        button.setText(label);
+        button.setMinHeight(dp(48));
+        button.setOnClickListener(view -> {
+            if (!accessGuard.allowed() || manager == null) return;
+            close(); // Hub owns progress/cancel and the existing explicit consent dialogs.
+            action.run();
+        });
+        final LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
+        if (row.getChildCount() > 0) params.setMarginStart(dp(8));
+        row.addView(button, params);
+        if (requiresShelf) roleActions.add(button);
+    }
+
+    private void loadRole(final KnowledgeModelPolicy.Role role) {
+        if (!accessGuard.allowed() || modelRows == null) return;
+        currentRole = role;
+        visibleEntries.clear();
+        modelRows.clear();
+        try {
+            for (final KnowledgeModelFiles.Entry model : files.installed()) {
+                if (model.role == role) visibleEntries.add(model);
+            }
+        } catch (IOException unavailable) {
+            shelfStatus.setText(R.string.knowledge_models_store_failed);
+            for (final Button action : roleActions) action.setEnabled(false);
+            return;
+        }
+        for (final Button action : roleActions) action.setEnabled(true);
+        final String selected = preferences.getString(role.name(), "");
+        modelRows.add((selected.isEmpty() ? "✓ " : "")
+                + context.getString(R.string.knowledge_models_disabled));
+        for (final KnowledgeModelFiles.Entry model : visibleEntries) {
+            modelRows.add((selected.equals(model.sha256) ? "✓ " : "")
+                    + model.name + " · " + formatSize(model.bytes));
+        }
+        shelfStatus.setText(context.getString(R.string.knowledge_models_shelf_count,
+                visibleEntries.size()));
+    }
+
+    private void showManagerInfo() {
+        if (!accessGuard.allowed()) return;
+        final AlertDialog info = new AlertDialog.Builder(context)
+                .setTitle(R.string.knowledge_models_title)
+                .setMessage(R.string.knowledge_models_imported_not_runnable)
+                .setPositiveButton(R.string.knowledge_models_back, (dialog, which) -> show())
+                .create();
+        managerInfo = info;
+        info.setOnDismissListener(dialog -> {
+            if (managerInfo == info) managerInfo = null;
+        });
+        info.show();
     }
 
     private void showOnnxDiagnostics() {
@@ -147,51 +349,6 @@ final class KnowledgeModelSettingsDialog {
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_models_onnx_fd_smoke,
                         (dialog, which) -> fdSmokeTester.run())
-                .show();
-    }
-
-    void showRole(final KnowledgeModelPolicy.Role role) {
-        final List<KnowledgeModelFiles.Entry> entries = new ArrayList<>();
-        try {
-            for (final KnowledgeModelFiles.Entry model : files.installed()) {
-                if (model.role == role) entries.add(model);
-            }
-        } catch (IOException unavailable) {
-            new AlertDialog.Builder(context).setMessage(R.string.knowledge_models_store_failed)
-                    .setPositiveButton(android.R.string.ok, null).show();
-            return;
-        }
-        final String selected = preferences.getString(role.name(), "");
-        final String[] labels = new String[entries.size() + 3];
-        labels[0] = (selected.isEmpty() ? "✓ " : "")
-                + context.getString(R.string.knowledge_models_disabled);
-        for (int i = 0; i < entries.size(); i++) {
-            final KnowledgeModelFiles.Entry model = entries.get(i);
-            labels[i + 1] = (selected.equals(model.sha256) ? "✓ " : "")
-                    + model.name + " · " + formatSize(model.bytes);
-        }
-        labels[labels.length - 2] = context.getString(R.string.knowledge_models_download_url);
-        labels[labels.length - 1] = context.getString(R.string.knowledge_models_synthetic_start);
-        new AlertDialog.Builder(context)
-                .setTitle(roleName(role))
-                .setMessage(R.string.knowledge_models_imported_not_runnable)
-                .setItems(labels, (dialog, which) -> {
-                    if (which == 0) {
-                        preferences.edit().remove(role.name()).apply();
-                        showRole(role);
-                    } else if (which == labels.length - 2) {
-                        showDownloadPrompt(role);
-                    } else if (which == labels.length - 1) {
-                        confirmSyntheticBenchmark(role);
-                    } else {
-                        showDetails(entries.get(which - 1));
-                    }
-                })
-                .setPositiveButton(R.string.knowledge_models_import, (dialog, which) ->
-                        importer.pick(role))
-                .setNeutralButton(R.string.knowledge_models_catalog, (dialog, which) ->
-                        showCatalog(role))
-                .setNegativeButton(R.string.knowledge_models_back, (dialog, which) -> show())
                 .show();
     }
 
