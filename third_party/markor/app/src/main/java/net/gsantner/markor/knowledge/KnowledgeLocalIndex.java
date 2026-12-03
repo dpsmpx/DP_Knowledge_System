@@ -509,11 +509,13 @@ public final class KnowledgeLocalIndex {
         }
     }
 
-    /** Keyset pages bound Java-side memory. The caller owns the one sync transaction. */
+    /** Keyset pages bound Java-side memory and SQLite bind variables.
+     * The caller owns the one sync transaction.
+     */
     private static int removeStaleRows(final SQLiteDatabase db, final String generation,
                                        final KnowledgeVaultScanner.Cancellation cancellation)
             throws InterruptedIOException {
-        final long[] ids = new long[RECONCILE_PAGE_SIZE];
+        final String[] ids = new String[RECONCILE_PAGE_SIZE];
         final String[] paths = new String[RECONCILE_PAGE_SIZE];
         // notes.id is an AUTOINCREMENT primary key; generated IDs are positive.
         long lastId = 0;
@@ -526,26 +528,38 @@ public final class KnowledgeLocalIndex {
                     new String[]{generation, Long.toString(lastId),
                             Integer.toString(RECONCILE_PAGE_SIZE)})) {
                 while (c.moveToNext()) {
-                    ids[size] = c.getLong(0);
+                    checkCancelled(cancellation);
+                    lastId = c.getLong(0);
+                    ids[size] = Long.toString(lastId);
                     paths[size] = c.getString(1);
                     size++;
                 }
             }
             if (size == 0) return removed;
-            // Do not mutate tables while the selection cursor is open.
+            // Keep at most 256 bind variables per statement, below SQLite's
+            // older 999-variable limit. The cursor is closed before mutation.
+            final StringBuilder clause = new StringBuilder(" IN (");
             for (int i = 0; i < size; i++) {
-                checkCancelled(cancellation);
-                db.execSQL("DELETE FROM documents_fts WHERE docid=?", new Object[]{ids[i]});
-                final String[] path = {paths[i]};
-                db.delete("links", "source_path=?", path);
-                db.delete("embedding_lsh", "path=?", path);
-                db.delete("embedding_chunks", "path=?", path);
-                db.delete("embedding_notes", "path=?", path);
-                db.delete("notes", "id=?", new String[]{Long.toString(ids[i])});
-                lastId = ids[i];
-                paths[i] = null;
-                removed++;
+                if (i > 0) clause.append(',');
+                clause.append('?');
             }
+            final String in = clause.append(')').toString();
+            final String[] pageIds = size == ids.length ? ids : java.util.Arrays.copyOf(ids, size);
+            final String[] pagePaths = size == paths.length ? paths : java.util.Arrays.copyOf(paths, size);
+            checkCancelled(cancellation);
+            db.delete("documents_fts", "docid" + in, pageIds);
+            checkCancelled(cancellation);
+            db.delete("links", "source_path" + in, pagePaths);
+            checkCancelled(cancellation);
+            db.delete("embedding_lsh", "path" + in, pagePaths);
+            checkCancelled(cancellation);
+            db.delete("embedding_chunks", "path" + in, pagePaths);
+            checkCancelled(cancellation);
+            db.delete("embedding_notes", "path" + in, pagePaths);
+            checkCancelled(cancellation);
+            db.delete("notes", "id" + in, pageIds);
+            removed += size;
+            java.util.Arrays.fill(paths, 0, size, null);
         }
     }
 

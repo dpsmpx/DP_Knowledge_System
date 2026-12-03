@@ -117,9 +117,22 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
                     staleText.getBytes(StandardCharsets.UTF_8));
             index.beginEmbedding(embeddingSource.getName(), embeddingSource.lastModified(),
                     embeddingSource.length(), "synthetic-model", 1, false, seal);
+            final float[][] vector = {{1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f}};
+            index.appendEmbeddingBatch(embeddingSource.getName(), embeddingSource.lastModified(),
+                    embeddingSource.length(), "synthetic-model",
+                    KnowledgeEmbeddingChunks.fromNote(staleText), 0, vector, seal);
+            final byte[] retainedSeal = KnowledgeLlmEvidence.rawSha256(
+                    retainedText.getBytes(StandardCharsets.UTF_8));
+            index.beginEmbedding(retained.getName(), retained.lastModified(), retained.length(),
+                    "synthetic-model", 1, false, retainedSeal);
+            index.appendEmbeddingBatch(retained.getName(), retained.lastModified(), retained.length(),
+                    "synthetic-model", KnowledgeEmbeddingChunks.fromNote(retainedText),
+                    0, vector, retainedSeal);
             final KnowledgeLocalIndex.IndexHealth before = index.healthReport();
             assertEquals(staleCount, before.links);
-            assertEquals(1, before.embeddedNotes);
+            assertEquals(2, before.embeddedNotes);
+            assertEquals(2, before.embeddedChunks);
+            assertEquals(2 * KnowledgeEmbeddingLsh.TABLES, before.lshRows);
 
             // Delete only synthetic source fixtures, then reconcile their projections.
             for (final File f : stale) assertTrue(f.delete());
@@ -137,6 +150,8 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             assertEquals(before.textRows, rolledBack.textRows);
             assertEquals(before.links, rolledBack.links);
             assertEquals(before.embeddedNotes, rolledBack.embeddedNotes);
+            assertEquals(before.embeddedChunks, rolledBack.embeddedChunks);
+            assertEquals(before.lshRows, rolledBack.lshRows);
             assertEquals(before.lastScanMillis, rolledBack.lastScanMillis);
             assertEquals(before.lastScanCount, rolledBack.lastScanCount);
             assertEquals(0, rolledBack.unverifiedSources);
@@ -149,7 +164,9 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             assertEquals(1, after.sources);
             assertEquals(1, after.textRows);
             assertEquals(0, after.links);
-            assertEquals(0, after.embeddedNotes);
+            assertEquals(1, after.embeddedNotes);
+            assertEquals(1, after.embeddedChunks);
+            assertEquals(KnowledgeEmbeddingLsh.TABLES, after.lshRows);
             assertTrue(after.isStructurallyHealthy());
             assertTrue(index.search("obsoleteword", 8).isEmpty());
             assertEquals(1, index.search("keepword", 8).size());
