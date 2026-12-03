@@ -430,13 +430,13 @@ class RedesignTests(unittest.TestCase):
 
     def test_decision_review_essential_evidence_stays_visible_and_actions_are_anchored(self):
         layout = xml("res/layout/knowledge__decision_detail.xml")
-        views = {e.get(ANDROID + "id", "").removeprefix("@+id/"): e
-                 for e in layout.iter() if e.get(ANDROID + "id")}
+        views = {e.get(A + "id", "").removeprefix("@+id/"): e
+                 for e in layout.iter() if e.get(A + "id")}
         def contains(parent, child):
             return views[child] in list(views[parent].iter())
         scroll = views["knowledge_decision_detail_scroll"]
-        self.assertEqual("0dp", scroll.get(ANDROID + "layout_height"))
-        self.assertEqual("1", scroll.get(ANDROID + "layout_weight"))
+        self.assertEqual("0dp", scroll.get(A + "layout_height"))
+        self.assertEqual("1", scroll.get(A + "layout_weight"))
         for name in ("source", "interpretation", "conflicts"):
             node = "knowledge_decision_detail_" + name
             self.assertTrue(contains("knowledge_decision_detail_scroll", node))
@@ -449,14 +449,14 @@ class RedesignTests(unittest.TestCase):
                                  "knowledge_decision_detail_history"))
         for name in ("evidence", "history"):
             self.assertEqual("gone", views["knowledge_decision_" + name + "_panel"].get(
-                ANDROID + "visibility"))
+                A + "visibility"))
             self.assertEqual("false", views["knowledge_decision_" + name + "_toggle"].get(
-                ANDROID + "enabled"))
+                A + "enabled"))
         for action in ("review_action", "manage_action"):
             node = "knowledge_decision_" + action
             self.assertTrue(contains("knowledge_decision_action_bar", node))
             self.assertFalse(contains("knowledge_decision_detail_scroll", node))
-            self.assertEqual("48dp", views[node].get(ANDROID + "minHeight"))
+            self.assertEqual("48dp", views[node].get(A + "minHeight"))
         self.assertFalse(contains("knowledge_decision_detail_scroll", "knowledge_decision_action_bar"))
 
     def test_decision_detail_clears_old_content_and_checks_generation_before_actions(self):
