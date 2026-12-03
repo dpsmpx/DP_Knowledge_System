@@ -41,6 +41,24 @@ public class KnowledgeVaultScannerTest {
     }
 
     @Test
+    public void emptyAndPartialSnapshotsRetainCanonicalRootIdentity() throws Exception {
+        final File root = temporaryFolder.newFolder("vault");
+        final File other = temporaryFolder.newFolder("other");
+        final File alias = new File(other, "alias");
+        Files.createSymbolicLink(alias.toPath(), root.toPath());
+        final KnowledgeVaultScanner.Snapshot empty = KnowledgeVaultScanner.scan(alias, 1, null);
+        assertTrue(empty.notes.isEmpty());
+        assertTrue(empty.belongsToCanonicalRoot(root.getCanonicalPath()));
+        assertFalse(empty.belongsToCanonicalRoot(other.getCanonicalPath()));
+        Files.write(new File(root, "first.md").toPath(), Arrays.asList("first"));
+        Files.write(new File(root, "second.md").toPath(), Arrays.asList("second"));
+        final KnowledgeVaultScanner.Snapshot partial = KnowledgeVaultScanner.scan(root, 1, null);
+        assertTrue(partial.truncated);
+        assertTrue(partial.belongsToCanonicalRoot(alias.getCanonicalPath()));
+        assertFalse(partial.belongsToCanonicalRoot(other.getCanonicalPath()));
+    }
+
+    @Test
     public void skipsHiddenVaultMetadata() throws Exception {
         final File root = temporaryFolder.newFolder("vault");
         final File hidden = new File(root, ".obsidian");

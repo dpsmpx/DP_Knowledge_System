@@ -55,10 +55,19 @@ public final class KnowledgeVaultScanner {
         public final int unreadableDirectories;
         public final boolean truncated;
 
-        private Snapshot(final List<Note> notes, final int unreadableDirectories, final boolean truncated) {
+        // In-memory only: bind even an empty or partial scan to its selected root.
+        private final String canonicalRoot;
+
+        private Snapshot(final String canonicalRoot, final List<Note> notes,
+                         final int unreadableDirectories, final boolean truncated) {
+            this.canonicalRoot = canonicalRoot;
             this.notes = Collections.unmodifiableList(notes);
             this.unreadableDirectories = unreadableDirectories;
             this.truncated = truncated;
+        }
+
+        boolean belongsToCanonicalRoot(final String path) {
+            return canonicalRoot.equals(path);
         }
     }
 
@@ -169,7 +178,7 @@ public final class KnowledgeVaultScanner {
         if (progress != null) {
             progress.onProgress(notes.size(), inspectedDirectories);
         }
-        return new Snapshot(notes, unreadable, truncated);
+        return new Snapshot(root.getPath(), notes, unreadable, truncated);
     }
 
     private static boolean isInsideRoot(final String root, final String prefix, final String path) {

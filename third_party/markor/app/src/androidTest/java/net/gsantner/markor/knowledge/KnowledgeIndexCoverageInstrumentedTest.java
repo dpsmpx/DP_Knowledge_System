@@ -9,6 +9,7 @@ import org.junit.runner.RunWith;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
@@ -206,6 +207,64 @@ public final class KnowledgeIndexCoverageInstrumentedTest {
             SQLiteDatabase.deleteDatabase(database);
             note.delete();
             vault.delete();
+            sandbox.delete();
+        }
+    }
+
+    @Test public void rejectsForeignSnapshotAndPostScanSymlinkReplacement() throws Exception {
+        final Context context = getInstrumentation().getTargetContext();
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        assertTrue(sandbox.mkdir());
+        final File vault = new File(sandbox, "vault");
+        final File other = new File(sandbox, "other");
+        final File database = new File(sandbox, "qa-index.sqlite");
+        final File note = new File(vault, "note.md");
+        final File external = new File(other, "external.md");
+        try {
+            assertTrue(vault.mkdir());
+            assertTrue(other.mkdir());
+            write(note, "# Old\noldword");
+            final KnowledgeLocalIndex index = new KnowledgeLocalIndex(database);
+            assertEquals(1, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null).indexed);
+            final KnowledgeVaultScanner.Snapshot foreign = KnowledgeVaultScanner.scan(other, 10, null);
+            try {
+                index.synchronize(vault, foreign, null);
+                fail("A foreign empty snapshot must not clear the current index");
+            } catch (IOException expected) {
+                assertEquals("Notebook changed during indexing; retry scan", expected.getMessage());
+            }
+            assertEquals(1, index.search("oldword", 8).size());
+
+            write(note, "# New\nnewword!");
+            write(external, "# Ext\nextword!");
+            assertEquals(note.length(), external.length());
+            assertTrue(external.setLastModified(note.lastModified()));
+            assertEquals(note.lastModified(), external.lastModified());
+            final KnowledgeVaultScanner.Snapshot changed = KnowledgeVaultScanner.scan(vault, 10, null);
+            assertTrue(note.delete());
+            android.system.Os.symlink(external.getAbsolutePath(), note.getAbsolutePath());
+            try {
+                index.synchronize(vault, changed, null);
+                fail("A post-scan external symlink must not be indexed");
+            } catch (IOException expected) {
+                assertEquals("Source changed during indexing; retry scan", expected.getMessage());
+            }
+            assertEquals(1, index.search("oldword", 8).size());
+            assertTrue(index.search("extword", 8).isEmpty());
+            assertTrue(note.delete());
+            write(note, "# New\nnewword!");
+            assertEquals(1, index.synchronize(vault,
+                    KnowledgeVaultScanner.scan(vault, 10, null), null).indexed);
+            assertTrue(index.search("oldword", 8).isEmpty());
+            assertEquals(1, index.search("newword", 8).size());
+            assertTrue(index.search("extword", 8).isEmpty());
+        } finally {
+            SQLiteDatabase.deleteDatabase(database);
+            note.delete();
+            external.delete();
+            vault.delete();
+            other.delete();
             sandbox.delete();
         }
     }

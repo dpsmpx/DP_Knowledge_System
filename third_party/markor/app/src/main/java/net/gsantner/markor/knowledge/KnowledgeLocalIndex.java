@@ -332,6 +332,9 @@ public final class KnowledgeLocalIndex {
                                                 final Progress progress)
             throws IOException {
         final String canonicalRoot = root.getCanonicalPath();
+        if (!snapshot.belongsToCanonicalRoot(canonicalRoot) || !root.isDirectory()) {
+            throw new IOException("Notebook changed during indexing; retry scan");
+        }
         final String generation = UUID.randomUUID().toString();
         final SQLiteDatabase db = open();
         int indexed = 0;
@@ -361,6 +364,7 @@ public final class KnowledgeLocalIndex {
                 if (progress != null && (processed % 512 == 0
                         || processed == snapshot.notes.size())) {
                     progress.onProgress(processed, snapshot.notes.size());
+                    checkNoteUnchanged(note);
                 }
                 final long existingId;
                 final long existingModified;
@@ -1576,7 +1580,11 @@ public final class KnowledgeLocalIndex {
     /** A disappearing or externally edited file cannot confirm a stale snapshot. */
     private static void checkNoteUnchanged(final KnowledgeVaultScanner.Note note)
             throws IOException {
-        if (!note.file.isFile() || note.file.length() != note.sizeBytes
+        // The scanner stores canonical files, not their original aliases.
+        // Recheck identity as well as size/mtime: a replacement symlink may
+        // point to an external or hidden file with identical metadata.
+        if (!note.file.getPath().equals(note.file.getCanonicalPath())
+                || !note.file.isFile() || note.file.length() != note.sizeBytes
                 || note.file.lastModified() != note.modifiedAtMillis) {
             throw new IOException("Source changed during indexing; retry scan");
         }
