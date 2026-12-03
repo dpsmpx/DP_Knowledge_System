@@ -101,4 +101,90 @@ public class KnowledgeWorkspaceSessionTest {
             assertTrue(entry.isDirectory());
         }
     }
+
+    @Test public void coordinatedActivationAndOperationCheckSelectionInsideMonitor() throws Exception {
+        final File base = temp.newFolder("private");
+        final File root = temp.newFolder("root");
+        final KnowledgeWorkspaceSession.RootSelection selected = () -> {
+            assertTrue(Thread.holdsLock(KnowledgeWorkspaceOperations.LOCK));
+            return root;
+        };
+        final KnowledgeWorkspaceSession session =
+                KnowledgeWorkspaceSession.openSelected(base, root, selected);
+        final String result = session.withPath(selected, path -> {
+            assertTrue(Thread.holdsLock(KnowledgeWorkspaceOperations.LOCK));
+            assertFalse(new File(path).exists());
+            return path;
+        });
+        assertEquals(session.requirePath(root), result);
+        assertEquals(0, base.list().length);
+    }
+
+    @Test public void queuedSelectionChangeNeverInvokesOperation() throws Exception {
+        final File base = temp.newFolder("private");
+        final File a = temp.newFolder("a");
+        final File b = temp.newFolder("b");
+        final java.util.concurrent.atomic.AtomicReference<File> selected =
+                new java.util.concurrent.atomic.AtomicReference<>(a);
+        final KnowledgeWorkspaceSession session =
+                KnowledgeWorkspaceSession.openSelected(base, a, selected::get);
+        final java.util.concurrent.ExecutorService worker =
+                java.util.concurrent.Executors.newSingleThreadExecutor();
+        try {
+            final java.util.concurrent.Future<Boolean> result;
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                result = worker.submit(() -> {
+                    try {
+                        session.withPath(selected::get, path -> {
+                            fail("Stale operation must never execute");
+                            return path;
+                        });
+                        return false;
+                    } catch (IOException expected) {
+                        return true;
+                    }
+                });
+                selected.set(b);
+            }
+            assertTrue(result.get(5, java.util.concurrent.TimeUnit.SECONDS));
+            refuses(() -> KnowledgeWorkspaceSession.openSelected(base, a, selected::get));
+            assertEquals(0, base.list().length);
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    @Test public void changedAuthorityBlocksCoordinatedOperation() throws Exception {
+        final File base = temp.newFolder("private");
+        final File root = temp.newFolder("root");
+        final KnowledgeWorkspaceSession session =
+                KnowledgeWorkspaceSession.openSelected(base, root, () -> root);
+        final File namespaces = new File(base, KnowledgeWorkspaceRoute.NAMESPACES);
+        assertTrue(namespaces.mkdir());
+        final File pending = new File(namespaces, KnowledgeWorkspaceRoute.rootKey(root)
+                + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+        assertTrue(pending.createNewFile());
+        refuses(() -> session.withPath(() -> root, path -> {
+            fail("Pending restore must never grant normal workspace access");
+            return path;
+        }));
+        assertTrue(pending.isFile());
+    }
+
+    @Test public void operationFailurePropagatesAndReleasesMonitor() throws Exception {
+        final File base = temp.newFolder("private");
+        final File root = temp.newFolder("root");
+        final KnowledgeWorkspaceSession session =
+                KnowledgeWorkspaceSession.openSelected(base, root, () -> root);
+        final IllegalStateException failure = new IllegalStateException("synthetic");
+        try {
+            session.withPath(() -> root, path -> { throw failure; });
+            fail("Operation failure must propagate");
+        } catch (IllegalStateException actual) {
+            assertSame(failure, actual);
+        }
+        assertFalse(Thread.holdsLock(KnowledgeWorkspaceOperations.LOCK));
+        assertEquals(session.requirePath(root), session.withPath(() -> root, path -> path));
+    }
+
 }

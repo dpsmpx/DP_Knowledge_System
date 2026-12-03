@@ -800,3 +800,26 @@ and resource parity. Device SAF and lifecycle QA remain outstanding.
 Next priority: switch all Hub/editor routes together with explicit owner
 binding and stale-session protection, then enable coordinated restore and
 finish. No main merge or release; CI pending.
+
+## Slice 6c.3b.2b.4b.1 — Worker-only pinned workspace operation gate
+
+Added coordinated activation and synchronous operation entry points to the
+immutable workspace session. The caller supplies the previously captured
+canonical root and a live selection reader. Both are checked inside the
+existing process-wide operation monitor; the path is revalidated only
+after acquiring that monitor and remains pinned for the entire callback.
+The callback must never retain the path or dispatch delayed work. The
+monitor is reentrant for synchronous bridge calls. Changed selected root,
+legacy authority or pending restore refuse access before invoking a
+callback. No owner marker, workspace, journal or note is created by the
+gate itself.
+
+Four JVM regressions cover monitor ownership, queued stale selection,
+pending restore and exception propagation/release. This is a prerequisite
+for replacing the raw String workspace parameters in Hub, editor and
+specialized review dialogs. No production route is switched yet: root
+preference writers and direct filesystem journal access are not coordinated
+by this gate; a concurrent preference change during a callback cannot
+undo a committed write to the original workspace. Explicit owner UI and
+complete call-site conversion must precede activation. No main merge,
+release or physical QA. CI pending.

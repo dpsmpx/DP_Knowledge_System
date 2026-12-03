@@ -5,9 +5,17 @@ import java.io.File;
 import java.io.IOException;
 
 /** Immutable route for one selected vault. Never follow a changed route.
- * Checks are cooperative, not a lock around bridge execution. Activation and
- * confirmation must still be serialized before production integration. */
+ * Worker-only coordinated entry points check the selected root and authority
+ * under the same process monitor as the Python bridge and migration. */
 final class KnowledgeWorkspaceSession {
+    interface RootSelection {
+        File current();
+    }
+
+    interface Operation<T, E extends Exception> {
+        T run(String workspace) throws E;
+    }
+
     private final File base;
     private final File root;
     private final File workspace;
@@ -29,6 +37,32 @@ final class KnowledgeWorkspaceSession {
         final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(base, root);
         if (route.workspace == null) throw new IOException("Workspace route unavailable");
         return new KnowledgeWorkspaceSession(base, root, route);
+    }
+
+    /** The caller supplies its previously captured canonical root, not a new
+     * selection obtained after a queued operation starts. No directory writes. */
+    static KnowledgeWorkspaceSession openSelected(final File privateDirectory,
+            final File expectedRoot, final RootSelection selection) throws IOException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            if (selection == null || !KnowledgeVaultBinding.matches(expectedRoot, selection.current())) {
+                throw new IOException("Selected vault changed before activation");
+            }
+            return open(privateDirectory, expectedRoot);
+        }
+    }
+
+    /** Revalidate after waiting for the shared monitor, then keep the monitor
+     * through the complete synchronous operation. The callback must not retain
+     * the path or enqueue another task. A preference change during the call
+     * does not roll back an already committed write to the pinned workspace. */
+    <T, E extends Exception> T withPath(final RootSelection selection,
+            final Operation<T, E> operation) throws IOException, E {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            if (selection == null || operation == null) {
+                throw new IOException("Workspace operation unavailable");
+            }
+            return operation.run(requirePath(selection.current()));
+        }
     }
 
     String requirePath(final File currentRoot) throws IOException {
