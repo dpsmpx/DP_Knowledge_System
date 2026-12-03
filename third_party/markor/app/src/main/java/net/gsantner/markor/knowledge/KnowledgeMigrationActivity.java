@@ -60,6 +60,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private char[] pendingPortableExportKey;
     private Uri pendingPortableExportUri;
     private volatile boolean portableExportActive;
+    private Uri pendingPortableRestoreUri;
+    private boolean portableRestoreSession;
 
     @Override
     protected void onCreate(@Nullable final Bundle state) {
@@ -296,7 +298,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             requestPassword(false, key -> inspectImport(uri, key));
         } else if (requestCode == DESTINATION_TREE && verified != null) {
             if (KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
-                previewPortableRestore(uri);
+                pendingPortableRestoreUri = uri;
+                startPortableRestoreIfReady();
             } else {
                 previewRestore(uri);
             }
@@ -433,10 +436,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         }, failure -> noticeFailure("Импорт отклонён: архив повреждён или пароль неверен"));
     }
 
-    /** This is a diagnostic route, not a partial install of a mixed archive.
-     * Keep every v2 entry out of the v1 restore path until all workspace
-     * readers/writers and the full migration mapping have been switched.
-     */
+    /** V2 stays separate from the legacy restore path; root selection is read-only. */
     private void preparePortablePreview(final KnowledgeMigrationPackage.Verified stage) {
         final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         execute(getString(R.string.knowledge_portable_checking), () -> {
@@ -446,18 +446,18 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch);
             return new String[]{key, root.getAbsolutePath()};
         }, root -> {
-            if (verified != stage || isAppAccessLocked()
+            if (verified != stage || isAppAccessLocked() || !ownerForeground
                     || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
                 releaseStage();
                 return;
             }
-            new AlertDialog.Builder(this)
+            ownerDialog = new AlertDialog.Builder(this)
                     .setTitle(R.string.knowledge_portable_preview_title)
                     .setMessage(getString(R.string.knowledge_portable_choose_root, root[1]))
                     .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
                     .setOnCancelListener(d -> releaseStage())
                     .setPositiveButton(R.string.knowledge_portable_choose_folder, (d, w) -> {
-                        if (verified != stage || busy || isAppAccessLocked()) return;
+                        if (verified != stage || busy || isAppAccessLocked() || !ownerForeground) return;
                         if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
                             releaseStage();
                             noticeFailure(getString(R.string.knowledge_portable_preview_failed));
@@ -476,51 +476,175 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         });
     }
 
+    /** SAF results may be delivered before onResume. Never start a write approval
+     * flow until the activity is foreground, and never carry approval across pause. */
+    private void startPortableRestoreIfReady() {
+        if (!ownerForeground || pendingPortableRestoreUri == null || busy) return;
+        final Uri destination = pendingPortableRestoreUri;
+        pendingPortableRestoreUri = null;
+        previewPortableRestore(destination);
+    }
+
     private void previewPortableRestore(final Uri destination) {
         final KnowledgeMigrationPackage.Verified stage = verified;
         final String rootKey = portableRootKey;
         final long expectedEpoch = portableRootEpoch;
-        if (stage == null || rootKey == null || busy || isAppAccessLocked()
-                || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
+        final int request = ownerRequest.incrementAndGet();
+        if (stage == null || rootKey == null || busy || !ownerCurrent(request, expectedEpoch)) {
             releaseStage();
             return;
         }
-        execute(getString(R.string.knowledge_portable_checking),
-                () -> KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch),
-                result -> {
-                    releaseStage();
-                    if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
-                        noticeFailure(getString(R.string.knowledge_portable_preview_failed));
-                        return;
-                    }
-                    final String detail = getString(R.string.knowledge_portable_preview_ready, result.count)
-                            + "\n\n" + getString(R.string.knowledge_portable_notebook_plan,
-                                    result.notebook.missing, result.notebook.identical, result.notebook.conflicts)
-                            + "\n\n" + getString(R.string.knowledge_portable_private_plan,
-                                    result.privateData.missing, result.privateData.identical, result.privateData.conflicts,
-                                    result.privateData.databaseFiles, result.privateData.settingsGroups,
-                                    result.privateData.settingsEntries)
-                            + "\n\n" + getString(R.string.knowledge_portable_restore_policy,
-                                    result.privateData.portableSettingsEntries, result.privateData.deferredSettingsEntries,
-                                    result.privateData.databaseFiles)
-                            + "\n\n" + getString(R.string.knowledge_portable_sources,
-                                    result.sources.matching, result.sources.changed, result.sources.missing,
-                                    result.sources.unverified, result.sources.nonVault);
-                    status.setText(detail);
-                    new AlertDialog.Builder(this)
-                            .setTitle(R.string.knowledge_portable_preview_title)
-                            .setMessage(detail)
-                            .setPositiveButton(android.R.string.ok, null).show();
-                }, failure -> {
-                    releaseStage();
-                    noticeFailure(getString(R.string.knowledge_portable_preview_failed));
-                });
+        portableRestoreSession = true;
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            if (!ownerCurrent(request, expectedEpoch)) throw new IOException("Restore approval expired");
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                final File root = KnowledgePortableSafRoot.requireSelectedRoot(this, destination,
+                        AppSettings.get(this).getNotebookDirectory());
+                final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(
+                        getNoBackupFilesDir(), root);
+                return route.status == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING
+                        ? KnowledgePortableRestoreResume.inspect(this, stage, destination, rootKey, expectedEpoch)
+                        : KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch);
+            }
+        }, result -> {
+            if (portableCurrent(stage, request, expectedEpoch)) {
+                showPortablePlan(stage, destination, result, request);
+            }
+        }, failure -> portableFailure(stage, request, expectedEpoch, R.string.knowledge_portable_preview_failed));
+    }
+
+    private boolean portableCurrent(final KnowledgeMigrationPackage.Verified stage,
+            final int request, final long epoch) {
+        return verified == stage && portableRestoreSession && ownerCurrent(request, epoch);
+    }
+
+    private void portableFailure(final KnowledgeMigrationPackage.Verified stage,
+            final int request, final long epoch, final int message) {
+        if (!portableCurrent(stage, request, epoch)) {
+            if (verified == stage) releaseStage();
+            return;
+        }
+        releaseStage();
+        noticeFailure(getString(message));
+    }
+
+    private String portableDetail(final KnowledgePortableRestorePreview result) {
+        return getString(R.string.knowledge_portable_preview_ready, result.count)
+                + "\n\n" + getString(result.missingJournal ? R.string.knowledge_portable_missing_state
+                        : result.pending ? R.string.knowledge_portable_pending_state
+                        : R.string.knowledge_portable_fresh_state)
+                + "\n\n" + getString(R.string.knowledge_portable_notebook_plan,
+                        result.notebook.missing, result.notebook.identical, result.notebook.conflicts)
+                + "\n\n" + getString(R.string.knowledge_portable_private_plan,
+                        result.privateData.missing, result.privateData.identical, result.privateData.conflicts,
+                        result.privateData.databaseFiles, result.privateData.settingsGroups,
+                        result.privateData.settingsEntries)
+                + "\n\n" + getString(R.string.knowledge_portable_restore_policy,
+                        result.privateData.portableSettingsEntries, result.privateData.deferredSettingsEntries,
+                        result.privateData.databaseFiles)
+                + "\n\n" + getString(R.string.knowledge_portable_sources,
+                        result.sources.matching, result.sources.changed, result.sources.missing,
+                        result.sources.unverified, result.sources.nonVault);
+    }
+
+    private void showPortablePlan(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final KnowledgePortableRestorePreview preview, final int request) {
+        final long epoch = preview.selectionEpoch;
+        if (!portableCurrent(stage, request, epoch)) return;
+        final String detail = portableDetail(preview);
+        status.setText(detail);
+        if (preview.pending && !preview.missingJournal) {
+            try {
+                KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
+                showPortableFinish(stage, destination, preview, request);
+                return;
+            } catch (IOException incomplete) { /* Offer file phase only if no conflicts. */ }
+        }
+        final boolean conflicts = preview.notebook.conflicts != 0 || preview.privateData.conflicts != 0;
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_preview_title)
+                .setMessage(detail + "\n\n" + getString(conflicts
+                        ? R.string.knowledge_portable_conflicts : R.string.knowledge_portable_install_confirm))
+                .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
+                .setOnCancelListener(d -> releaseStage());
+        if (!conflicts) {
+            dialog.setPositiveButton(preview.pending ? R.string.knowledge_portable_resume_action
+                    : R.string.knowledge_portable_install_action,
+                    (d, w) -> installPortable(stage, destination, preview, request));
+        }
+        ownerDialog = dialog.show();
+    }
+
+    private void installPortable(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final KnowledgePortableRestorePreview preview, final int request) {
+        final long epoch = preview.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        execute(getString(R.string.knowledge_portable_install_working), () -> {
+            final KnowledgeWorkspaceOperations.Access access = () -> ownerCurrent(request, epoch);
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                if (!access.allowed()) throw new IOException("Restore approval expired");
+                if (preview.pending) {
+                    KnowledgePortableRestoreResume.resume(this, stage, destination, preview,
+                            preview.packageSha, true, access);
+                } else {
+                    KnowledgePortableRestorePrepare.prepare(this, stage, destination, preview,
+                            preview.packageSha, true, access);
+                    KnowledgePortableRestoreFiles.install(this, stage, destination, preview,
+                            preview.packageSha, true, access);
+                }
+                if (!access.allowed()) throw new IOException("Restore approval expired");
+                return KnowledgePortableRestoreResume.inspect(this, stage, destination, preview.rootKey, epoch);
+            }
+        }, completed -> {
+            if (portableCurrent(stage, request, epoch)) {
+                showPortableFinish(stage, destination, completed, request);
+            }
+        }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_install_failed));
+    }
+
+    private void showPortableFinish(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final KnowledgePortableRestorePreview completed, final int request) {
+        final long epoch = completed.selectionEpoch;
+        if (!portableCurrent(stage, request, epoch)) return;
+        try {
+            if (!completed.pending || completed.missingJournal) throw new IOException("Journal not ready");
+            KnowledgePortableRestoreFinish.requireComplete(completed.notebook, completed.privateData, true);
+        } catch (IOException incomplete) {
+            portableFailure(stage, request, epoch, R.string.knowledge_portable_install_failed);
+            return;
+        }
+        final String detail = portableDetail(completed) + "\n\n" + getString(
+                R.string.knowledge_portable_finish_confirm, completed.privateData.databaseFiles,
+                completed.privateData.settingsEntries);
+        status.setText(R.string.knowledge_portable_finish_ready);
+        ownerDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_finish_ready)
+                .setMessage(detail)
+                .setNegativeButton(R.string.knowledge_portable_finish_later, (d, w) -> releaseStage())
+                .setOnCancelListener(d -> releaseStage())
+                .setPositiveButton(R.string.knowledge_portable_finish_action,
+                        (d, w) -> finishPortable(stage, destination, completed, request))
+                .show();
+    }
+
+    private void finishPortable(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final KnowledgePortableRestorePreview completed, final int request) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        execute(getString(R.string.knowledge_portable_checking), () ->
+                KnowledgePortableRestoreFinish.finish(this, stage, destination, completed,
+                        completed.packageSha, true, true, () -> ownerCurrent(request, epoch)), result -> {
+            if (!portableCurrent(stage, request, epoch)) return;
+            releaseStage();
+            status.setText(R.string.knowledge_portable_finish_done);
+        }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_finish_failed));
     }
 
     @Override protected void onResume() {
         super.onResume();
         ownerForeground = true;
         startPortableExportIfReady();
+        startPortableRestoreIfReady();
     }
 
     @Override protected void onPause() {
@@ -531,6 +655,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             ownerDialog.dismiss();
             ownerDialog = null;
         }
+        if (portableRestoreSession) releaseStage();
         super.onPause();
     }
 
@@ -635,6 +760,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             }
             final int message;
             switch (result.optString("status")) {
+                case "coordinated_pending": message = R.string.knowledge_portable_pending_mixed; break;
                 case "missing_marker": message = R.string.knowledge_portable_pending_none; break;
                 case "invalid_marker": message = R.string.knowledge_portable_pending_bad_marker; break;
                 case "missing_journal": message = R.string.knowledge_portable_pending_no_journal; break;
@@ -757,6 +883,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private void releaseStage() {
         final KnowledgeMigrationPackage.Verified old = verified;
         verified = null;
+        portableRestoreSession = false;
+        pendingPortableRestoreUri = null;
         portableRootKey = null;
         portableRootEpoch = -1L;
         if (old != null) worker.submit(() -> deleteStage(old.staging));
@@ -809,6 +937,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     @Override
     protected void onDestroy() {
         ++generation;
+        ownerRequest.incrementAndGet();
+        ownerForeground = false;
         portableExportActive = false;
         clearPortableExport();
         clearExportKey();

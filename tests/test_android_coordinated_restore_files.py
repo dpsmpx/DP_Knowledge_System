@@ -22,4 +22,4 @@ class CoordinatedRestoreFileTests(unittest.TestCase):
         self.assertIn("requireJournal(verified, preview, live)", code)
         self.assertNotIn("portableRestorePendingFinish(", code)
         self.assertNotIn("KnowledgeMigrationPreferences.restore(", code)
-        self.assertNotIn("KnowledgePortableRestoreFiles.install(", (JAVA / "KnowledgeMigrationActivity.java").read_text())
+        self.assertIn("KnowledgePortableRestoreFiles.install(", (JAVA / "KnowledgeMigrationActivity.java").read_text())

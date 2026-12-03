@@ -21,7 +21,7 @@ class CoordinatedRestoreResumeTests(unittest.TestCase):
         self.assertNotIn("portableJournalPrepareCoordinated(", resume)
         prepare = (JAVA / "KnowledgePortableRestorePrepare.java").read_text()
         self.assertIn("|| preview.pending ||", prepare)
-        self.assertNotIn("KnowledgePortableRestoreResume.resume(", (JAVA / "KnowledgeMigrationActivity.java").read_text())
+        self.assertIn("KnowledgePortableRestoreResume.resume(", (JAVA / "KnowledgeMigrationActivity.java").read_text())
 
     def test_early_repair_is_explicit_and_precedes_verified_file_install(self):
         resume = (JAVA / "KnowledgePortableRestoreResume.java").read_text()

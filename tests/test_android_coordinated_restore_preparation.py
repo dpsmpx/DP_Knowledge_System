@@ -1,4 +1,4 @@
-"""Mixed v2 preparation never activates a workspace or exposes a UI write."""
+"""Mixed v2 preparation never activates a workspace; UI uses confirmed coordinator."""
 import unittest
 from pathlib import Path
 JAVA = Path(__file__).resolve().parents[1] / "third_party/markor/app/src/main/java/net/gsantner/markor/knowledge"
@@ -13,4 +13,5 @@ class CoordinatedRestorePreparationTests(unittest.TestCase):
         self.assertNotIn("portableRestorePendingFinish(", code)
         self.assertNotIn("KnowledgePendingRestore.finish(", code)
         ui = (JAVA / "KnowledgeMigrationActivity.java").read_text()
-        self.assertNotIn("KnowledgePortableRestorePrepare.prepare(", ui)
+        self.assertIn("KnowledgePortableRestorePrepare.prepare(", ui)
+        self.assertNotIn("portableJournalPrepareCoordinated(", ui)

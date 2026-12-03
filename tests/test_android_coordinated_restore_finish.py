@@ -22,4 +22,7 @@ class CoordinatedRestoreFinishTests(unittest.TestCase):
                      "KnowledgePortableRestoreResume.java", "KnowledgePortableRestorePrepare.java"):
             caller = (JAVA / name).read_text()
             self.assertNotIn("portableRestoreCoordinatedFinish(", caller)
-            self.assertNotIn("KnowledgePortableRestoreFinish.finish(", caller)
+            if name == "KnowledgeMigrationActivity.java":
+                self.assertIn("KnowledgePortableRestoreFinish.finish(", caller)
+            else:
+                self.assertNotIn("KnowledgePortableRestoreFinish.finish(", caller)
