@@ -133,15 +133,10 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         findViewById(R.id.knowledge_editor_edit_button).setOnClickListener(view -> setMode(false));
         findViewById(R.id.knowledge_editor_preview_button).setOnClickListener(view -> setMode(true));
         findViewById(R.id.knowledge_editor_save).setOnClickListener(view -> saveExplicitly());
-        findViewById(R.id.knowledge_editor_inspect).setOnClickListener(view -> inspectDocument());
-        findViewById(R.id.knowledge_editor_context).setOnClickListener(view -> toggleKnowledgeContext());
+        findViewById(R.id.knowledge_editor_tools).setOnClickListener(this::showEditorTools);
         findViewById(R.id.knowledge_editor_context_expand).setOnClickListener(view -> toggleKnowledgeContext());
         findViewById(R.id.knowledge_editor_context_refresh).setOnClickListener(view -> refreshKnowledgeContext());
         findViewById(R.id.knowledge_editor_context_back).setOnClickListener(view -> navigateDockBack());
-        findViewById(R.id.knowledge_editor_highlights).setOnClickListener(view -> toggleEditorHighlights());
-        findViewById(R.id.knowledge_editor_source_inspector).setOnClickListener(view -> inspectSourceKnowledge());
-        findViewById(R.id.knowledge_editor_review_selection).setOnClickListener(view -> reviewSelection());
-        findViewById(R.id.knowledge_editor_backlinks).setOnClickListener(view -> showBacklinks());
         applyResponsiveEditorLayout();
         final View workspace = findViewById(R.id.knowledge_editor_workspace);
         ViewCompat.setOnApplyWindowInsetsListener(workspace, (view, insets) -> {
@@ -170,6 +165,25 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
             toolbar.setNavigationOnClickListener(view -> onBackPressed());
             toolbar.post(this::updateModeButtons);
         }
+    }
+
+    private void showEditorTools(final View anchor) {
+        final androidx.appcompat.widget.PopupMenu popup = new androidx.appcompat.widget.PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.knowledge_editor_tools, popup.getMenu());
+        popup.getMenu().findItem(R.id.knowledge_editor_highlights).setTitle(highlightsRequested
+                ? R.string.knowledge_editor_highlights_hide : R.string.knowledge_editor_highlights);
+        popup.setOnMenuItemClickListener(item -> {
+            if (isAppAccessLocked()) return true;
+            final int id = item.getItemId();
+            if (id == R.id.knowledge_editor_inspect) inspectDocument();
+            else if (id == R.id.knowledge_editor_review_selection) reviewSelection();
+            else if (id == R.id.knowledge_editor_source_inspector) inspectSourceKnowledge();
+            else if (id == R.id.knowledge_editor_highlights) toggleEditorHighlights();
+            else if (id == R.id.knowledge_editor_backlinks) showBacklinks();
+            else return false;
+            return true;
+        });
+        popup.show();
     }
 
     private DocumentEditAndViewFragment editor() {
@@ -580,8 +594,6 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         final String editorSnapshot = fragment.getTextString();
         final int generation = highlightGeneration.incrementAndGet();
         highlightsRequested = true;
-        ((MaterialButton) findViewById(R.id.knowledge_editor_highlights))
-                .setText(R.string.knowledge_editor_highlights_hide);
         setKnowledgeStatus(R.string.knowledge_editor_highlights_loading);
         knowledgeWorker.submit(() -> {
             try {
@@ -677,8 +689,6 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         };
         edit.addTextChangedListener(highlightWatcher);
         highlightsRequested = true;
-        ((MaterialButton) findViewById(R.id.knowledge_editor_highlights))
-                .setText(R.string.knowledge_editor_highlights_hide);
         final TextView legend = findViewById(R.id.knowledge_editor_highlight_legend);
         final SpannableStringBuilder labels = new SpannableStringBuilder(getString(
                 R.string.knowledge_editor_highlights_summary, inlineKnowledgeSpans.size(),
@@ -717,8 +727,6 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         inlineKnowledgeSpans.clear();
         final View legend = findViewById(R.id.knowledge_editor_highlight_legend);
         if (legend != null) legend.setVisibility(View.GONE);
-        final MaterialButton button = findViewById(R.id.knowledge_editor_highlights);
-        if (button != null) button.setText(R.string.knowledge_editor_highlights);
     }
 
     /** The summary rail is always present; the bounded detail area is collapsible. */

@@ -1064,9 +1064,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         dialog = (folder / "KnowledgeVersionReviewDialog.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
-        button = next(e for e in layout.iter() if e.get(ANDROID + "id")
-                      == "@+id/knowledge_version_reviews")
-        self.assertEqual("48dp", button.get(ANDROID + "minHeight"))
+        tools = next(e for e in layout.iter() if e.get(ANDROID + "id")
+                     == "@+id/knowledge_decision_tools")
+        self.assertEqual("48dp", tools.get(ANDROID + "minHeight"))
+        menu = ET.parse(ROOT / "res/menu/knowledge_decision_tools.xml").getroot()
+        self.assertEqual(1, sum(e.get(ANDROID + "id") == "@+id/knowledge_version_reviews"
+                                for e in menu.iter()))
         for name in ("versionReviewDecisions", "previewVersionReview", "confirmVersionReview",
                      "previewVersionUnreview", "confirmVersionUnreview"):
             self.assertIn(name + "(", bridge)
@@ -1196,9 +1199,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
     def test_manual_source_lineage_review_is_reversible_and_reachable(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
-        button = next(e for e in layout.iter() if e.get(ANDROID + "id")
-                      == "@+id/knowledge_source_lineage")
-        self.assertEqual("48dp", button.get(ANDROID + "minHeight"))
+        tools = next(e for e in layout.iter() if e.get(ANDROID + "id")
+                     == "@+id/knowledge_decision_tools")
+        self.assertEqual("48dp", tools.get(ANDROID + "minHeight"))
+        menu = ET.parse(ROOT / "res/menu/knowledge_decision_tools.xml").getroot()
+        self.assertEqual(1, sum(e.get(ANDROID + "id") == "@+id/knowledge_source_lineage"
+                                for e in menu.iter()))
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
         dialog = (folder / "KnowledgeSourceReviewDialog.java").read_text()
@@ -1232,9 +1238,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
     def test_manual_source_type_review_does_not_rate_truth(self):
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
-        button = next(e for e in layout.iter() if e.get(ANDROID + "id")
-                      == "@+id/knowledge_source_assessment")
-        self.assertEqual("48dp", button.get(ANDROID + "minHeight"))
+        tools = next(e for e in layout.iter() if e.get(ANDROID + "id")
+                     == "@+id/knowledge_decision_tools")
+        self.assertEqual("48dp", tools.get(ANDROID + "minHeight"))
+        menu = ET.parse(ROOT / "res/menu/knowledge_decision_tools.xml").getroot()
+        self.assertEqual(1, sum(e.get(ANDROID + "id") == "@+id/knowledge_source_assessment"
+                                for e in menu.iter()))
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         dialog = (folder / "KnowledgeSourceAssessmentDialog.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
@@ -1368,9 +1377,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
 
     def test_manual_entity_review_exposes_live_sources_confirmation_and_revocation(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
-        button = next(e for e in layout.iter() if e.get(ANDROID + "id")
-                      == "@+id/knowledge_entity_matching")
-        self.assertEqual("48dp", button.get(ANDROID + "minHeight"))
+        tools = next(e for e in layout.iter() if e.get(ANDROID + "id")
+                     == "@+id/knowledge_decision_tools")
+        self.assertEqual("48dp", tools.get(ANDROID + "minHeight"))
+        menu = ET.parse(ROOT / "res/menu/knowledge_decision_tools.xml").getroot()
+        self.assertEqual(1, sum(e.get(ANDROID + "id") == "@+id/knowledge_entity_matching"
+                                for e in menu.iter()))
         folder = ROOT / "java/net/gsantner/markor/knowledge"
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         dialog = (folder / "KnowledgeEntityReviewDialog.java").read_text()
@@ -1634,7 +1646,9 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
 
     def test_all_existing_actions_remain_available_and_unique(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
-        observed = [element.get(ANDROID + "id", "") for element in layout.iter()]
+        query_menu = ET.parse(ROOT / "res/menu/knowledge_library_query.xml").getroot()
+        observed = [element.get(ANDROID + "id", "") for root in (layout, query_menu)
+                    for element in root.iter()]
         required = (
             "knowledge_root", "knowledge_status", "knowledge_refresh", "knowledge_filter",
             "knowledge_list", "knowledge_progress", "knowledge_ask", "knowledge_llm_ask",
@@ -1884,7 +1898,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
 
     def test_editor_review_and_link_controls_are_explicit_and_guarded(self):
         shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
-        ids = [element.get(ANDROID + "id", "") for element in shell.iter()]
+        tools = ET.parse(ROOT / "res/menu/knowledge_editor_tools.xml").getroot()
+        ids = [element.get(ANDROID + "id", "") for root in (shell, tools) for element in root.iter()]
         for name in ("knowledge_editor_modes", "knowledge_editor_edit_button",
                      "knowledge_editor_preview_button", "knowledge_editor_inspect",
                      "knowledge_editor_save", "knowledge_editor_review_selection",
@@ -1941,7 +1956,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
     def test_editor_context_panel_separates_journal_and_unapproved_relations(self):
         shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
         ids = [element.get(ANDROID + "id", "") for element in shell.iter()]
-        for name in ("knowledge_editor_context", "knowledge_editor_context_panel",
+        self.assertNotIn("@+id/knowledge_editor_context", ids)
+        for name in ("knowledge_editor_context_expand", "knowledge_editor_context_panel",
                      "knowledge_editor_context_summary", "knowledge_editor_context_records",
                      "knowledge_editor_context_relations_list",
                      "knowledge_editor_context_warning"):
@@ -2121,7 +2137,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
 
     def test_editor_inline_highlights_are_ephemeral_and_approved_only(self):
         shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
-        ids = [element.get(ANDROID + "id", "") for element in shell.iter()]
+        tools = ET.parse(ROOT / "res/menu/knowledge_editor_tools.xml").getroot()
+        ids = [element.get(ANDROID + "id", "") for root in (shell, tools) for element in root.iter()]
         for name in ("knowledge_editor_highlights", "knowledge_editor_highlight_legend"):
             self.assertEqual(1, ids.count("@+id/" + name), name)
         legend = next(x for x in shell.iter()
@@ -2152,8 +2169,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
 
     def test_editor_source_inspector_uses_cursor_and_verified_journal_history(self):
         shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
+        tools = ET.parse(ROOT / "res/menu/knowledge_editor_tools.xml").getroot()
         self.assertEqual(1, sum(x.get(ANDROID + "id") ==
-                                "@+id/knowledge_editor_source_inspector" for x in shell.iter()))
+                                "@+id/knowledge_editor_source_inspector"
+                                for root in (shell, tools) for x in root.iter()))
         java = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
         for marker in ("inspectSourceKnowledge()", "editorSourceRecords(this,",
                        "snapshot.codePointCount(0, Math.min(a, b))",

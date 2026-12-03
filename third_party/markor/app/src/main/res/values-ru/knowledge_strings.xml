@@ -1057,4 +1057,8 @@
     <string name="knowledge_policy_error">Не удалось проверить или сохранить политику. Проверьте поля и откройте актуальный список.</string>
     <string name="knowledge_policy_loading">Проверка реестра политик…</string>
     <string name="knowledge_policy_saved">Решение о политике записано</string>
+    <string name="knowledge_decision_tools">Инструменты решений</string>
+    <string name="knowledge_library_query">Поиск и вопросы</string>
+    <string name="knowledge_editor_tools">Инструменты знаний</string>
+    <string name="knowledge_editor_force_save">Принудительно сохранить (включая пустую заметку)</string>
 </resources>

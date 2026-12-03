@@ -75,53 +75,13 @@
                 android:text="@string/knowledge_editor_save" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_editor_inspect"
+                android:id="@+id/knowledge_editor_tools"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:minHeight="48dp"
-                android:text="@string/knowledge_editor_inspect" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_editor_context"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_editor_context" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_editor_highlights"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_editor_highlights" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_editor_source_inspector"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_editor_source_inspector" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_editor_review_selection"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_editor_review_selection" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_editor_backlinks"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_editor_backlinks" />
+                android:text="@string/knowledge_editor_tools" />
         </LinearLayout>
     </HorizontalScrollView>
 

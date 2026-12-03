@@ -345,8 +345,6 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     }).show();
             return true;
         });
-        findViewById(R.id.knowledge_semantic_search).setOnClickListener(
-                view -> promptSemanticQuestion());
         auditButton = findViewById(R.id.knowledge_full_audit);
         auditButton.setOnClickListener(view -> {
             if (auditActive) {
@@ -377,21 +375,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 view -> navigateToDecisions("pending"));
         findViewById(R.id.knowledge_active_decisions).setOnClickListener(
                 view -> navigateToDecisions("active"));
-        findViewById(R.id.knowledge_entity_matching).setOnClickListener(view ->
-                new KnowledgeEntityReviewDialog(this, workspacePath(), notebook,
-                        decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show());
-        findViewById(R.id.knowledge_source_lineage).setOnClickListener(view ->
-                new KnowledgeSourceReviewDialog(this, workspacePath(), notebook,
-                        decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show());
-        findViewById(R.id.knowledge_source_assessment).setOnClickListener(view ->
-                new KnowledgeSourceAssessmentDialog(this, workspacePath(), notebook,
-                        decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show());
-        findViewById(R.id.knowledge_version_reviews).setOnClickListener(view ->
-                new KnowledgeVersionReviewDialog(this, workspacePath(), notebook,
-                        decisionWorker, null, null, () -> loadDecisionPage(0)).history());
-        findViewById(R.id.knowledge_policy_registry).setOnClickListener(view ->
-                new KnowledgePolicyRegistryDialog(this, workspacePath(), notebook,
-                        decisionWorker, () -> loadDecisionPage(0)).show());
+        findViewById(R.id.knowledge_decision_tools).setOnClickListener(this::showDecisionTools);
         progress = findViewById(R.id.knowledge_progress);
         filter = findViewById(R.id.knowledge_filter);
 
@@ -448,8 +432,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
         final Button refresh = findViewById(R.id.knowledge_refresh);
         refresh.setOnClickListener(view -> scanNotebook());
-        findViewById(R.id.knowledge_ask).setOnClickListener(view -> promptKnowledgeQuery());
-        findViewById(R.id.knowledge_llm_ask).setOnClickListener(view -> promptLlmQuestion());
+        findViewById(R.id.knowledge_library_query).setOnClickListener(this::showLibraryQueryTools);
         findViewById(R.id.knowledge_diagnostics).setOnClickListener(view ->
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.knowledge_diagnostics)
@@ -1867,6 +1850,50 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     /** Switch destinations without recreating the activity or its active workers. */
+    /** Keep the primary list visible; specialized human review tools share one entry. */
+    private void showDecisionTools(final View anchor) {
+        final androidx.appcompat.widget.PopupMenu popup = new androidx.appcompat.widget.PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.knowledge_decision_tools, popup.getMenu());
+        popup.setOnMenuItemClickListener(item -> {
+            if (isAppAccessLocked()) return true;
+            final int id = item.getItemId();
+            if (id == R.id.knowledge_entity_matching) {
+                new KnowledgeEntityReviewDialog(this, workspacePath(), notebook,
+                        decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
+            } else if (id == R.id.knowledge_source_lineage) {
+                new KnowledgeSourceReviewDialog(this, workspacePath(), notebook,
+                        decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
+            } else if (id == R.id.knowledge_source_assessment) {
+                new KnowledgeSourceAssessmentDialog(this, workspacePath(), notebook,
+                        decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
+            } else if (id == R.id.knowledge_version_reviews) {
+                new KnowledgeVersionReviewDialog(this, workspacePath(), notebook,
+                        decisionWorker, null, null, () -> loadDecisionPage(0)).history();
+            } else if (id == R.id.knowledge_policy_registry) {
+                new KnowledgePolicyRegistryDialog(this, workspacePath(), notebook,
+                        decisionWorker, () -> loadDecisionPage(0)).show();
+            } else return false;
+            return true;
+        });
+        popup.show();
+    }
+
+    /** No implicit network operation: preserve each existing consent/verification flow. */
+    private void showLibraryQueryTools(final View anchor) {
+        final androidx.appcompat.widget.PopupMenu popup = new androidx.appcompat.widget.PopupMenu(this, anchor);
+        popup.getMenuInflater().inflate(R.menu.knowledge_library_query, popup.getMenu());
+        popup.setOnMenuItemClickListener(item -> {
+            if (isAppAccessLocked()) return true;
+            final int id = item.getItemId();
+            if (id == R.id.knowledge_ask) promptKnowledgeQuery();
+            else if (id == R.id.knowledge_llm_ask) promptLlmQuestion();
+            else if (id == R.id.knowledge_semantic_search) promptSemanticQuestion();
+            else return false;
+            return true;
+        });
+        popup.show();
+    }
+
     private void showWorkspacePage(final int requested) {
         final int page = workspaceNavigation.select(requested);
         if (page != R.id.knowledge_nav_library && filter != null && filter.hasFocus()) {

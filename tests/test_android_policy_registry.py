@@ -77,7 +77,10 @@ class AndroidPolicyRegistryTests(unittest.TestCase):
         import xml.etree.ElementTree as ET
         src = ROOT / "third_party/markor/app/src/main"
         layout = (src / "res/layout/knowledge__activity.xml").read_text()
-        self.assertIn("@+id/knowledge_policy_registry", layout)
+        self.assertIn("@+id/knowledge_decision_tools", layout)
+        menu = (src / "res/menu/knowledge_decision_tools.xml").read_text()
+        self.assertIn("@+id/knowledge_policy_registry", menu)
+        self.assertNotIn("@+id/knowledge_policy_registry", layout)
         java = src / "java/net/gsantner/markor/knowledge"
         hub = (java / "KnowledgeHubActivity.java").read_text()
         dialog = (java / "KnowledgePolicyRegistryDialog.java").read_text()

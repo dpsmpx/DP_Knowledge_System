@@ -362,9 +362,18 @@ public class DocumentEditAndViewFragment extends MarkorBaseFragment implements F
         _redoMenuItem = menu.findItem(R.id.action_redo).setVisible(isText && !_isPreviewVisible);
         _saveMenuItem = menu.findItem(R.id.action_save).setVisible(isText && !_isPreviewVisible);
 
-        // Edit / Preview switch
-        menu.findItem(R.id.action_edit).setVisible(isText && _isPreviewVisible);
-        menu.findItem(R.id.action_preview).setVisible(isText && !_isPreviewVisible);
+        // DPKS already has an Edit/Preview switch. Retain the engine and
+        // keyboard commands; do not duplicate the visible mode controls.
+        final boolean dpksEditor = getActivity() instanceof
+                net.gsantner.markor.knowledge.KnowledgeDocumentActivity;
+        menu.findItem(R.id.action_edit).setVisible(!dpksEditor && isText && _isPreviewVisible);
+        menu.findItem(R.id.action_preview).setVisible(!dpksEditor && isText && !_isPreviewVisible);
+        if (dpksEditor) {
+            // save(true) differs from guarded DPKS save(false): preserve
+            // the explicit force-empty/short-note save in the overflow.
+            _saveMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER);
+            _saveMenuItem.setTitle(R.string.knowledge_editor_force_save);
+        }
         final MenuItem searchMenuItem = menu.findItem(R.id.action_search);
         searchMenuItem.setVisible(isText && !_isPreviewVisible);
         if (_format != null && _format.getActions().isSearchActive()) {

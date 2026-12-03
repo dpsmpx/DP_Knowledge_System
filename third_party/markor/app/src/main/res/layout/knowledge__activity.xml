@@ -85,32 +85,16 @@
                     android:maxLines="1" />
             </com.google.android.material.textfield.TextInputLayout>
 
-            <LinearLayout
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/knowledge_library_query"
+                style="@style/Widget.Material3.Button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingStart="16dp"
-                android:paddingEnd="16dp"
-                android:paddingTop="8dp"
-                android:paddingBottom="8dp">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/knowledge_ask"
-                    style="@style/Widget.Material3.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/knowledge_ask" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/knowledge_llm_ask"
-                    style="@style/Widget.Material3.Button.OutlinedButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:layout_weight="1"
-                    android:text="@string/knowledge_llm_ask" />
-            </LinearLayout>
+                android:layout_marginStart="16dp"
+                android:layout_marginEnd="16dp"
+                android:layout_marginTop="4dp"
+                android:minHeight="48dp"
+                android:text="@string/knowledge_library_query" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/knowledge_library_relations"
@@ -252,58 +236,15 @@
                 android:textSize="13sp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_entity_matching"
+                android:id="@+id/knowledge_decision_tools"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
                 android:layout_marginEnd="16dp"
+                android:layout_marginTop="4dp"
                 android:minHeight="48dp"
-                android:text="@string/knowledge_entity_matching" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_source_lineage"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
-                android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_source_lineage_title" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_source_assessment"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
-                android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_source_assessment_title" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_version_reviews"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
-                android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_version_history" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/knowledge_policy_registry"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:layout_marginEnd="16dp"
-                android:layout_marginTop="8dp"
-                android:minHeight="48dp"
-                android:text="@string/knowledge_policy_title" />
+                android:text="@string/knowledge_decision_tools" />
 
             <HorizontalScrollView
                 android:layout_width="match_parent"
@@ -525,14 +466,6 @@
                                 android:layout_weight="1"
                                 android:text="@string/knowledge_embedding_build" />
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/knowledge_semantic_search"
-                                style="@style/Widget.Material3.Button.TextButton"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                android:layout_weight="1"
-                                android:text="@string/knowledge_semantic_search" />
                         </LinearLayout>
 
                         <TextView

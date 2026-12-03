@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DPKS contributors, 2026. SPDX-License-Identifier: Apache-2.0 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/knowledge_ask" android:title="@string/knowledge_ask" />
+    <item android:id="@+id/knowledge_llm_ask" android:title="@string/knowledge_llm_ask" />
+    <item android:id="@+id/knowledge_semantic_search" android:title="@string/knowledge_semantic_search" />
+</menu>

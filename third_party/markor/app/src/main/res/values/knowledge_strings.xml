@@ -1057,4 +1057,8 @@
     <string name="knowledge_policy_error">Policy could not be verified or saved. Check fields and reopen the current list.</string>
     <string name="knowledge_policy_loading">Checking policy registry…</string>
     <string name="knowledge_policy_saved">Policy decision recorded</string>
+    <string name="knowledge_decision_tools">Review tools</string>
+    <string name="knowledge_library_query">Search and ask</string>
+    <string name="knowledge_editor_tools">Knowledge tools</string>
+    <string name="knowledge_editor_force_save">Force save (including empty note)</string>
 </resources>

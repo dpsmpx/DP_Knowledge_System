@@ -1,0 +1,101 @@
+"""Redesign V1: count actual primary controls and verify menu routing and color roles."""
+import re
+import unittest
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1] / "third_party/markor/app/src/main"
+A = "{http://schemas.android.com/apk/res/android}"
+
+
+def xml(path):
+    return ET.parse(ROOT / path).getroot()
+
+
+def ids(root):
+    return [element.get(A + "id", "").removeprefix("@+id/") for element in root.iter()]
+
+
+def luminance(value):
+    rgb = [int(value[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4 for v in rgb]
+    return sum(a * b for a, b in zip(linear, (.2126, .7152, .0722)))
+
+
+class RedesignTests(unittest.TestCase):
+    def test_primary_action_budgets_and_single_menu_ownership(self):
+        hub = xml("res/layout/knowledge__activity.xml")
+        editor = xml("res/layout/knowledge__document_activity.xml")
+        count = lambda root: sum(e.tag.endswith(".MaterialButton") for e in root.iter())
+        self.assertEqual(26, count(hub))
+        self.assertEqual(7, count(editor))
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        for root, name, file, routes in (
+            (hub, "knowledge_decision_tools", "KnowledgeHubActivity.java", {
+                "knowledge_entity_matching": "new KnowledgeEntityReviewDialog",
+                "knowledge_source_lineage": "new KnowledgeSourceReviewDialog",
+                "knowledge_source_assessment": "new KnowledgeSourceAssessmentDialog",
+                "knowledge_version_reviews": "new KnowledgeVersionReviewDialog",
+                "knowledge_policy_registry": "new KnowledgePolicyRegistryDialog",
+            }),
+            (hub, "knowledge_library_query", "KnowledgeHubActivity.java", {
+                "knowledge_ask": "promptKnowledgeQuery()",
+                "knowledge_llm_ask": "promptLlmQuestion()",
+                "knowledge_semantic_search": "promptSemanticQuestion()",
+            }),
+            (editor, "knowledge_editor_tools", "KnowledgeDocumentActivity.java", {
+                "knowledge_editor_inspect": "inspectDocument()",
+                "knowledge_editor_review_selection": "reviewSelection()",
+                "knowledge_editor_source_inspector": "inspectSourceKnowledge()",
+                "knowledge_editor_highlights": "toggleEditorHighlights()",
+                "knowledge_editor_backlinks": "showBacklinks()",
+            }),
+        ):
+            anchor = [e for e in root.iter() if e.get(A + "id") == "@+id/" + name]
+            self.assertEqual(1, len(anchor))
+            self.assertEqual("48dp", anchor[0].get(A + "minHeight"))
+            self.assertEqual(set(routes), set(ids(xml("res/menu/" + name + ".xml"))) - {""})
+            source = (java / file).read_text()
+            self.assertIn("inflate(R.menu." + name, source)
+            for action, handler in routes.items():
+                self.assertNotIn(action, ids(root))
+                self.assertNotIn("findViewById(R.id." + action + ")", source)
+                self.assertRegex(source, r"if \(id == R\.id\." + action + r"\)[\s\S]{0,180}"
+                                 + re.escape(handler))
+        self.assertNotIn("knowledge_editor_context", ids(editor))
+        self.assertIn("knowledge_editor_context_expand", ids(editor))
+        self.assertIn("knowledge_library_relations", ids(hub))
+        self.assertIn("knowledge_process_jump_qa", ids(hub))
+        fragment = (java.parent / "activity/DocumentEditAndViewFragment.java").read_text()
+        self.assertIn("!dpksEditor && isText", fragment)
+        self.assertIn("_saveMenuItem.setShowAsAction(MenuItem.SHOW_AS_ACTION_NEVER)", fragment)
+        self.assertIn("saveDocument(true)", fragment)
+        self.assertIn("saveDocument(false)", (java / "KnowledgeDocumentActivity.java").read_text())
+
+    def test_color_pairs_and_theme_roles(self):
+        pairs = [("primary", "on_primary"), ("primary_container", "on_primary_container"),
+                 ("secondary", "on_secondary"), ("secondary_container", "on_secondary_container"),
+                 ("tertiary", "on_tertiary"), ("tertiary_container", "on_tertiary_container"),
+                 ("surface", "on_surface"), ("surface", "on_surface_variant"),
+                 ("surface_container", "on_surface"), ("surface_container_high", "on_surface"),
+                 ("surface_variant", "on_surface_variant"),
+                 ("error", "on_error"), ("error_container", "on_error_container")]
+        theme = xml("res/values/knowledge_styles.xml").find("style")
+        values = {e.text for e in theme}
+        palettes = []
+        for folder in ("values", "values-night"):
+            colors = {e.get("name").removeprefix("dpks_"): e.text
+                      for e in xml("res/" + folder + "/dpks_colors.xml")}
+            palettes.append(set(colors))
+            for bg, fg in pairs:
+                a, b = sorted([luminance(colors[bg]), luminance(colors[fg])])
+                self.assertGreaterEqual((b + .05) / (a + .05), 4.5, (folder, bg, fg))
+            for role in colors:
+                self.assertIn("@color/dpks_" + role, values)
+        self.assertEqual(palettes[0], palettes[1])
+        nav = xml("res/menu/knowledge_navigation.xml")
+        nav_icons = [item.get(A + "icon") for item in nav]
+        self.assertEqual(4, len(set(nav_icons)))
+        for icon in nav_icons:
+            self.assertTrue(icon.startswith("@drawable/ic_dpks_nav_"))
+            xml("res/drawable/" + icon.removeprefix("@drawable/") + ".xml")

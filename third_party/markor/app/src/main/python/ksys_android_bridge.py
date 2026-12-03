@@ -3177,9 +3177,16 @@ def journal_restore_commit(workspace_dir: str, content: str,
 
 
 # POLICY-34 registry management. Never dispatch from background analysis.
+def _policy_registry_response(result: dict) -> str:
+    # Validate the delegated core protocol at the transport boundary.
+    if result.get("protocol") != "dpksys.policy_registry.v1":
+        raise ValueError("Unexpected policy registry protocol")
+    return json.dumps(result, ensure_ascii=False)
+
+
 def policy_registry_list(workspace_dir: str) -> str:
     from ksys.store.review_policy import list_policy_grants
-    return json.dumps(list_policy_grants(_kb(workspace_dir)), ensure_ascii=False)
+    return _policy_registry_response(list_policy_grants(_kb(workspace_dir)))
 
 
 def _mobile_policy_change(workspace_dir, operation, expected_grant, *,
@@ -3212,14 +3219,14 @@ def _mobile_policy_change(workspace_dir, operation, expected_grant, *,
             raise ValueError("Policy changed since list was displayed")
         preview = preview_registry_change(kb, operation, **kwargs)
         if not commit:
-            return json.dumps(preview, ensure_ascii=False)
+            return _policy_registry_response(preview)
         if confirmed is not True or token != preview["preview_sha256"]:
             raise ValueError("Explicit current policy confirmation required")
         # A first grant can initialize an empty workspace, only after confirmation.
         if not kb.ws.journal_path.exists():
             kb.ws.init()
         result = apply_registry_change(kb, operation, token, confirmed=True, **kwargs)
-        return json.dumps(result, ensure_ascii=False)
+        return _policy_registry_response(result)
     except KSError as exc:
         raise ValueError("Policy registry check failed") from exc
 

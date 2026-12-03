@@ -1,0 +1,133 @@
+# DPKS UI — аудит и целевая архитектура
+
+**Дата:** 2026-12-03. Базовый HEAD `46460f72`. Статический аудит исходников,
+не скриншоты и не измерения реального смартфона. Цель: функциональная
+консолидация, не сокращение возможностей, без удаления пользовательских
+данных, неосознанного сетевого доступа или ослабления review/security gates.
+
+## 1. Инвентаризация и критичность
+
+Проверены XML основной оболочки и редактора, меню, темы, AndroidManifest,
+программные экраны книг/моделей/приватных заметок/миграции/обновлений и
+специализированные диалоги. Legacy entry points, widgets, share/VIEW/EDIT,
+настройки и ресурсы инвентаризированы; не доказана runtime-достижимость
+каждого пункта на всех API/flavors. Не путать число мест создания
+диалогов с числом одновременно видимых экранов.
+
+| Поверхность / исходник | Наблюдаемая нагрузка до | Целевое решение | Приоритет |
+|---|---|---|---|
+| Hub: Library | 7 MaterialButton, два вопроса, связи, книги, листинг; третий semantic search на Processes | единый Search/Ask selector, связи и книги пока прямые, список главный; позже общий экран поиска с явным режимом и фильтрами | P0 |
+| Hub: Decisions | 9 MaterialButton, 5 полноширинных специальных review над списком, категории/search/paging/batch | одна кнопка инструментов с пятью пунктами; список/фильтр остаются, позже объединённый review workspace | P0 |
+| Hub: Processes | 7 MaterialButton + 3 MaterialCheckBox, анализ, embeddings, фон, история, QA | задачи в одной очереди с состоянием/отменой; настройки автоматизации отдельно; аудит и диагностика здесь, расширенный QA отдельным маршрутом | P1 |
+| Hub: Manage | 9 MaterialButton, guide/setup/models/decisions/audit/diagnostics/journal transfer | единая Settings с группами Storage, Privacy, AI, Appearance, Data, About; active decisions уже в Decisions; переносы и аудит не дублировать | P1 |
+| Hub class | 6,668 lines; 81 builder constructions; 140 dialog action calls | извлечь controllers/screens, stable navigation/back stack; не растить Activity | P0 |
+| Decision detail | 6 блоков source, interpretation, formal, provenance, conflicts, history; 3 действия | source + conclusion + conflict summary; evidence/history disclosure; actions anchored; конфликт и consent никогда не скрывать | P1 |
+| Editor | 12 MaterialButton в XML; 9 в горизонтальной верхней полосе, 3 в dock; duplicate toggle; Markor menu 41 item including nested | Edit/Preview + Save + Knowledge tools; один dock toggle; mode duplicates remove in DPKS; force-empty save distinct and retained in overflow; formatting engine stays | P0 |
+| Editor context/evidence | 1,904 lines; inline back/detail, highlight, source inspector, selection, links | one knowledge pane with tabs Context/Evidence/Relations, preserve saved hash/span and read-only; advanced tools contextual | P1 |
+| Entity review | 11 builder constructions, 18 dialog action calls | common review shell: select → evidence → confirm → history/revoke | P1 |
+| Source lineage | 9 builders, 15 actions | same shell, separate action semantics | P1 |
+| Source assessment | 9 builders, 15 actions | descriptive class never truth score | P1 |
+| Version review | 10 builders, 15 actions | current/historical side-by-side; same review shell | P1 |
+| Policy registry | 5 builders, 11 actions | list/detail/one form; scope and grant confirmation; batch application stays manual | P1 |
+| DecisionReviewDialog | 1 builder, 2 actions | canonical review template; share consistent primary/cancel/diff | P1 |
+| Books shelf | programmatic import, format/privacy, collection search + question, list | primary import, search mode; privacy under info; shelf fills space | P0 |
+| Books reader | back, bibliography, notes, sections, conditional EPUB TOC/page labels, outline, resume, progress, bookmarks, 2 searches, worksheet, paging before list; BooksActivity 2,591 lines / 31 builders | reader-first, top resume/outline, navigation menu, search selector, actions in contextual passage/collection; keep EPUB coverage and note links | P0 |
+| Books collection results | back, 3 comparison/worksheet actions, paging and list | primary results, actions on selected results, no new modal per small choice | P1 |
+| Model settings | 941 lines / 46 builders, 73 actions, role list → model → details → package → diagnostics | one full-screen model manager, four optional roles, list/card, install/delete/select/benchmark; diagnostics in advanced area, consent/checksum remains | P0 |
+| Private notes | 765 lines / 9 builders; new/import/export/settings/close, separate programmatic controls | same typography/navigation as Library while keeping encrypted domain and explicit clipboard/export boundaries | P1 |
+| Settings transfer | 107 lines / 1 builder; JSON appearance transfer | Data → settings transfer; standardized confirmation and status | P2 |
+| Migration | 415 lines / 4 builders, separate encrypted settings/plain payload notices | Data → full migration; stepper preview/conflict, existing no-overwrite and encryption semantics | P1 |
+| Updates | 256 lines / 3 builders; check/download/install | About → update; state-driven primary action, preserve signature/SHA and platform installation | P2 |
+| BookLinkActivity | 59 lines, link dispatcher, no builder | keep verified deep-link route; no visible destination | P1 |
+| AppSetupDialog / AppLock | three privacy toggles plus transfer/migration/updates; lock screen | onboarding only essentials; links to Settings; keep lock and storage permissions | P1 |
+| Legacy Main/More | second bottom navigation Files/Todo/Quicknote/More; MainActivity and DocumentActivity external routes | DPKS single public navigation; bridge shortcuts/share to DPKS where safe, audit flavor/intent before removal | P1 |
+| Legacy editor menu | 41 item elements, formats/share/tools including debug, experimental EPUB and speed read | DPKS-specific menu, unsupported formats not shown by default; keep accessible format/share capability and force-save semantics | P1 |
+| Legacy settings | 77 Preference-family elements (including containers); app-wide theme and per-format colors, file browser, quicknote/todo | migrate settings with typed mapping, keep existing preferences until equivalent feature and import/export migration verified | P1 |
+| Intro, storage permission, special launchers, widgets, ACTION_SEND/PROCESS_TEXT/VIEW/EDIT, file browser dialogs | manifest and menu inventory; external Android contracts and separate Markor flavor | keep until explicit reachability/compatibility audit + migration test; no blanket deletion | P1 |
+
+## 2. Target information architecture (four stable top-level destinations)
+
+Library: search/filter, notes and books, create/open, unified search/ask
+entry with explicit local formal / semantic / LLM modes. Never silently send
+notes to an external provider. Book workspace is a library subdestination.
+
+Decisions: pending/active/history filters, batch review and contextual
+tools. Specialized reviews share one workflow but retain their distinct
+meaning and provenance. Policy grant is not claim acceptance.
+
+Processes: active/queued/completed tasks, progress/cancel/retry, analysis,
+embedding/index, diagnostics, manual QA. Background consent and budgets
+live in Settings; direct route to QA retained.
+
+Settings: storage and notes mode, security/privacy, models, appearance,
+data exchange/recovery, updates/help. No duplicate top-level destinations.
+Move daily actions out of settings, keep safe direct links where justified.
+
+Editor: note first; top actions for edit/preview/save, knowledge tools in
+one contextual menu; expandable context dock. On phone support IME and
+scrolling, on tablet side pane; no hidden-on-long-press-only feature.
+
+## 3. Shared visual system
+
+Material 3 DayNight; fixed semantic palette for DPKS chrome:
+primary #315C87 / #A1C9F5, surface #F8FAFC / #101820, surface container
+#EDF1F5 / #1D2934, secondary #4B6075 / #BAC9D8, tertiary #416858 / #A7D4BF,
+error #B3261E / #FFB4AB (light/dark). Foreground counterparts defined
+in dpks_colors.xml in values and values-night, hooked to theme; tests
+assert 4.5:1 for main text pairs. No global legacy syntax color override.
+Use semantics for fact/claim/hypothesis (label plus color), error/confirmation
+distinct; never encode status by color alone. Four distinct 24dp vectors
+for Library/Decisions/Processes/Settings.
+
+Design rules: 8dp spacing grid, 16dp page margins, 12–16dp cards,
+48dp minimum interactive target, headline 20–24sp, body 14–16sp,
+secondary 12–14sp, one filled primary action per task, outlined secondary,
+text tertiary/overflow; destructive actions separate explicit confirmation.
+List content gets remaining height. Icons from consistent vector family.
+Use localized resources, theme attributes, system font scale and TalkBack
+labels, stable Back behavior, dark/landscape/tablet/keyboard support.
+No fake accessibility pass from static analysis.
+
+## 4. Implementation slices and acceptance
+
+1. **This commit:** fix bridge protocol contract; Decisions 5 specialized
+   buttons → 1 menu; Library 2 ask buttons → 1 menu with semantic search
+   moved from Processes; editor 9 header actions → 4, remove redundant
+   context toggle and inherited duplicate edit/preview actions in DPKS
+   only; force save preserved in overflow because it is not equivalent to
+   guarded DPKS save. Shared day/night theme tokens and nav icons.
+   Existing handlers, review confirmations and source checks preserved.
+   Hub XML buttons 32→26; editor XML buttons 12→7. Static routes/budgets/palette tests.
+2. Processes/Settings: action ownership inventory, remove duplicate routes
+   only after tests; group diagnostics and QA, use state-driven task rows,
+   move settings with migration of existing values. Keep user-discoverable
+   relations and QA links (owner previously reported missing routes).
+3. Books and private notes: reader-first layout, context menus, shared
+   localization/styles, source linkage and DPLearn transfer unaffected.
+4. Models: replace dialog tree by stable manager page; retain optional
+   four roles, every import/download/hash/delete/select/benchmark,
+   package diagnostics; no automatic download.
+5. Common review workspace: entity/source/versions/policy, evidence and
+   history as disclosures, no auto approval; migrate dialogs gradually.
+6. Legacy retirement: inventory route/call-site and flavor checks,
+   replace UI only once equivalent function reachable, keep data format
+   import, source/editor engine, system intents, backup/crypto compatibility.
+   Do not remove Markor flavor, licensed engine, permission handling,
+   widgets/shortcuts or preference keys without tested replacement.
+7. Device QA: 360×640dp, landscape, tablet ≥600dp, IME, 1.3×/2× font,
+   light/dark, TalkBack, Back/rotation/lock/reopen, 20k lists, book
+   selection, model cancel, network disabled and consent; screen recording
+   or screenshots only with owner consent. Each previous route reachable;
+   no clipping, no accidental operations, no additional source access.
+   Run existing Python and Android CI; instrumentation and device UX
+   are separate. No release/main merge in this slice.
+
+## 5. Known limits
+
+Static source audit only; no physical device screenshots, accessibility
+scanner, rendered layout heights or user task completion timing. Counts
+are syntax occurrences at the baseline, not a usability score. No claim
+that legacy UI is unreachable or all technical debt closed. Palette only
+applies to Theme.Dpks.Knowledge surfaces; programmatic screens, old editor
+content colors and legacy settings require subsequent consolidation.
+No deleted capabilities; no rollback of policy registry.

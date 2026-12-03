@@ -1,10 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- DP Knowledge System contributors, 2026. SPDX-License-Identifier: Apache-2.0 -->
 <resources>
-    <!-- A dedicated Material 3 theme prevents changing the legacy Markor editor. -->
+    <!-- Unified DPKS chrome. Retained Markor content formats keep their own colors. -->
     <style name="Theme.Dpks.Knowledge" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowActionModeOverlay">true</item>
         <item name="windowActionModeOverlay">true</item>
         <item name="android:windowSoftInputMode">adjustResize</item>
+        <item name="colorPrimary">@color/dpks_primary</item>
+        <item name="colorOnPrimary">@color/dpks_on_primary</item>
+        <item name="colorPrimaryContainer">@color/dpks_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/dpks_on_primary_container</item>
+        <item name="colorSecondary">@color/dpks_secondary</item>
+        <item name="colorOnSecondary">@color/dpks_on_secondary</item>
+        <item name="colorSecondaryContainer">@color/dpks_secondary_container</item>
+        <item name="colorOnSecondaryContainer">@color/dpks_on_secondary_container</item>
+        <item name="colorTertiary">@color/dpks_tertiary</item>
+        <item name="colorOnTertiary">@color/dpks_on_tertiary</item>
+        <item name="colorTertiaryContainer">@color/dpks_tertiary_container</item>
+        <item name="colorOnTertiaryContainer">@color/dpks_on_tertiary_container</item>
+        <item name="colorSurface">@color/dpks_surface</item>
+        <item name="colorOnSurface">@color/dpks_on_surface</item>
+        <item name="colorSurfaceVariant">@color/dpks_surface_variant</item>
+        <item name="colorOnSurfaceVariant">@color/dpks_on_surface_variant</item>
+        <item name="colorSurfaceContainer">@color/dpks_surface_container</item>
+        <item name="colorSurfaceContainerLow">@color/dpks_surface_container_low</item>
+        <item name="colorSurfaceContainerHigh">@color/dpks_surface_container_high</item>
+        <item name="colorSurfaceContainerHighest">@color/dpks_surface_container_highest</item>
+        <item name="colorSurfaceContainerLowest">@color/dpks_surface_container_lowest</item>
+        <item name="colorOutline">@color/dpks_outline</item>
+        <item name="colorOutlineVariant">@color/dpks_outline_variant</item>
+        <item name="colorError">@color/dpks_error</item>
+        <item name="colorOnError">@color/dpks_on_error</item>
+        <item name="colorErrorContainer">@color/dpks_error_container</item>
+        <item name="colorOnErrorContainer">@color/dpks_on_error_container</item>
+        <item name="android:colorBackground">@color/dpks_surface</item>
+        <item name="colorOnBackground">@color/dpks_on_surface</item>
+        <item name="android:windowBackground">@color/dpks_surface</item>
     </style>
 </resources>
