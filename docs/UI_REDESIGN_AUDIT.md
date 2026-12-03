@@ -556,3 +556,26 @@ all sections and Markor behavior. Static tests verify the exact feature
 set and language preference class. CI/device QA pending.
 Next: safe handling of selected vault changes and remaining compatibility
 routes, with no automatic data movement.
+
+## Slice 6c.3a — Guard stale vault sessions before exposing folder switching (2026-12-03)
+
+Audit: SQLite projection already records the canonical root and clears
+derived rows transactionally on a different root. Background Worker used
+a captured File but did not check the current preference while running.
+Hub held a selected File for its lifetime, while the journal workspace
+path is a single knowledge_workspace_v1. Changing the folder is NOT
+equivalent to changing the journal namespace. No new folder picker,
+journal relocation, data deletion or automatic migration in this slice.
+
+Capture the canonical root once; existing Hub closes on a different
+selected root before resume/unlock/scan/source opening/activity result.
+Scan, library publication, analysis/audit progress and specialized
+review entry guard the selected root. Background traversal/transaction
+cancellation observes root changes and skips stale completion/error
+publication; final transaction cancellation check moved closer to commit.
+JVM canonical binding tests cover aliases, different roots and null.
+This is cooperative cancellation, not atomic synchronization with
+preference updates; already-committed work and the shared journal remain
+unchanged. A fresh Hub still uses the existing global workspace contract;
+root namespace/binding and safe switching require a subsequent slice.
+CI and device QA pending.

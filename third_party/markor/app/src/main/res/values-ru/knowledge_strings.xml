@@ -1124,4 +1124,5 @@
     <string name="knowledge_editor_advanced_behavior">Расширенное поведение редактора</string>
     <string name="knowledge_editor_advanced_behavior_summary">Несколько окон и дополнительные экспериментальные функции.</string>
     <string name="knowledge_editor_language_restart">Язык сохранён. После завершения активных задач перезапустите приложение, чтобы применить его ко всем экранам.</string>
+    <string name="knowledge_vault_changed_reopen">Выбранная папка изменилась. Откройте библиотеку заново. Данные существующего журнала не перемещены.</string>
 </resources>

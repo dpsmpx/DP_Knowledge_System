@@ -1124,4 +1124,5 @@
     <string name="knowledge_editor_advanced_behavior">Advanced editor behavior</string>
     <string name="knowledge_editor_advanced_behavior_summary">Multiple windows and optional experimental features.</string>
     <string name="knowledge_editor_language_restart">Language saved. Restart the app after finishing active tasks to apply it to all screens.</string>
+    <string name="knowledge_vault_changed_reopen">The selected notebook has changed. Reopen the library. Existing journal data has not been moved.</string>
 </resources>
