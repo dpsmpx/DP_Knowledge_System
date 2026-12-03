@@ -996,3 +996,13 @@ namespace exists, as previously guarded; UI warns before owner binding.
 Portable full export/install and pending finish remain to implement before
 release. Existing journal stays in place. One JVM route regression and static
 checks added. No user-data migration, main merge, release or device QA.
+
+### CI correction for slice 6c.3b.2b.4b.10
+
+Python CI 47208831885 ran 749 tests with three failures in
+`test_android_ux_resources.py`: source lineage, source type and manual entity
+review still expected independent legacy capture. Updated these assertions
+to require the exact inherited parent workspace and prohibit both legacy and
+independent scoped capture. Existing review/bridge assertions remain intact.
+Android CI 47208831908 passed. No production changes in this correction;
+portable migration remains the next implementation gate. New CI pending.
