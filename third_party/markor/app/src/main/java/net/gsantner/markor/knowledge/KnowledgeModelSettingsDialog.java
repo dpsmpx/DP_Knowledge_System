@@ -80,6 +80,8 @@ final class KnowledgeModelSettingsDialog {
     private final BenchmarkRequest benchmarkRunner;
     private final DownloadRequest downloader;
     private final SharedPreferences preferences;
+    private SharedPreferences externalPreferences;
+    private KnowledgeModelFiles.Entry returnEntry;
     private AccessGuard accessGuard = () -> false;
     private Dialog manager;
     private AlertDialog managerInfo;
@@ -136,6 +138,11 @@ final class KnowledgeModelSettingsDialog {
 
     void setAccessGuard(final AccessGuard guard) {
         accessGuard = guard;
+    }
+
+    /** Same metadata preferences used by the existing per-request API consent flows. */
+    void setExternalPreferences(final SharedPreferences values) {
+        externalPreferences = values;
     }
 
     void close() {
@@ -197,7 +204,12 @@ final class KnowledgeModelSettingsDialog {
     }
 
     void show() {
-        showRole(currentRole);
+        if (!accessGuard.allowed()) return;
+        if (returnEntry != null && stillInstalled(returnEntry)) {
+            showDetails(returnEntry);
+        } else {
+            showRole(currentRole);
+        }
     }
 
     /** The shelf and all four role choices live in one full-screen workspace.
@@ -205,6 +217,7 @@ final class KnowledgeModelSettingsDialog {
     void showRole(final KnowledgeModelPolicy.Role role) {
         if (!accessGuard.allowed()) return;
         close();
+        returnEntry = null;
         currentRole = role;
         final Dialog page = new Dialog(context, R.style.Theme_Dpks_Knowledge);
         page.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -274,6 +287,13 @@ final class KnowledgeModelSettingsDialog {
         addManagerAction(advanced, R.string.knowledge_models_manager_info,
                 this::showManagerInfo, false);
         header.addView(advanced);
+        if (externalPreferences != null) {
+            final LinearLayout external = new LinearLayout(context);
+            external.setOrientation(LinearLayout.HORIZONTAL);
+            addManagerAction(external, R.string.knowledge_models_external_api,
+                    this::showExternalApiSettings, false);
+            header.addView(external);
+        }
         shelfStatus = new TextView(context);
         shelfStatus.setTextSize(14);
         shelfStatus.setPadding(0, dp(8), 0, dp(8));
@@ -369,6 +389,74 @@ final class KnowledgeModelSettingsDialog {
         }
         shelfStatus.setText(context.getString(R.string.knowledge_models_shelf_count,
                 visibleEntries.size()));
+    }
+
+    /** Configuration only: no key entry, no requests, no change to per-action consent. */
+    private void showExternalApiSettings() {
+        if (!accessGuard.allowed() || externalPreferences == null) return;
+        managedBuilder()
+                .setTitle(R.string.knowledge_models_external_api)
+                .setMessage(R.string.knowledge_models_external_info)
+                .setItems(new String[]{
+                        context.getString(R.string.knowledge_models_embeddings),
+                        context.getString(R.string.knowledge_models_generation)},
+                        (dialog, which) -> editExternalApi(which == 0))
+                .setNegativeButton(R.string.knowledge_models_back, (dialog, which) -> showRole(currentRole))
+                .show();
+    }
+
+    private void editExternalApi(final boolean embedding) {
+        if (!accessGuard.allowed() || externalPreferences == null) return;
+        final String prefix = embedding ? "knowledge_embedding_" : "knowledge_llm_";
+        final String endpointKey = prefix + "endpoint";
+        final String modelKey = prefix + "model";
+        final LinearLayout fields = new LinearLayout(context);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(24), dp(8), dp(24), dp(8));
+        final EditText endpoint = new EditText(context);
+        endpoint.setSingleLine(true);
+        endpoint.setHint(R.string.knowledge_llm_endpoint_hint);
+        endpoint.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        endpoint.setText(externalPreferences.getString(endpointKey, ""));
+        fields.addView(endpoint);
+        final EditText model = new EditText(context);
+        model.setSingleLine(true);
+        model.setHint(embedding ? R.string.knowledge_embedding_model_hint : R.string.knowledge_llm_model_hint);
+        model.setText(externalPreferences.getString(modelKey, ""));
+        fields.addView(model);
+        managedBuilder()
+                .setTitle(embedding ? R.string.knowledge_embedding_settings : R.string.knowledge_llm_settings)
+                .setMessage(R.string.knowledge_models_external_info)
+                .setView(fields)
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> showExternalApiSettings())
+                .setNeutralButton(R.string.knowledge_models_external_clear, (dialog, which) ->
+                        managedBuilder().setMessage(R.string.knowledge_models_external_clear_confirm)
+                                .setPositiveButton(R.string.knowledge_models_external_clear, (confirm, action) -> {
+                                    externalPreferences.edit().remove(endpointKey).remove(modelKey).apply();
+                                    showExternalApiSettings();
+                                })
+                                .setNegativeButton(android.R.string.cancel, (confirm, action) -> editExternalApi(embedding))
+                                .show())
+                .setPositiveButton(R.string.knowledge_models_external_save, (dialog, which) -> {
+                    try {
+                        final java.net.URL validated = embedding
+                                ? KnowledgeEmbeddingClient.endpoint(endpoint.getText().toString())
+                                : KnowledgeLlmClient.endpoint(endpoint.getText().toString());
+                        final String name = model.getText().toString().trim();
+                        if (embedding) KnowledgeEmbeddingClient.modelKey(validated, name);
+                        else if (name.isEmpty() || name.length() > 128
+                                || name.indexOf('\n') >= 0 || name.indexOf('\r') >= 0) {
+                            throw new IllegalArgumentException("Invalid model");
+                        }
+                        externalPreferences.edit().putString(endpointKey, validated.toString())
+                                .putString(modelKey, name).apply();
+                        Toast.makeText(context, R.string.knowledge_models_external_saved, Toast.LENGTH_SHORT).show();
+                        showExternalApiSettings();
+                    } catch (IllegalArgumentException invalid) {
+                        Toast.makeText(context, R.string.knowledge_models_external_invalid, Toast.LENGTH_LONG).show();
+                        editExternalApi(embedding);
+                    }
+                }).show();
     }
 
     private void showManagerInfo() {
@@ -563,6 +651,7 @@ final class KnowledgeModelSettingsDialog {
                     .setPositiveButton(android.R.string.ok, null).show();
             return;
         }
+        returnEntry = entry;
         final String summary = context.getString(R.string.knowledge_models_details,
                 entry.name, formatSize(entry.bytes), entry.bytes, entry.format.name(),
                 entry.sha256);
