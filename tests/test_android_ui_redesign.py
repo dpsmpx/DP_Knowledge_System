@@ -1168,7 +1168,7 @@ class RedesignTests(unittest.TestCase):
         activity = (java / "KnowledgeMigrationActivity.java").read_text()
         self.assertIn("KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(result.format)", activity)
         self.assertIn("preparePortablePreview(result);\n                return;", activity)
-        self.assertIn("pendingPortableRestoreUri = uri;", activity)
+        self.assertIn("pendingPortableRestoreUri = data.getData();", activity)
         self.assertIn("previewPortableRestore(destination);", activity)
         self.assertIn("!KnowledgeMigrationPackage.FORMAT.equals(stage.format)", activity)
         self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch)", activity)

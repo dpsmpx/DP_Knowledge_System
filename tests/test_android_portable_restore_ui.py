@@ -13,7 +13,7 @@ class PortableRestoreUiTests(unittest.TestCase):
         self.assertIn("verified == stage && portableRestoreSession && ownerCurrent(request, epoch)", code)
         pause = code.split("protected void onPause()", 1)[1].split("private boolean ownerCurrent", 1)[0]
         self.assertLess(pause.index("ownerRequest.incrementAndGet()"), pause.index("releaseStage()"))
-        self.assertIn("if (portableRestoreSession) releaseStage();", pause)
+        self.assertIn("if (portableRestoreSession && !portableRestorePickerActive) releaseStage();", pause)
 
     def test_confirmation_and_activation_are_separate(self):
         code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
@@ -31,3 +31,20 @@ class PortableRestoreUiTests(unittest.TestCase):
         self.assertIn("completed.privateData.settingsEntries", confirm)
         self.assertIn("R.string.knowledge_portable_finish_later", confirm)
         self.assertIn("completed.packageSha, true, true, () -> ownerCurrent(request, epoch)", code)
+
+    def test_pre_picker_stage_is_invalidated_and_only_explicit_picker_retains_it(self):
+        code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        auth = code.split("private void inspectImport(", 1)[1].split("private void preparePortablePreview(", 1)[0]
+        self.assertIn("if (!ownerCurrent(request, epoch))", auth)
+        prepare = code.split("private void preparePortablePreview(", 1)[1].split("private void startPortableRestoreIfReady(", 1)[0]
+        self.assertLess(prepare.index("portableRestoreSession = true;"), prepare.index("execute("))
+        self.assertIn("if (!portableCurrent(stage, request, expectedEpoch))", prepare)
+        self.assertLess(prepare.index("portableRestorePickerActive = true;"), prepare.index("startActivityForResult(intent, DESTINATION_TREE)"))
+        self.assertIn("catch (RuntimeException unavailable)", prepare)
+        result = code.split("protected void onActivityResult(", 1)[1].split("private interface KeyAction", 1)[0]
+        self.assertIn("final boolean expected = portableRestorePickerActive;", result)
+        self.assertIn("portableRestorePickerActive = false;", result)
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(portableRootEpoch)", result)
+        self.assertLess(result.index("releaseStage();"), result.index("pendingPortableRestoreUri = data.getData();"))
+        cleanup = code.split("private void releaseStage()", 1)[1].split("private void clearExportKey()", 1)[0]
+        self.assertIn("portableRestorePickerActive = false;", cleanup)

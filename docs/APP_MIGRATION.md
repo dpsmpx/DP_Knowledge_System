@@ -228,3 +228,10 @@ preflight. Два самостоятельных подтверждения: у�
 RU/EN; legacy path не меняется. Файлы могут остаться после прерывания, операция
 внутри Python может завершиться после pause; rollback/power-loss/global snapshot
 не гарантируются. Физический QA SAF и app-lock необходим до интеграции.
+
+Срез 6c.3b.2b.4c.4e.3: жизненный цикл v2 staging до SAF выбора также
+ограничен foreground/request/selection epoch. Уход в фон до запуска picker
+сбрасывает stage; только явно запущенный destination picker сохраняет read-only
+stage до результата. Отмена, отказ запуска, блокировка или смена epoch очищают
+stage; новые write approvals по-прежнему после возвращения в foreground.
+Статическая регрессия; физический SAF/app-lock QA остаётся обязательным.

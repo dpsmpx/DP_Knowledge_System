@@ -62,6 +62,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private volatile boolean portableExportActive;
     private Uri pendingPortableRestoreUri;
     private boolean portableRestoreSession;
+    private boolean portableRestorePickerActive;
 
     @Override
     protected void onCreate(@Nullable final Bundle state) {
@@ -275,6 +276,20 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             startPortableExportIfReady();
             return;
         }
+        if (requestCode == DESTINATION_TREE && verified != null
+                && KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
+            final boolean expected = portableRestorePickerActive;
+            portableRestorePickerActive = false;
+            if (!expected || resultCode != Activity.RESULT_OK || data == null || data.getData() == null
+                    || isAppAccessLocked()
+                    || !KnowledgeWorkspaceOperations.isSelectionCurrent(portableRootEpoch)) {
+                releaseStage();
+                return;
+            }
+            pendingPortableRestoreUri = data.getData();
+            startPortableRestoreIfReady();
+            return;
+        }
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             if (requestCode == EXPORT_URI) clearExportKey();
             if (requestCode == DESTINATION_TREE && portableRootKey != null) releaseStage();
@@ -297,10 +312,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         } else if (requestCode == IMPORT_URI) {
             requestPassword(false, key -> inspectImport(uri, key));
         } else if (requestCode == DESTINATION_TREE && verified != null) {
-            if (KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
-                pendingPortableRestoreUri = uri;
-                startPortableRestoreIfReady();
-            } else {
+            if (KnowledgeMigrationPackage.FORMAT.equals(verified.format)) {
                 previewRestore(uri);
             }
         }
@@ -389,6 +401,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     }
 
     private void inspectImport(final Uri source, final char[] key) {
+        final int request = ownerRequest.get();
+        final long epoch = KnowledgeWorkspaceOperations.selectionEpoch();
         final File target = new File(getCacheDir(), "dpks-migration-stage-" + UUID.randomUUID());
         execute("Проверка структуры, пароля и всех контрольных сумм…", () -> {
             try {
@@ -408,6 +422,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             releaseStage();
             verified = result;
             if (KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(result.format)) {
+                if (!ownerCurrent(request, epoch)) {
+                    releaseStage();
+                    return;
+                }
                 preparePortablePreview(result);
                 return;
             }
@@ -439,16 +457,18 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     /** V2 stays separate from the legacy restore path; root selection is read-only. */
     private void preparePortablePreview(final KnowledgeMigrationPackage.Verified stage) {
         final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
+        final int request = ownerRequest.incrementAndGet();
+        portableRestoreSession = true;
         execute(getString(R.string.knowledge_portable_checking), () -> {
+            if (!ownerCurrent(request, expectedEpoch)) throw new IOException("Restore approval expired");
             final File root = KnowledgeVaultBinding.capture(
                     AppSettings.get(this).getNotebookDirectory());
             final String key = KnowledgeWorkspaceRoute.rootKey(root);
             KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch);
             return new String[]{key, root.getAbsolutePath()};
         }, root -> {
-            if (verified != stage || isAppAccessLocked() || !ownerForeground
-                    || !KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
-                releaseStage();
+            if (!portableCurrent(stage, request, expectedEpoch)) {
+                if (verified == stage) releaseStage();
                 return;
             }
             ownerDialog = new AlertDialog.Builder(this)
@@ -457,10 +477,9 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
                     .setOnCancelListener(d -> releaseStage())
                     .setPositiveButton(R.string.knowledge_portable_choose_folder, (d, w) -> {
-                        if (verified != stage || busy || isAppAccessLocked() || !ownerForeground) return;
-                        if (!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)) {
-                            releaseStage();
-                            noticeFailure(getString(R.string.knowledge_portable_preview_failed));
+                        if (busy) return;
+                        if (!portableCurrent(stage, request, expectedEpoch)) {
+                            if (verified == stage) releaseStage();
                             return;
                         }
                         portableRootKey = root[0];
@@ -468,12 +487,16 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                         final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
                                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-                        startActivityForResult(intent, DESTINATION_TREE);
+                        portableRestorePickerActive = true;
+                        try {
+                            startActivityForResult(intent, DESTINATION_TREE);
+                        } catch (RuntimeException unavailable) {
+                            releaseStage();
+                            noticeFailure(getString(R.string.knowledge_portable_preview_failed));
+                        }
                     }).show();
-        }, failure -> {
-            releaseStage();
-            noticeFailure(getString(R.string.knowledge_portable_preview_failed));
-        });
+        }, failure -> portableFailure(stage, request, expectedEpoch,
+                R.string.knowledge_portable_preview_failed));
     }
 
     /** SAF results may be delivered before onResume. Never start a write approval
@@ -655,7 +678,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             ownerDialog.dismiss();
             ownerDialog = null;
         }
-        if (portableRestoreSession) releaseStage();
+        // Only the explicit destination picker may retain an authenticated read-only stage.
+        if (portableRestoreSession && !portableRestorePickerActive) releaseStage();
         super.onPause();
     }
 
@@ -884,6 +908,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         final KnowledgeMigrationPackage.Verified old = verified;
         verified = null;
         portableRestoreSession = false;
+        portableRestorePickerActive = false;
         pendingPortableRestoreUri = null;
         portableRootKey = null;
         portableRootEpoch = -1L;
