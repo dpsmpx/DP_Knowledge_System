@@ -11,9 +11,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.database.sqlite.SQLiteStatement;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InterruptedIOException;
 import java.nio.charset.StandardCharsets;
@@ -402,7 +400,8 @@ public final class KnowledgeLocalIndex {
                     // Schema v3 contains decoded FTS text but no original-byte seal.
                     // Backfill only when the current source still decodes to the
                     // indexed body. Preserve expensive embeddings for that case.
-                    bounded = readBounded(note.file, cancellation);
+                    bounded = KnowledgeBoundedFileReader.read(note.file, note.sizeBytes,
+                            MAX_INDEX_BYTES_PER_NOTE, cancellation == null ? null : cancellation::isCancelled);
                     checkNoteUnchanged(note);
                     if (bounded != null && matchesStoredBody(db, existingId,
                             new String(bounded, StandardCharsets.UTF_8))) {
@@ -414,10 +413,11 @@ public final class KnowledgeLocalIndex {
                     }
                 }
 
-                // A note may grow between discovery and indexing. In that case,
-                // retain its filename and postpone content indexing to a rescan.
+                // Only known oversized files are indexed by filename. A
+                // size change during a bounded read aborts this transaction.
                 if (bounded == null && note.sizeBytes <= MAX_INDEX_BYTES_PER_NOTE) {
-                    bounded = readBounded(note.file, cancellation);
+                    bounded = KnowledgeBoundedFileReader.read(note.file, note.sizeBytes,
+                            MAX_INDEX_BYTES_PER_NOTE, cancellation == null ? null : cancellation::isCancelled);
                 }
                 checkNoteUnchanged(note);
                 final boolean tooLarge = bounded == null;
@@ -1533,24 +1533,6 @@ public final class KnowledgeLocalIndex {
         } finally {
             db.close();
         }
-    }
-
-    private static byte[] readBounded(final File file,
-                                      final KnowledgeVaultScanner.Cancellation cancellation)
-            throws IOException {
-        final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        final byte[] buffer = new byte[16 * 1024];
-        try (FileInputStream input = new FileInputStream(file)) {
-            int count;
-            while ((count = input.read(buffer)) >= 0) {
-                checkCancelled(cancellation);
-                if (bytes.size() + count > MAX_INDEX_BYTES_PER_NOTE) {
-                    return null;
-                }
-                bytes.write(buffer, 0, count);
-            }
-        }
-        return bytes.toByteArray();
     }
 
     private static boolean matchesStoredBody(final SQLiteDatabase db, final long rowId,
