@@ -186,3 +186,45 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("collectionBookCounts.addAll(summary.bookCounts);\n                    refreshCollectionTools();", source)
         self.assertIn("collectionBookCounts.clear();\n        refreshCollectionTools();", source)
         self.assertIn('if (collectionQuery != null) collectionQuery.setText("");\n            refreshCollectionTools();', source)
+
+
+    def test_private_notebook_has_two_primary_controls_and_session_bound_routes(self):
+        source = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgePrivateNotesActivity.java").read_text()
+        screen = source.split("    protected void onCreate(", 1)[1].split(
+            "    private int dp(", 1)[0]
+        self.assertEqual(2, screen.count("new MaterialButton("))
+        self.assertEqual(2, screen.count("setMinHeight(dp(48))"))
+        self.assertIn("newNoteButton.setOnClickListener", screen)
+        self.assertIn("if (canUseNotebook()) editNote(null);", screen)
+        self.assertIn("notebookTools.setOnClickListener(this::showNotebookTools)", screen)
+        self.assertIn("canUseNotebook() && position >= 0", screen)
+        self.assertIn("0, 1));", screen)
+        guard = source.split("    private boolean canUseNotebook()", 1)[1].split(
+            "    private void refreshNotebookActions()", 1)[0]
+        for invariant in ("foreground", "!busy", "sessionPassword != null",
+                          "!isAppAccessLocked()", "!isFinishing()", "!isDestroyed()"):
+            self.assertIn(invariant, guard)
+        menu = source.split("    private void showNotebookTools(", 1)[1].split(
+            "    private void showNotebookInfo()", 1)[0]
+        for handler in ("this::chooseImport", "this::pickExport",
+                        "AppSetupDialog.show(this, false)", "this::showNotebookInfo",
+                        "this::offerSharedMode"):
+            self.assertIn(handler, menu)
+            self.assertNotIn(handler, screen)
+        self.assertIn("epoch == sessionEpoch && canUseNotebook()", menu)
+        self.assertIn("if (epoch != sessionEpoch || !canUseNotebook()) return;", source)
+        self.assertIn('.setNegativeButton("Общая папка", (d, w) -> offerSharedMode())', source)
+        self.assertIn("KnowledgeNotesMode.setPrivate(this, false)", source)
+        self.assertIn("intent.putExtra(Intent.EXTRA_TITLE, \"dpks-notes.dpksn\")", source)
+        stopped = source.split("    protected void onStop()", 1)[1].split(
+            "    protected void onDestroy()", 1)[0]
+        self.assertIn("sessionEpoch++;\n        dismissNotebookChrome();", stopped)
+        self.assertIn("clearNotes();", stopped)
+        self.assertIn("sessionPassword = null;", stopped)
+        self.assertIn("pendingPassword = null;", stopped)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for name in ("heading", "closed", "new_note", "tools", "import", "export",
+                         "settings", "info", "shared", "info_body"):
+                self.assertTrue(strings["dpks_private_" + name])
+            self.assertIn(".dpksn", strings["dpks_private_info_body"])
