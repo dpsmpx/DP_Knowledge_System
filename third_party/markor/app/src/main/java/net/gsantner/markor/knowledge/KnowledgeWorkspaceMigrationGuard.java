@@ -18,6 +18,9 @@ final class KnowledgeWorkspaceMigrationGuard {
     }
 
     static void requirePortablePath(final String path) throws IOException {
+        if (KnowledgeMigrationPackage.PORTABLE_JOURNAL.equals(path)) {
+            throw new IOException("Portable journal requires explicit restore mapping");
+        }
         final String prefix = "nobackup/";
         if (!path.startsWith(prefix)) return;
         final String relative = path.substring(prefix.length());

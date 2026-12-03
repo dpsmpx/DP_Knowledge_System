@@ -652,3 +652,28 @@ This is a preflight, not a lock; future activation must serialize with
 migration and journal writes. The session is not wired into Hub/editor
 yet; all existing workspace callers retain their original routes. No
 folder switching UI, main merge, release or device QA. CI pending.
+
+## Slice 6c.3b.2b.2a — Authenticated portable journal codec and destination plan
+
+The Python workspace defines only data/formal/journal.jsonl as authoritative;
+its SQLite index and reports are derived, and ks.json can carry a local vault
+path. Added an explicit, versioned single-vault migration codec
+(dpks-migration-workspace-v2) with exactly one authenticated, bounded
+workspace/journal.jsonl entry. It does not contain a source path digest or
+copy raw legacy workspace, owner marker or namespace files. V1 keeps its
+existing format, but cannot carry portable journal entries; the existing
+full migration UI still rejects this new entry before destination writes.
+
+A read-only destination plan requires an exact confirmed local canonical
+root digest, a fresh nonexistent routed workspace, and repeats the staged
+journal length/SHA-256 check against the authenticated entry. Recheck
+refuses substituted roots, existing workspaces and modified staged bytes.
+This verifies packaging and route identity, NOT the journal hash chain,
+source-note correspondence, SAF-to-local-root mapping or write authorization.
+The new format is not yet exposed for export/import; no data is moved.
+Next: bind the UI's SAF destination to the actual local root, use existing
+chain verification, coordinate writers and implement safe installation.
+Multi-vault full migration requires an explicit mapping for every included
+vault; a single-vault codec must never be sold as a complete backup.
+Three added JVM methods cover codec and read-only mapping; CI/device QA
+pending. No main merge or release.

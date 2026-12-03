@@ -121,6 +121,97 @@ public class KnowledgeMigrationPackageTest {
         } catch (java.io.IOException expected) { /* strict trained root */ }
     }
 
+
+    @Test
+    public void portableJournalRoundTripRequiresExplicitVersionAndFreshConfirmedRoot() throws Exception {
+        final File journal = file("journal.jsonl", "synthetic journal bytes, not a valid chain");
+        final File note = file("note.md", "# Synthetic");
+        final List<KnowledgeMigrationPackage.Source> sources = Arrays.asList(
+                new KnowledgeMigrationPackage.Source(KnowledgeMigrationPackage.PORTABLE_JOURNAL, journal, "open"),
+                new KnowledgeMigrationPackage.Source("notebook/note.md", note, "open"));
+        final byte[] prefs = "settings".getBytes(StandardCharsets.UTF_8);
+        final char[] password = "correct long phrase".toCharArray();
+        try {
+            KnowledgeMigrationPackage.write(new ByteArrayOutputStream(), sources, prefs, password, null);
+            fail("v1 cannot contain a portable journal");
+        } catch (java.io.IOException expected) { }
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        KnowledgeMigrationPackage.writePortableWorkspace(output, sources, prefs, password, null);
+        final KnowledgeMigrationPackage.Verified verified = KnowledgeMigrationPackage.stageAndVerify(
+                new ByteArrayInputStream(output.toByteArray()), new File(temp.getRoot(), "portable-stage"),
+                password, null);
+        assertEquals(KnowledgeMigrationPackage.WORKSPACE_FORMAT, verified.format);
+        final File base = temp.newFolder("private");
+        final File a = temp.newFolder("vault-a");
+        final File b = temp.newFolder("vault-b");
+        final String key = KnowledgeWorkspaceRoute.rootKey(a);
+        final KnowledgePortableWorkspacePlan plan =
+                KnowledgePortableWorkspacePlan.inspect(verified, base, a, key);
+        assertEquals(KnowledgeWorkspaceRoute.inspect(base, a).workspace.getAbsolutePath(), plan.workspace);
+        assertEquals(0, base.list().length);
+        plan.recheck(verified, base, a);
+        try {
+            plan.recheck(verified, base, b);
+            fail("destination substitution accepted");
+        } catch (java.io.IOException expected) { }
+        assertTrue(new File(plan.workspace).mkdirs());
+        try {
+            plan.recheck(verified, base, a);
+            fail("existing workspace accepted");
+        } catch (java.io.IOException expected) { }
+    }
+
+    @Test
+    public void portableCodecRejectsMissingJournalAndRawWorkspace() throws Exception {
+        final File file = file("raw.jsonl", "synthetic");
+        final KnowledgeMigrationPackage.Source raw = new KnowledgeMigrationPackage.Source(
+                "nobackup/knowledge_workspace_v1/data/formal/journal.jsonl", file, "open");
+        final KnowledgeMigrationPackage.Source journal = new KnowledgeMigrationPackage.Source(
+                KnowledgeMigrationPackage.PORTABLE_JOURNAL, file, "open");
+        final byte[] prefs = "settings".getBytes(StandardCharsets.UTF_8);
+        final char[] password = "correct long phrase".toCharArray();
+        for (List<KnowledgeMigrationPackage.Source> sources : Arrays.asList(
+                Arrays.asList(raw), Arrays.asList(journal, raw), Arrays.asList(journal, journal))) {
+            try {
+                KnowledgeMigrationPackage.writePortableWorkspace(new ByteArrayOutputStream(), sources,
+                        prefs, password, null);
+                fail("ambiguous workspace archive accepted");
+            } catch (java.io.IOException expected) { }
+        }
+        try {
+            KnowledgeWorkspaceMigrationGuard.requirePortablePath(KnowledgeMigrationPackage.PORTABLE_JOURNAL);
+            fail("legacy restore accepts unmapped portable journal");
+        } catch (java.io.IOException expected) { }
+    }
+
+    @Test
+    public void portablePlanRejectsChangedStagedJournal() throws Exception {
+        final File journal = file("changed.jsonl", "original");
+        final ByteArrayOutputStream output = new ByteArrayOutputStream();
+        final char[] password = "correct long phrase".toCharArray();
+        KnowledgeMigrationPackage.writePortableWorkspace(output, Arrays.asList(
+                new KnowledgeMigrationPackage.Source(KnowledgeMigrationPackage.PORTABLE_JOURNAL,
+                        journal, "open")), "settings".getBytes(StandardCharsets.UTF_8), password, null);
+        final KnowledgeMigrationPackage.Verified verified = KnowledgeMigrationPackage.stageAndVerify(
+                new ByteArrayInputStream(output.toByteArray()), new File(temp.getRoot(), "changed-stage"),
+                password, null);
+        final File base = temp.newFolder("private");
+        final File root = temp.newFolder("vault");
+        final String key = KnowledgeWorkspaceRoute.rootKey(root);
+        final KnowledgePortableWorkspacePlan plan =
+                KnowledgePortableWorkspacePlan.inspect(verified, base, root, key);
+        final KnowledgeMigrationPackage.Entry entry = verified.entries.stream()
+                .filter(item -> KnowledgeMigrationPackage.PORTABLE_JOURNAL.equals(item.path)).findFirst().get();
+        try (FileOutputStream stream = new FileOutputStream(verified.stagedFile(entry))) {
+            stream.write("modified".getBytes(StandardCharsets.UTF_8));
+        }
+        try {
+            plan.recheck(verified, base, root);
+            fail("same-length changed journal accepted");
+        } catch (java.io.IOException expected) { }
+        assertEquals(0, base.list().length);
+    }
+
     private File file(final String name, final String content) throws Exception {
         final File result = temp.newFile(name);
         try (FileOutputStream output = new FileOutputStream(result)) {
