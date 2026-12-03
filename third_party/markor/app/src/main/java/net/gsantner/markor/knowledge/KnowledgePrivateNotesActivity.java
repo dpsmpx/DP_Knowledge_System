@@ -10,6 +10,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.ArrayAdapter;
@@ -22,6 +23,9 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.PopupMenu;
+
+import com.google.android.material.button.MaterialButton;
 
 import net.gsantner.markor.R;
 import net.gsantner.markor.activity.MarkorBaseActivity;
@@ -58,6 +62,12 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     private KnowledgePrivateNotesStore store;
     private ArrayAdapter<String> adapter;
     private TextView status;
+    private Button newNoteButton;
+    private Button notebookTools;
+    private PopupMenu activeNotebookMenu;
+    private AlertDialog notebookInfoDialog;
+    private AlertDialog sharedModeDialog;
+    private AlertDialog importDialog;
     private char[] sessionPassword;
     private char[] pendingPassword;
     private AlertDialog activeEditorDialog;
@@ -103,77 +113,137 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         page.setPadding(padding, padding, padding, padding);
 
         final TextView heading = new TextView(this);
-        heading.setText("Личные зашифрованные заметки");
+        heading.setText(R.string.dpks_private_heading);
         heading.setTextSize(22);
         page.addView(heading);
         status = new TextView(this);
-        status.setText("Хранилище закрыто. Общая папка Obsidian не изменяется.");
+        status.setText(R.string.dpks_private_closed);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         page.addView(status);
 
         final LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
-        addAction(actions, "Новая", () -> editNote(null));
-        addAction(actions, "Импорт", this::chooseImport);
-        addAction(actions, "Экспорт", this::pickExport);
+        newNoteButton = new MaterialButton(this);
+        newNoteButton.setText(R.string.dpks_private_new_note);
+        newNoteButton.setMinHeight(dp(48));
+        newNoteButton.setOnClickListener(view -> {
+            if (canUseNotebook()) editNote(null);
+        });
+        actions.addView(newNoteButton, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        notebookTools = new MaterialButton(this, null,
+                com.google.android.material.R.attr.materialButtonOutlinedStyle);
+        notebookTools.setText(R.string.dpks_private_tools);
+        notebookTools.setMinHeight(dp(48));
+        notebookTools.setOnClickListener(this::showNotebookTools);
+        final LinearLayout.LayoutParams toolsParams = new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        toolsParams.setMarginStart(dp(8));
+        actions.addView(notebookTools, toolsParams);
         page.addView(actions);
+        refreshNotebookActions();
 
         adapter = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, titles);
         final ListView list = new ListView(this);
         list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, position, id) -> {
-            if (position >= 0 && position < titles.size()) editNote(titles.get(position));
+            if (canUseNotebook() && position >= 0 && position < titles.size()) {
+                editNote(titles.get(position));
+            }
         });
         page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 0, 1));
 
-        final TextView privacy = new TextView(this);
-        privacy.setText("ZIP и папка через системный выбор файлов (SAF). "
-                + "Открытые исходники после импорта остаются на месте. "
-                + "В этом режиме доступны текстовые заметки; интеграция с индексом знаний "
-                + "не включена, чтобы он не хранил открытый текст.");
-        page.addView(privacy);
-        final Button settings = new Button(this);
-        settings.setText("Настройки хранения и защиты");
-        settings.setOnClickListener(view -> AppSetupDialog.show(this, false));
-        page.addView(settings);
-        final Button close = new Button(this);
-        close.setText("Переключиться на общую папку (Obsidian)");
-        close.setOnClickListener(view -> offerSharedMode());
-        page.addView(close);
         setContentView(page);
     }
 
+    private int dp(final int value) {
+        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private boolean canUseNotebook() {
+        return foreground && !busy && sessionPassword != null && !isAppAccessLocked()
+                && !isFinishing() && !isDestroyed();
+    }
+
+    private void refreshNotebookActions() {
+        final boolean enabled = canUseNotebook();
+        if (newNoteButton != null) newNoteButton.setEnabled(enabled);
+        if (notebookTools != null) notebookTools.setEnabled(enabled);
+        if (!enabled && activeNotebookMenu != null) activeNotebookMenu.dismiss();
+    }
+
+    private void showNotebookTools(final View anchor) {
+        if (!canUseNotebook()) return;
+        if (activeNotebookMenu != null) activeNotebookMenu.dismiss();
+        final PopupMenu menu = new PopupMenu(this, anchor);
+        activeNotebookMenu = menu;
+        final int epoch = sessionEpoch;
+        addNotebookAction(menu, R.string.dpks_private_import, epoch, this::chooseImport);
+        addNotebookAction(menu, R.string.dpks_private_export, epoch, this::pickExport);
+        addNotebookAction(menu, R.string.dpks_private_settings, epoch,
+                () -> AppSetupDialog.show(this, false));
+        addNotebookAction(menu, R.string.dpks_private_info, epoch, this::showNotebookInfo);
+        addNotebookAction(menu, R.string.dpks_private_shared, epoch, this::offerSharedMode);
+        menu.setOnDismissListener(dismissed -> {
+            if (activeNotebookMenu == dismissed) activeNotebookMenu = null;
+        });
+        menu.show();
+    }
+
+    private void addNotebookAction(final PopupMenu menu, final int title,
+                                   final int epoch, final Runnable action) {
+        menu.getMenu().add(title).setOnMenuItemClickListener(item -> {
+            if (epoch == sessionEpoch && canUseNotebook()) action.run();
+            return true;
+        });
+    }
+
+    private void showNotebookInfo() {
+        if (!canUseNotebook()) return;
+        notebookInfoDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.dpks_private_info)
+                .setMessage(R.string.dpks_private_info_body)
+                .setPositiveButton(android.R.string.ok, null).create();
+        notebookInfoDialog.setOnDismissListener(dialog -> notebookInfoDialog = null);
+        notebookInfoDialog.show();
+    }
+
+    private void dismissNotebookChrome() {
+        if (activeNotebookMenu != null) activeNotebookMenu.dismiss();
+        if (notebookInfoDialog != null) notebookInfoDialog.dismiss();
+        if (sharedModeDialog != null) sharedModeDialog.dismiss();
+        if (importDialog != null) importDialog.dismiss();
+    }
+
     private void offerSharedMode() {
-        new AlertDialog.Builder(this)
+        // Also reachable directly from the password dialog, without decrypting the notebook.
+        if (!foreground || busy || isAppAccessLocked() || isFinishing() || isDestroyed()) return;
+        final int epoch = sessionEpoch;
+        sharedModeDialog = new AlertDialog.Builder(this)
                 .setTitle("Открытая папка")
                 .setMessage("Заметки в общей папке доступны другим приложениям и не зашифрованы. "
                         + "Приватный архив сохраняется отдельно и не удаляется. "
                         + "Открыть его без пароля будет невозможно.")
                 .setNegativeButton(android.R.string.cancel, (dialog, which) -> {
-                    if (sessionPassword == null) promptPassword();
+                    if (foreground && epoch == sessionEpoch && sessionPassword == null) promptPassword();
                 })
                 .setPositiveButton("Переключиться", (dialog, which) -> {
+                    if (!foreground || busy || epoch != sessionEpoch || isAppAccessLocked()) return;
                     KnowledgeNotesMode.setPrivate(this, false);
                     startActivity(new Intent(this, MainActivity.class).addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
                     finish();
-                }).show();
-    }
-
-    private void addAction(final LinearLayout row, final String title, final Runnable action) {
-        final Button button = new Button(this);
-        button.setText(title);
-        button.setOnClickListener(view -> {
-            if (!busy && sessionPassword != null) action.run();
-        });
-        row.addView(button, new LinearLayout.LayoutParams(0,
-                ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                }).create();
+        sharedModeDialog.setOnDismissListener(dialog -> sharedModeDialog = null);
+        sharedModeDialog.show();
     }
 
     @Override
     protected void onStart() {
         super.onStart();
         foreground = true;
+        refreshNotebookActions();
         if (!isAppAccessLocked() && sessionPassword == null) {
             getWindow().getDecorView().post(this::promptPassword);
         }
@@ -182,6 +252,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     @Override
     protected void onAppUnlocked() {
         super.onAppUnlocked();
+        refreshNotebookActions();
         if (sessionPassword == null) getWindow().getDecorView().post(this::promptPassword);
     }
 
@@ -537,11 +608,14 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
     }
 
     private void chooseImport() {
-        new AlertDialog.Builder(this)
+        if (!canUseNotebook()) return;
+        final int epoch = sessionEpoch;
+        importDialog = new AlertDialog.Builder(this)
                 .setTitle("Импорт заметок через SAF")
                 .setItems(new String[]{"Текущая общая папка DPKS",
                         "Папка через SAF (.md/.txt)", "ZIP с открытыми заметками",
                         "Зашифрованный архив (.dpksn)"}, (d, choice) -> {
+                    if (epoch != sessionEpoch || !canUseNotebook()) return;
                     if (choice == 0) {
                         importCurrentNotebook();
                         return;
@@ -559,7 +633,9 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                     }
                     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivityForResult(intent, request);
-                }).show();
+                }).create();
+        importDialog.setOnDismissListener(dialog -> importDialog = null);
+        importDialog.show();
     }
 
     private void importCurrentNotebook() {
@@ -679,6 +755,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                              final Done<T> done, final Failure failed) {
         if (busy) return;
         busy = true;
+        refreshNotebookActions();
         final int epoch = sessionEpoch;
         status.setText(progress);
         io.submit(() -> {
@@ -693,6 +770,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
             final Exception finalError = error;
             runOnUiThread(() -> {
                 busy = false;
+                refreshNotebookActions();
                 if (isFinishing() || isDestroyed() || !foreground || epoch != sessionEpoch) {
                     discardResult(finalValue);
                     if (foreground && sessionPassword == null) promptPassword();
@@ -700,6 +778,7 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
                 }
                 if (finalError == null) done.run(finalValue);
                 else failed.run(finalError);
+                refreshNotebookActions();
                 if (sessionPassword == null && !promptShowing) promptPassword();
             });
         });
@@ -727,6 +806,8 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         super.onStop();
         foreground = false;
         sessionEpoch++;
+        dismissNotebookChrome();
+        refreshNotebookActions();
         if (activeEditorText != null) activeEditorText.getText().clear();
         if (activeEditorDialog != null) activeEditorDialog.dismiss();
         if (unlockText != null) unlockText.getText().clear();
@@ -741,11 +822,12 @@ public final class KnowledgePrivateNotesActivity extends MarkorBaseActivity {
         sessionPassword = null;
         if (pendingPassword != null) Arrays.fill(pendingPassword, '\0');
         pendingPassword = null;
-        status.setText("Хранилище закрыто");
+        status.setText(R.string.dpks_private_closed);
     }
 
     @Override
     protected void onDestroy() {
+        dismissNotebookChrome();
         io.shutdownNow();
         super.onDestroy();
     }
