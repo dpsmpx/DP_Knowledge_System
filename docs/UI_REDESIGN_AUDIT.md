@@ -450,3 +450,17 @@ No automatic retry of any mutation; existing positive callbacks, tokens,
 journal heads and source checks remain unchanged. The system Back button
 and error handling retain their prior behavior for now. CI and device QA
 pending.
+
+## Slice 5b.3b.2b — System cancellation and explicit recovery (2026-12-03)
+
+Specialized record and history dialogs with an explicit read-only Back route
+now use the same route for system cancellation; direct-entry version and
+assessment cards still close. Programmatic dismissal does not navigate.
+Shared error dialogs offer an explicit journal/registry reload where
+appropriate, never replay a write, and warn to inspect the journal first.
+Unexpected write responses report unverified outcome rather than claiming
+rollback. Policy local input errors retain editable fields and the existing
+toast. Version direct-entry error closes to its original screen. Original
+bridge methods, verification and confirmation arguments remain unchanged.
+This completes the planned specialized navigation source-level slice.
+Next: legacy UI retirement and then device acceptance. CI/device QA pending.
