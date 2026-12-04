@@ -1222,4 +1222,13 @@
     <string name="knowledge_portable_database_diagnose_failed">Диагностика БД прервана или устарела. Базы не устанавливались. Откройте исходный пакет для повторной проверки.</string>
     <string name="knowledge_portable_database_diagnose_progress">В этой порции: %1$d семейств. Обработано или классифицировано: %2$d из %3$d. Ниже суммарные результаты текущего сеанса диагностики.</string>
     <string name="knowledge_portable_database_diagnose_next">Проверить следующую порцию</string>
+    <string name="knowledge_policy_batch_action">По политике</string>
+    <string name="knowledge_policy_batch_title">Пакет по зарегистрированной политике</string>
+    <string name="knowledge_policy_batch_empty">Нет активных зарегистрированных политик. Создайте политику в инструментах решений.</string>
+    <string name="knowledge_policy_batch_notice">Только заявления, без автоматического принятия. Проверьте каждый источник и подтвердите весь пакет.</string>
+    <string name="knowledge_policy_batch_rejected">Весь пакет отклонён. Допустимость отдельного кандидата не гарантирует допустимость их сочетания. Измените выбор или политику и повторите предпросмотр.</string>
+    <string name="knowledge_policy_batch_eligible">Допустим отдельно</string>
+    <string name="knowledge_policy_batch_ineligible">Не допущен</string>
+    <string name="knowledge_policy_batch_confirm">Принять заявления</string>
+    <string name="knowledge_policy_batch_saved">Записано одним пакетом (%1$d заявлений). Событие журнала: %2$s</string>
 </resources>

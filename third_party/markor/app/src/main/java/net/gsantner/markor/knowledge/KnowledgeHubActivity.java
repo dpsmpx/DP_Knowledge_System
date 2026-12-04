@@ -3300,6 +3300,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_batch_roles_title)
                 .setView(scroll)
                 .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_policy_batch_action, (d, w) -> {
+                    if (scanGeneration.get() != scan || !modelManagerForeground || !policyDialogAvailable(notebook)) return;
+                    final JSONArray chosen = new JSONArray();
+                    for (int i = 0; i < selected.length; i++) if (selected[i]) chosen.put(candidates.optJSONObject(i));
+                    new KnowledgeRegisteredBatchDialog(this, notebook, decisionWorker, chosen.toString(),
+                            () -> loadDecisionPage(0)).show();
+                })
                 .setPositiveButton(R.string.knowledge_batch_preview, null)
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -3918,6 +3925,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     private String readSelectedNote(final String relativePath) throws IOException {
         return readSelectedSource(relativePath).text;
+    }
+
+    /** Worker-only snapshot of exact bytes for registered policy review. */
+    JSONObject policyBatchSelection(final File expectedNotebook, final JSONObject candidate) throws Exception {
+        if (!policyDialogAvailable(expectedNotebook)) throw new IOException("Policy selection expired");
+        final String path = candidate.getString("path");
+        final SelectedSource source = readSelectedSource(path);
+        KnowledgeBookReviewGuard.verifyForReview(this, path, source.text);
+        return new JSONObject().put("path", path).put("sha256", sha256Hex(source.bytes))
+                .put("fragment_id", candidate.getString("fragment_id"));
     }
 
     /** Shared evidence gate for independent source-assessment/lineage dialogs. */

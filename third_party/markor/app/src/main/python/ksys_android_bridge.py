@@ -3726,3 +3726,43 @@ def record_policy_revoke(workspace_dir, policy_id, expected_grant, token, confir
     return _mobile_policy_change(workspace_dir, "policy_revoke", expected_grant,
                                  policy_id=policy_id, token=token,
                                  confirmed=confirmed, commit=True)
+
+# POLICY-34 registered batch transport: local and human-confirmed only.
+def _mobile_registered_batch(workspace_dir, notebook, request_json, expected_grant,
+                             *, token=None, confirmed=False, commit=False):
+    from ksys.store.review_policy import (diagnose_registered_batch, apply_policy_batch,
+                                          _unique_pairs, MAX_REQUEST_BYTES)
+    try:
+        if not isinstance(request_json, str) or len(request_json.encode("utf-8")) > MAX_REQUEST_BYTES:
+            raise ValueError("Invalid bounded policy batch")
+        request = json.loads(request_json, object_pairs_hook=_unique_pairs)
+        if not isinstance(request, dict) or set(request) != {"policy_id", "selections"}:
+            raise ValueError("Registered policy required")
+        if not isinstance(request["policy_id"], str):
+            raise ValueError("Invalid policy identity")
+        vault = Path(notebook)
+        if not vault.is_absolute():
+            raise ValueError("Notebook must be absolute")
+        kb = _kb(workspace_dir)
+        grant = kb.state.review_policies.get(request["policy_id"])
+        if (grant is None or grant["revoked_by"] is not None
+                or grant["grant_id"] != expected_grant):
+            raise ValueError("Policy changed since selection")
+        if commit:
+            result = apply_policy_batch(kb, vault, request, token, confirmed=confirmed)
+        else:
+            result = diagnose_registered_batch(kb, vault, request)
+        if result.get("protocol") != "dpksys.review_policy.v1":
+            raise ValueError("Unexpected policy batch protocol")
+        return json.dumps(result, ensure_ascii=False)
+    except KSError as exc:
+        raise ValueError("Registered batch check failed") from exc
+
+
+def preview_registered_policy_batch(workspace_dir, notebook, request_json, expected_grant):
+    return _mobile_registered_batch(workspace_dir, notebook, request_json, expected_grant)
+
+
+def record_registered_policy_batch(workspace_dir, notebook, request_json, expected_grant, token, confirmed):
+    return _mobile_registered_batch(workspace_dir, notebook, request_json, expected_grant,
+                                    token=token, confirmed=confirmed, commit=True)

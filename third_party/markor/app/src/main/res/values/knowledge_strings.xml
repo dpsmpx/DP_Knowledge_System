@@ -1222,4 +1222,13 @@
     <string name="knowledge_portable_database_diagnose_failed">Database diagnostics interrupted or expired. No databases were installed. Reopen the original package to inspect again.</string>
     <string name="knowledge_portable_database_diagnose_progress">This batch: %1$d families. Processed or classified: %2$d of %3$d. Counts below are cumulative for this diagnostic session.</string>
     <string name="knowledge_portable_database_diagnose_next">Check next batch</string>
+    <string name="knowledge_policy_batch_action">Use policy</string>
+    <string name="knowledge_policy_batch_title">Registered policy batch</string>
+    <string name="knowledge_policy_batch_empty">No active registered policies. Create a policy in Decision tools first.</string>
+    <string name="knowledge_policy_batch_notice">Only claims, no automatic approval. Review every source and confirm the entire batch.</string>
+    <string name="knowledge_policy_batch_rejected">The entire batch was refused. Individual eligibility does not guarantee that the combination is allowed. Change the selection or policy and try a fresh preview.</string>
+    <string name="knowledge_policy_batch_eligible">Individually eligible</string>
+    <string name="knowledge_policy_batch_ineligible">Not eligible</string>
+    <string name="knowledge_policy_batch_confirm">Accept claims</string>
+    <string name="knowledge_policy_batch_saved">Recorded as one batch (%1$d claims). Journal event: %2$s</string>
 </resources>

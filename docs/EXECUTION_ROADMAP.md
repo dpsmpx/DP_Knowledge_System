@@ -108,3 +108,19 @@ batch routes и тесты; выбрать недостающую связку �
 Если новый CI красный — сначала исправление конкретного отказа.
 Физическая QA, ручные дорогостоящие проверки, публикация и main merge
 не объявляются выполненными этим пересмотром.
+
+### R1 implementation checkpoint — 04.12.2026
+
+Previous roadmap HEAD d9e13b1: Python 47331635444 and Android 47331635455
+SUCCESS. Registered policy batches now connect the existing candidate
+selection and manual review form to an optional policy route. Active grant
+selection, explicit exact-byte source/claim preview, rejected batch
+individual eligibility diagnostics (not partial authorization), atomic
+human-confirmed journal event, refresh/history event ID. Core policy
+revalidation, revision/revocation, source/actor/vault binding and book
+source gate retained. No automatic application or new policy semantics.
+Synthetic bridge tests cover success, denied row, no confirmation,
+revocation/revision and provenance; Android route/resources regression.
+New CI pending; device NOT RUN. If green, proceed R2 rather than polishing
+R1 indefinitely; remaining richer refusal reasons and physical UX in
+existing QA/REVIEW backlog. No migration changes or release.

@@ -187,6 +187,16 @@ public final class KnowledgePythonBridge {
         return invoke(context, "record_policy_revoke", workspace, policyId, grantId, token, true);
     }
 
+    static JSONObject previewRegisteredPolicyBatch(final Context context, final String workspace,
+            final String notebook, final String request, final String grant) throws JSONException {
+        return invoke(context, "preview_registered_policy_batch", workspace, notebook, request, grant);
+    }
+
+    static JSONObject recordRegisteredPolicyBatch(final Context context, final String workspace,
+            final String notebook, final String request, final String grant, final String token) throws JSONException {
+        return invoke(context, "record_registered_policy_batch", workspace, notebook, request, grant, token, true);
+    }
+
     /** Descriptive, revocable human interpretation of an exact dated source pair. */
     public static JSONObject versionReviewDecisions(final Context context, final String workspace)
             throws JSONException {
@@ -590,6 +600,7 @@ public final class KnowledgePythonBridge {
                 || "dpksys.source_assessment.v1".equals(protocol)
                 || "dpksys.version_review.v1".equals(protocol)
                 || "dpksys.policy_registry.v1".equals(protocol)
+                || "dpksys.review_policy.v1".equals(protocol)
                 || "dpksys.stage18_version_selftest.v1".equals(protocol)
                 || "dpksys.editor_context.v1".equals(protocol)
                 || "dpksys.editor_highlights.v1".equals(protocol)
