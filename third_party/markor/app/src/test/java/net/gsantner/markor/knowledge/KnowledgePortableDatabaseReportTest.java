@@ -26,8 +26,13 @@ public class KnowledgePortableDatabaseReportTest {
 
     private KnowledgePortableDatabaseReport run(KnowledgeWorkspaceOperations.Access access,
             KnowledgePortableDatabaseReport.Diagnostic check) throws IOException {
+        return run(0, access, check);
+    }
+
+    private KnowledgePortableDatabaseReport run(int start, KnowledgeWorkspaceOperations.Access access,
+            KnowledgePortableDatabaseReport.Diagnostic check) throws IOException {
         return KnowledgePortableDatabaseReport.summarize(new KnowledgeMigrationPackage.Verified(
-                new File("unused"), entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT), families, access, check);
+                new File("unused"), entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT), families, start, access, check);
     }
 
     @Test public void countsRefusalsUnsupportedAndBudgetWithoutAuthorizingInstall() throws Exception {
@@ -44,7 +49,19 @@ public class KnowledgePortableDatabaseReportTest {
             return calls[0] != 3;
         });
         assertEquals(4, calls[0]); assertEquals(2, report.passed); assertEquals(2, report.failed);
-        assertEquals(2, report.budget); assertEquals(1, report.unsupported); assertEquals(1, report.derived);
+        assertEquals(0, report.budget); assertEquals(0, report.unsupported); assertEquals(0, report.derived);
+        assertEquals(0, report.start); assertEquals(4, report.next); assertTrue(report.hasMore());
+        KnowledgePortableDatabaseReport second = run(report.next, () -> true, family -> {
+            assertEquals("files/db4", family.base);
+            return true;
+        });
+        assertEquals(1, second.passed); assertEquals(5, second.next); assertTrue(second.hasMore());
+        KnowledgePortableDatabaseReport third = run(second.next, () -> true, family -> {
+            assertEquals("databases/large.db", family.base);
+            return true;
+        });
+        assertEquals(1, third.passed); assertEquals(1, third.unsupported);
+        assertEquals(1, third.derived); assertEquals(8, third.next); assertFalse(third.hasMore());
     }
 
     @Test public void walCountsAllFamilyBytesAndCancellationAborts() throws Exception {
@@ -56,6 +73,12 @@ public class KnowledgePortableDatabaseReportTest {
             return true;
         });
         assertEquals(1, report.passed); assertEquals(1, report.budget);
+        assertEquals(2, report.next); assertFalse(report.hasMore());
+        for (int invalid : new int[]{-1, 3}) {
+            try { run(invalid, () -> true, family -> { fail("Invalid cursor reached inspector"); return true; });
+                fail("Invalid cursor accepted");
+            } catch (IOException expected) { }
+        }
         final boolean[] allowed = {true};
         try {
             run(() -> allowed[0], family -> { allowed[0] = false; throw new IOException("cancelled"); });

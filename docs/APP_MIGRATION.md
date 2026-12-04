@@ -405,3 +405,14 @@ or unknown schemas; no registration of trusted persistent DB contract,
 all database payloads remain deferred. Budget skips are not pagination;
 rerunning same report uses same order. JVM count/budget/cancel tests and
 static UI guard; device QA still needed.
+
+Срез 6c.3b.2b.4c.6c.3: sequential database diagnostic batches, cursor
+start/next/total only in current foreground dialog chain; same authenticated
+pending preview rechecked every batch. Per-batch 4 attempts/128 MiB;
+family >128 MiB counted terminal oversize, temporarily insufficient budget
+stops before family, next batch resumes at that index. Unsupported and
+derived classified without native attempts; counts and progress shown RU/EN,
+explicit next button only if next < total. No persisted cursor, reopening
+report starts from zero; no automatic continuation, no DB install/activation.
+JVM fixtures cover count/byte page boundaries, oversized family, invalid
+cursor and cancellation. Physical QA and registered schema contracts remain.

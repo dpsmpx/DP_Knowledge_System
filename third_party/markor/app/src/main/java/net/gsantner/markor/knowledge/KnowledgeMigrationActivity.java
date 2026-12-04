@@ -708,19 +708,39 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 .setOnCancelListener(di -> back.run())
                 .setPositiveButton(R.string.knowledge_portable_database_diagnose, (di, which) -> {
                     if (busy || !portableCurrent(stage, request, epoch)) return;
-                    execute(getString(R.string.knowledge_portable_checking), () ->
-                            KnowledgePortableDatabaseReport.inspect(this, stage, destination, completed,
-                                    () -> ownerCurrent(request, epoch)), report -> {
-                        if (!portableCurrent(stage, request, epoch)) return;
-                        ownerDialog = new AlertDialog.Builder(this)
-                                .setTitle(R.string.knowledge_portable_database_diagnose)
-                                .setMessage(getString(R.string.knowledge_portable_database_diagnose_result,
-                                        report.passed, report.failed, report.unsupported, report.budget, report.derived))
-                                .setPositiveButton(android.R.string.ok, (dialog, button) -> back.run())
-                                .setOnCancelListener(dialog -> back.run()).show();
-                    }, failure -> portableFailure(stage, request, epoch,
-                            R.string.knowledge_portable_database_diagnose_failed));
+                    runPortableDatabaseDiagnostics(stage, destination, completed, request, 0);
                 }).show();
+    }
+
+    private void runPortableDatabaseDiagnostics(final KnowledgeMigrationPackage.Verified stage,
+            final Uri destination, final KnowledgePortableRestorePreview completed, final int request,
+            final int start) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        final Runnable back = () -> {
+            if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
+        };
+        execute(getString(R.string.knowledge_portable_checking), () ->
+                KnowledgePortableDatabaseReport.inspect(this, stage, destination, completed, start,
+                        () -> ownerCurrent(request, epoch)), report -> {
+            if (!portableCurrent(stage, request, epoch)) return;
+            final String result = getString(R.string.knowledge_portable_database_diagnose_progress,
+                    report.next - report.start, report.next, report.total) + "\n\n"
+                    + getString(R.string.knowledge_portable_database_diagnose_result,
+                            report.passed, report.failed, report.unsupported, report.budget, report.derived);
+            final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_portable_database_diagnose)
+                    .setMessage(result)
+                    .setOnCancelListener(di -> back.run());
+            if (report.hasMore()) {
+                dialog.setNegativeButton(android.R.string.cancel, (di, which) -> back.run())
+                        .setPositiveButton(R.string.knowledge_portable_database_diagnose_next, (di, which) ->
+                                runPortableDatabaseDiagnostics(stage, destination, completed, request, report.next));
+            } else {
+                dialog.setPositiveButton(android.R.string.ok, (di, which) -> back.run());
+            }
+            ownerDialog = dialog.show();
+        }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_database_diagnose_failed));
     }
 
     private void requestPortableSettingsPreview(final KnowledgeMigrationPackage.Verified stage,

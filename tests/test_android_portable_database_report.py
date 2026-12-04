@@ -10,7 +10,7 @@ class PortableDatabaseReportTests(unittest.TestCase):
         code = (JAVA / "KnowledgePortableDatabaseReport.java").read_text()
         for fragment in ("MAX_FAMILIES = 4", "remaining -= bytes", "preview.recheck(",
                          "KnowledgePortableRestoreFiles.requireMarker(", "KnowledgePortableDatabaseOffline.check(",
-                         "KnowledgePortableWalRecovery.check(", "guard(access)", "REBUILD_DERIVED"):
+                         "KnowledgePortableWalRecovery.check(", "guard(access)", "REBUILD_DERIVED", "next < total", "bytes > remaining || attempts >= MAX_FAMILIES"):
             self.assertIn(fragment, code)
         for forbidden in ("portableRestoreCoordinatedFinish(", ".target", "renameTo(", "getMessage()"):
             self.assertNotIn(forbidden, code)
@@ -20,4 +20,7 @@ class PortableDatabaseReportTests(unittest.TestCase):
         self.assertIn("knowledge_portable_database_diagnose_confirm", section)
         self.assertIn("KnowledgePortableDatabaseReport.inspect(", section)
         self.assertIn("() -> ownerCurrent(request, epoch)", section)
+        self.assertIn("report.hasMore()", section)
+        self.assertIn("request, report.next)", section)
+        self.assertIn("report.next - report.start, report.next, report.total", section)
         self.assertNotIn("KnowledgePortableRestoreFinish.finish(", section)

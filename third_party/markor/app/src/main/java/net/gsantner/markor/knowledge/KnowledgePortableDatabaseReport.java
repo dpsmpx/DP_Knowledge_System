@@ -16,12 +16,17 @@ final class KnowledgePortableDatabaseReport {
         boolean check(KnowledgePortableDatabasePlan.Family family) throws IOException;
     }
     final int passed, failed, unsupported, budget, derived;
-    private KnowledgePortableDatabaseReport(int p, int f, int u, int b, int d) {
+    final int start, next, total;
+    private KnowledgePortableDatabaseReport(int p, int f, int u, int b, int d,
+            int start, int next, int total) {
         passed = p; failed = f; unsupported = u; budget = b; derived = d;
+        this.start = start; this.next = next; this.total = total;
     }
 
+    boolean hasMore() { return next < total; }
+
     static KnowledgePortableDatabaseReport inspect(Context context, KnowledgeMigrationPackage.Verified verified,
-            Uri destination, KnowledgePortableRestorePreview preview, KnowledgeWorkspaceOperations.Access access)
+            Uri destination, KnowledgePortableRestorePreview preview, int start, KnowledgeWorkspaceOperations.Access access)
             throws IOException, JSONException {
         if (preview == null || !preview.pending || preview.missingJournal
                 || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified)))
@@ -41,7 +46,7 @@ final class KnowledgePortableDatabaseReport {
             KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
             final File cache = context.getCacheDir().getCanonicalFile();
             final KnowledgePortableDatabaseReport report = summarize(verified, preview.privateData.databasePlan.families,
-                    live, family -> {
+                    start, live, family -> {
                         KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
                         KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
                         if (family.status == KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED) {
@@ -62,11 +67,12 @@ final class KnowledgePortableDatabaseReport {
 
     static KnowledgePortableDatabaseReport summarize(KnowledgeMigrationPackage.Verified verified,
             java.util.List<KnowledgePortableDatabasePlan.Family> families,
-            KnowledgeWorkspaceOperations.Access access, Diagnostic diagnostic) throws IOException {
+            int start, KnowledgeWorkspaceOperations.Access access, Diagnostic diagnostic) throws IOException {
         guard(access);
         if (verified == null || families == null || diagnostic == null
                 || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format))
             throw new IOException("Authenticated database diagnostic required");
+        if (start < 0 || start > families.size()) throw new IOException("Invalid diagnostic cursor");
         final Map<String, Long> sizes = new HashMap<>();
         for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
             guard(access);
@@ -75,8 +81,10 @@ final class KnowledgePortableDatabaseReport {
         }
         int p = 0, f = 0, u = 0, b = 0, d = 0, attempts = 0;
         long remaining = KnowledgePortableDatabaseOffline.MAX_BYTES;
-        for (KnowledgePortableDatabasePlan.Family family : families) {
+        int next = start;
+        for (; next < families.size(); next++) {
             guard(access);
+            final KnowledgePortableDatabasePlan.Family family = families.get(next);
             if (family.status == KnowledgePortableDatabasePlan.Status.DERIVED
                     || KnowledgePortableDatabaseSchema.installPolicy(family.base)
                         == KnowledgePortableDatabaseSchema.InstallPolicy.REBUILD_DERIVED) {
@@ -92,10 +100,14 @@ final class KnowledgePortableDatabaseReport {
             for (String path : family.paths) {
                 final Long size = sizes.get(path);
                 if (size == null) throw new IOException("Database family inventory changed");
-                if (size > remaining - bytes) { over = true; break; }
+                if (size > KnowledgePortableDatabaseOffline.MAX_BYTES - bytes) { over = true; break; }
                 bytes += size;
             }
-            if (over || attempts >= MAX_FAMILIES) { b++; continue; }
+            // Oversized families can never fit in an empty page. Consume them
+            // as terminal skips, but leave a temporarily over-budget family
+            // at the cursor so the next page can actually attempt it.
+            if (over) { b++; continue; }
+            if (bytes > remaining || attempts >= MAX_FAMILIES) break;
             remaining -= bytes;
             attempts++;
             try {
@@ -108,7 +120,9 @@ final class KnowledgePortableDatabaseReport {
             }
             guard(access);
         }
-        return new KnowledgePortableDatabaseReport(p, f, u, b, d);
+        guard(access);
+        if (next < families.size() && next == start) throw new IOException("Diagnostic cursor did not advance");
+        return new KnowledgePortableDatabaseReport(p, f, u, b, d, start, next, families.size());
     }
 
     private static void guard(KnowledgeWorkspaceOperations.Access access) throws IOException {
