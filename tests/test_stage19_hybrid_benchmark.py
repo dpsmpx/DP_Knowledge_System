@@ -204,8 +204,8 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
 
     def test_aggregate_quality_does_not_count_no_gold_as_perfect_recall(self):
         channels = ('lexical', 'legacy_semantic', 'synthetic_semantic', 'rrf_hybrid')
-        positive = {'recall_at_6': .5, 'precision_at_6': .3333,
-                    'false_positive_at_6': 4}
+        positive = {'recall_at_6': .5, 'precision_at_6': .5,
+                    'false_positive_at_6': 3}
         negative = {'recall_at_6': None, 'precision_at_6': 0.,
                     'false_positive_at_6': 2}
         report = aggregate_quality([
@@ -214,7 +214,7 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
         ])
         for channel in channels:
             self.assertEqual(.5, report[channel]['macro_recall_at_6'])
-            self.assertEqual(.1667, report[channel]['macro_precision_at_6'])
+            self.assertEqual(.25, report[channel]['macro_precision_at_6'])
             self.assertEqual(2, report[channel]['no_gold_false_positives_at_6'])
             self.assertIsNone(aggregate_quality([])[channel]['macro_recall_at_6'])
 
