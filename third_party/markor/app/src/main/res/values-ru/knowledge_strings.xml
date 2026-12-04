@@ -1220,6 +1220,6 @@
     <string name="knowledge_portable_database_diagnose_confirm">Проверить до четырёх семейств SQLite и 128 МиБ архивных данных БД на временных приватных копиях. WAL может быть обработан только на копиях. Установка и активация не выполняются. Неизвестные схемы остаются отложенными.</string>
     <string name="knowledge_portable_database_diagnose_result">Семейства БД: прошли диагностику — %1$d; отказ или ошибка — %2$d; неподдерживаемые — %3$d; слишком большие для проверки — %4$d; пересоздаваемые — %5$d. Успешная диагностика не подтверждает совместимость схемы и не разрешает установку. Все файлы БД остаются отложенными.</string>
     <string name="knowledge_portable_database_diagnose_failed">Диагностика БД прервана или устарела. Базы не устанавливались. Откройте исходный пакет для повторной проверки.</string>
-    <string name="knowledge_portable_database_diagnose_progress">В этой порции: %1$d семейств. Обработано или классифицировано: %2$d из %3$d. Ниже результаты только этой порции.</string>
+    <string name="knowledge_portable_database_diagnose_progress">В этой порции: %1$d семейств. Обработано или классифицировано: %2$d из %3$d. Ниже суммарные результаты текущего сеанса диагностики.</string>
     <string name="knowledge_portable_database_diagnose_next">Проверить следующую порцию</string>
 </resources>

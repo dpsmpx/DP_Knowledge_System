@@ -25,6 +25,16 @@ final class KnowledgePortableDatabaseReport {
 
     boolean hasMore() { return next < total; }
 
+    /** Aggregate only contiguous pages from the same foreground diagnostic chain. */
+    KnowledgePortableDatabaseReport append(KnowledgePortableDatabaseReport page) throws IOException {
+        if (page == null || start != 0 || !hasMore() || page.start != next
+                || page.total != total || page.next <= page.start || page.next > total)
+            throw new IOException("Noncontiguous diagnostic page");
+        return new KnowledgePortableDatabaseReport(passed + page.passed, failed + page.failed,
+                unsupported + page.unsupported, budget + page.budget, derived + page.derived,
+                0, page.next, total);
+    }
+
     static KnowledgePortableDatabaseReport inspect(Context context, KnowledgeMigrationPackage.Verified verified,
             Uri destination, KnowledgePortableRestorePreview preview, int start, KnowledgeWorkspaceOperations.Access access)
             throws IOException, JSONException {

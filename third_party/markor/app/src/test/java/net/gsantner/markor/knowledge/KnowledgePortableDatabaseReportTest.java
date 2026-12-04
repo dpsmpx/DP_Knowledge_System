@@ -62,6 +62,28 @@ public class KnowledgePortableDatabaseReportTest {
         });
         assertEquals(1, third.passed); assertEquals(1, third.unsupported);
         assertEquals(1, third.derived); assertEquals(8, third.next); assertFalse(third.hasMore());
+        KnowledgePortableDatabaseReport aggregate = report.append(second).append(third);
+        assertEquals(0, aggregate.start); assertEquals(8, aggregate.next);
+        assertEquals(4, aggregate.passed); assertEquals(2, aggregate.failed);
+        assertEquals(1, aggregate.unsupported); assertEquals(1, aggregate.derived);
+        assertEquals(0, aggregate.budget); assertFalse(aggregate.hasMore());
+        assertEquals(2, report.passed); // prior pages remain immutable
+        for (KnowledgePortableDatabaseReport invalid : Arrays.asList(report, third, null)) {
+            try { report.append(invalid); fail("Noncontiguous page accepted"); }
+            catch (IOException expected) { }
+        }
+        try { aggregate.append(third); fail("Completed report accepted another page"); }
+        catch (IOException expected) { }
+    }
+
+    @Test public void aggregateRejectsChangedFamilyCount() throws Exception {
+        for (int i = 0; i < 5; i++)
+            add("files/db" + i, 512, KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED, "");
+        KnowledgePortableDatabaseReport first = run(() -> true, family -> true);
+        add("files/extra", 512, KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED, "");
+        KnowledgePortableDatabaseReport changed = run(first.next, () -> true, family -> true);
+        try { first.append(changed); fail("Changed inventory count accepted"); }
+        catch (IOException expected) { }
     }
 
     @Test public void walCountsAllFamilyBytesAndCancellationAborts() throws Exception {

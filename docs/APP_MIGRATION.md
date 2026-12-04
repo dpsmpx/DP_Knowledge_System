@@ -416,3 +416,12 @@ explicit next button only if next < total. No persisted cursor, reopening
 report starts from zero; no automatic continuation, no DB install/activation.
 JVM fixtures cover count/byte page boundaries, oversized family, invalid
 cursor and cancellation. Physical QA and registered schema contracts remain.
+
+Срез 6c.3b.2b.4c.6c.4: накопительный count-only отчёт по непрерывной
+цепочке диагностических порций. Immutable aggregate, exact next/start и total,
+отказ при повторной/пропущенной порции, изменении числа семейств или завершённой
+цепочке; same authenticated pending preview, root/epoch/app-lock/marker guards
+сохранены на каждом worker batch. RU/EN итог накопительный, размер текущей
+порции отдельно. Отмена/повторное открытие начинает новый сеанс; ничего не
+сохраняется, не разрешается установка или активация БД. JVM aggregation tests
+и static regression; native device QA остаётся.

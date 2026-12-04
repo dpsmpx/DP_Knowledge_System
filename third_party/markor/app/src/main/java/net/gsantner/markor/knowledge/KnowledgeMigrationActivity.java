@@ -708,24 +708,27 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 .setOnCancelListener(di -> back.run())
                 .setPositiveButton(R.string.knowledge_portable_database_diagnose, (di, which) -> {
                     if (busy || !portableCurrent(stage, request, epoch)) return;
-                    runPortableDatabaseDiagnostics(stage, destination, completed, request, 0);
+                    runPortableDatabaseDiagnostics(stage, destination, completed, request, null);
                 }).show();
     }
 
     private void runPortableDatabaseDiagnostics(final KnowledgeMigrationPackage.Verified stage,
             final Uri destination, final KnowledgePortableRestorePreview completed, final int request,
-            final int start) {
+            final KnowledgePortableDatabaseReport previous) {
+        final int start = previous == null ? 0 : previous.next;
         final long epoch = completed.selectionEpoch;
         if (busy || !portableCurrent(stage, request, epoch)) return;
         final Runnable back = () -> {
             if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
         };
-        execute(getString(R.string.knowledge_portable_checking), () ->
-                KnowledgePortableDatabaseReport.inspect(this, stage, destination, completed, start,
-                        () -> ownerCurrent(request, epoch)), report -> {
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            final KnowledgePortableDatabaseReport page = KnowledgePortableDatabaseReport.inspect(
+                    this, stage, destination, completed, start, () -> ownerCurrent(request, epoch));
+            return previous == null ? page : previous.append(page);
+        }, report -> {
             if (!portableCurrent(stage, request, epoch)) return;
             final String result = getString(R.string.knowledge_portable_database_diagnose_progress,
-                    report.next - report.start, report.next, report.total) + "\n\n"
+                    report.next - start, report.next, report.total) + "\n\n"
                     + getString(R.string.knowledge_portable_database_diagnose_result,
                             report.passed, report.failed, report.unsupported, report.budget, report.derived);
             final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
@@ -735,7 +738,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             if (report.hasMore()) {
                 dialog.setNegativeButton(android.R.string.cancel, (di, which) -> back.run())
                         .setPositiveButton(R.string.knowledge_portable_database_diagnose_next, (di, which) ->
-                                runPortableDatabaseDiagnostics(stage, destination, completed, request, report.next));
+                                runPortableDatabaseDiagnostics(stage, destination, completed, request, report));
             } else {
                 dialog.setPositiveButton(android.R.string.ok, (di, which) -> back.run());
             }
