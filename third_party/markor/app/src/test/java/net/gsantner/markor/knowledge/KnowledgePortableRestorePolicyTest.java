@@ -147,4 +147,37 @@ public class KnowledgePortableRestorePolicyTest {
         assertEquals(1, commits[0]);
         assertEquals(15, local.get("pref_key__editor_font_size"));
     }
+
+    @Test public void settingsCommitAndReadbackHoldThePropertyPublicationBarrier() throws Exception {
+        final String json = "{\"format\":\"dpks-preferences-v1\",\"groups\":{\"app\":{"
+                + "\"pref_key__editor_font_size\":{\"type\":\"int\",\"value\":15}}}}";
+        final KnowledgeMigrationPreferences.Preview settings =
+                KnowledgeMigrationPreferences.validatePortable(json.getBytes(StandardCharsets.UTF_8));
+        final java.util.Map<String, Object> local = new java.util.HashMap<>();
+        final KnowledgePortableSettingsPlan plan = KnowledgePortableSettingsPlan.compare(settings, local,
+                new String(new char[64]).replace('\0', 'a'));
+        final Object barrier = net.gsantner.opoc.model.GsPreferenceWriteBarrier.LOCK;
+        final int[] snapshots = {0};
+        final KnowledgePortableSettingsApply.Store store = new KnowledgePortableSettingsApply.Store() {
+            @Override public java.util.Map<String, ?> snapshot() {
+                assertTrue(Thread.holdsLock(barrier));
+                snapshots[0]++;
+                return new java.util.HashMap<>(local);
+            }
+            @Override public boolean commit(java.util.Map<String, Object> values) {
+                assertTrue(Thread.holdsLock(barrier));
+                local.putAll(values);
+                return true;
+            }
+        };
+        final int[] checks = {0};
+        assertEquals(1, KnowledgePortableSettingsApply.applySelected(plan,
+                java.util.Collections.singleton("pref_key__editor_font_size"), store, () -> {
+                    checks[0]++;
+                    assertEquals(checks[0] == 2, Thread.holdsLock(barrier));
+                }));
+        assertEquals(2, snapshots[0]);
+        assertEquals(3, checks[0]);
+        assertFalse(Thread.holdsLock(barrier));
+    }
 }

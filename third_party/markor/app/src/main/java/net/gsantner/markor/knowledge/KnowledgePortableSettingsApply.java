@@ -13,10 +13,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.json.JSONException;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 
 /** Worker-only, individually selected UI preference phase. The pending marker
  * remains intact. SharedPreferences has no CAS or multi-resource transaction:
- * direct concurrent preference writers are not covered by the workspace lock. */
+ * the property backend shares a short publication lock; raw preference writers remain outside it. */
 final class KnowledgePortableSettingsApply {
     private KnowledgePortableSettingsApply() { }
 
@@ -66,14 +67,19 @@ final class KnowledgePortableSettingsApply {
         final Map<String, Object> values = selectedValues(plan, selected);
         if (store == null || guard == null) throw new IOException("Settings commit guard required");
         guard.check();
-        requireLocal(plan, store.snapshot(), Collections.emptyMap());
-        guard.check();
-        if (!store.commit(values)) {
-            // Android may already have updated the in-memory map. Do not retry
-            // or attempt rollback over a potentially newer user change.
-            throw new IOException("Settings commit outcome requires inspection");
+        // Archive authentication and the complete pending preview are already
+        // checked under the workspace monitor, outside this publication lock.
+        // Lock order: workspace -> preference publication, never the reverse.
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            requireLocal(plan, store.snapshot(), Collections.emptyMap());
+            guard.check();
+            if (!store.commit(values)) {
+                // Android may already have updated the in-memory map. Do not retry
+                // or attempt rollback over a potentially newer user change.
+                throw new IOException("Settings commit outcome requires inspection");
+            }
+            requireLocal(plan, store.snapshot(), values);
         }
-        requireLocal(plan, store.snapshot(), values);
         guard.check();
         return values.size();
     }

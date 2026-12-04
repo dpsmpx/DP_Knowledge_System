@@ -255,3 +255,14 @@ SharedPreferences не предоставляет CAS: внешние writers в
 power-loss не покрыты; атомарности с journal activation нет. До подключения UI
 нужны проверка жизненного цикла пароля, явный выбор и координация writers.
 DB и активация не изменены. JVM synthetic и static regression.
+
+Срез 6c.3b.2b.4c.5c.1: отдельный короткий process-local publication monitor
+для setters/reset/remove общего property backend и возвращаемого default editor
+(commit/apply). Mixed settings gate удерживает его для проверки локального
+snapshot, последнего access guard, commit и readback; полная аутентификация
+архива остаётся вне этого monitor. Порядок workspace -> preference, обратный
+запрещён. Main-thread setters могут кратко ждать synchronous commit; это не
+гарантия ограниченной задержки диска. AndroidX Preference persistence,
+getDefaultPreferences/raw editor, прямые Context writers и другие процессы
+пока не покрыты; UI подключения restore всё ещё нет. JVM guard regression и
+static writer audit. Power-loss/глобальная атомарность не заявляются.
