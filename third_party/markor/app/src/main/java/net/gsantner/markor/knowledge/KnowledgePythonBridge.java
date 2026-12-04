@@ -37,7 +37,12 @@ public final class KnowledgePythonBridge {
 
     public static JSONObject reviewQueue(final Context context, final String workspace,
                                          final int offset) throws JSONException {
-        return invoke(context, "review_queue", workspace, offset);
+        return reviewQueue(context, workspace, offset, "");
+    }
+
+    public static JSONObject reviewQueue(final Context context, final String workspace,
+                                         final int offset, final String search) throws JSONException {
+        return invoke(context, "review_queue", workspace, offset, search);
     }
 
     public static JSONObject relationships(final Context context, final String workspace,

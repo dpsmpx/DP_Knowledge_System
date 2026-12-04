@@ -3182,11 +3182,21 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void showCandidateQueue(final int offset) {
+        final String search = decisionFilter.getText().toString().trim();
+        if (search.length() > 120) {
+            Toast.makeText(this, R.string.knowledge_queue_filter_limit, Toast.LENGTH_LONG).show();
+            return;
+        }
+        showCandidateQueue(offset, search);
+    }
+
+    private void showCandidateQueue(final int offset, final String search) {
         final int generation = analysisGeneration.get();
+        if (!modelManagerForeground || !policyDialogAvailable(notebook)) return;
         worker.submit(() -> {
             try {
                 final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.reviewQueue(
-                        this, workspace, offset));
+                        this, workspace, offset, search));
                 final JSONArray candidates = page.getJSONArray("candidates");
                 final String[] names = new String[candidates.length()];
                 for (int i = 0; i < names.length; i++) {
@@ -3195,19 +3205,22 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             + "\n" + item.optString("preview");
                 }
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || analysisGeneration.get() != generation) {
+                    if (!modelManagerForeground || !policyDialogAvailable(notebook)
+                            || analysisGeneration.get() != generation) {
                         return;
                     }
                     if (names.length == 0) {
                         new AlertDialog.Builder(this)
-                                .setMessage(R.string.knowledge_bulk_queue_empty)
+                                .setMessage(search.isEmpty() ? R.string.knowledge_bulk_queue_empty
+                                        : R.string.knowledge_queue_filter_empty)
                                 .setPositiveButton(android.R.string.ok, null).show();
                         return;
                     }
                     final boolean[] selectedForBatch = new boolean[names.length];
                     final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-                            .setTitle(getString(R.string.knowledge_bulk_queue_title,
-                                    page.optInt("total")))
+                            .setTitle(search.isEmpty() ? getString(R.string.knowledge_bulk_queue_title,
+                                    page.optInt("total")) : getString(R.string.knowledge_queue_filter_count,
+                                    page.optInt("total"), page.optInt("pending_total"), search))
                             .setMultiChoiceItems(names, selectedForBatch, (view, which, checked) -> {
                                 if (checked) {
                                     int count = 0;
@@ -3227,7 +3240,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             .setNegativeButton(android.R.string.cancel, null);
                     if (offset + names.length < page.optInt("total")) {
                         dialog.setNeutralButton(R.string.knowledge_bulk_queue_next,
-                                (view, which) -> showCandidateQueue(offset + names.length));
+                                (view, which) -> showCandidateQueue(offset + names.length, search));
                     }
                     dialog.show();
                 });
@@ -3759,11 +3772,32 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             dialog.setNegativeButton(R.string.knowledge_relation_open_inspected,
                     (d, which) -> openIndexedNote(sourcePath));
         } else {
-            dialog.setNeutralButton(R.string.knowledge_relation_open_inspected,
-                    (d, which) -> openIndexedNote(sourcePath));
+            dialog.setNeutralButton(R.string.knowledge_relation_source_actions,
+                    (d, which) -> showRelationSourceActions(sourcePath, relation));
             dialog.setNegativeButton(android.R.string.cancel, null);
         }
         dialog.show();
+    }
+
+    /** Source review is independent of the relation hint, not automatic approval. */
+    private void showRelationSourceActions(final String sourcePath, final JSONObject relation) {
+        if (!modelManagerForeground || !policyDialogAvailable(notebook)) return;
+        final KnowledgeSpecializedReviewSession session = beginSpecializedReview(notebook);
+        final ArrayList<CharSequence> labels = new ArrayList<>();
+        final ArrayList<Runnable> actions = new ArrayList<>();
+        labels.add(getString(R.string.knowledge_relation_open_inspected));
+        actions.add(() -> openIndexedNote(sourcePath));
+        if (KnowledgeRelationPresentation.reviewableSourcePair(relation)) {
+            labels.add(getString(R.string.knowledge_relation_review_inspected));
+            actions.add(() -> previewFragment(sourcePath, relation.optString("source_fragment"),
+                    relation.optString("source_review_sha256")));
+            labels.add(getString(R.string.knowledge_relation_review_other));
+            actions.add(() -> previewFragment(relation.optString("path"), relation.optString("other_fragment"),
+                    relation.optString("other_review_sha256")));
+        }
+        session.builder().setTitle(R.string.knowledge_relation_source_actions)
+                .setItems(labels.toArray(new CharSequence[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void showEvidenceGroups(final JSONArray groups, final boolean limited,

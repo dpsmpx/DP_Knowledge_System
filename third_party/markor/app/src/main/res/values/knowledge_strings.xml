@@ -1231,4 +1231,10 @@
     <string name="knowledge_policy_batch_ineligible">Not eligible</string>
     <string name="knowledge_policy_batch_confirm">Accept claims</string>
     <string name="knowledge_policy_batch_saved">Recorded as one batch (%1$d claims). Journal event: %2$s</string>
+    <string name="knowledge_queue_filter_limit">Search must be at most 120 characters.</string>
+    <string name="knowledge_queue_filter_empty">No pending candidates match the current Decisions search.</string>
+    <string name="knowledge_queue_filter_count">Pending: %1$d of %2$d · %3$s</string>
+    <string name="knowledge_relation_source_actions">Source actions</string>
+    <string name="knowledge_relation_review_inspected">Review inspected statement</string>
+    <string name="knowledge_relation_review_other">Review related statement</string>
 </resources>

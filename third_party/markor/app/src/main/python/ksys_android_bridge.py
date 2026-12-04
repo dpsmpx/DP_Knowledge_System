@@ -124,19 +124,24 @@ def full_audit_page(workspace_dir: str, category: str, offset: int) -> str:
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def review_queue(workspace_dir: str, offset: int = 0) -> str:
+def review_queue(workspace_dir: str, offset: int = 0, search: str = "") -> str:
     """Page through unapproved semantic suggestions, without a journal write."""
     workspace = Path(workspace_dir)
     if not workspace.is_absolute() or not isinstance(offset, int) \
             or offset < 0 or offset > 1_000_000:
         raise ValueError("Invalid workspace or queue offset")
+    if not isinstance(search, str) or len(search) > 120:
+        raise ValueError("Invalid queue search")
+    needle = search.casefold().strip()
     con = _decision_index(workspace)
     if con is None:
         return json.dumps({"protocol": "dpksys.bulk.v1", "total": 0, "offset": offset,
-                           "candidates": [], "requires_human_review": True})
+                           "candidates": [], "pending_total": 0, "search": search,
+                           "requires_human_review": True})
     kb = _kb(workspace_dir)
     resolved = _resolved_fragments(kb)
     total = 0
+    pending_total = 0
     candidates = []
     try:
         rows = con.execute(
@@ -147,6 +152,9 @@ def review_queue(workspace_dir: str, offset: int = 0) -> str:
         for row in rows:
             if not _candidate_pending(row, resolved, kb.state.rejected):
                 continue
+            pending_total += 1
+            if needle and needle not in " ".join(str(v) for v in row[:6]).casefold():
+                continue
             if offset <= total < offset + 80:
                 candidates.append({"path": row[1], "fragment_id": row[2],
                                    "locator": row[3], "preview": row[4][:180],
@@ -156,8 +164,8 @@ def review_queue(workspace_dir: str, offset: int = 0) -> str:
         con.close()
     return json.dumps({
         "protocol": "dpksys.bulk.v1",
-        "total": total, "offset": offset,
-        "candidates": candidates,
+        "total": total, "offset": offset, "pending_total": pending_total,
+        "search": search, "candidates": candidates,
         "requires_human_review": True,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -412,10 +420,12 @@ def _verify_evidence_freshness(con, vault_dir: str | None,
         for match in matches or []:
             if match.get("kind") not in kinds:
                 continue
-            source_state, _ = check(source_path)
-            other_state, _ = check(match["path"])
+            source_state, source_sha = check(source_path)
+            other_state, other_sha = check(match["path"])
             match["source_verification"] = source_state
             match["other_verification"] = other_state
+            match["source_review_sha256"] = source_sha if source_state == "current" else None
+            match["other_review_sha256"] = other_sha if other_state == "current" else None
             # A stale, missing or unchecked source leaves only the historical
             # indexed reading. Dates, polarity and modality are never votes.
             match["live_source_pair"] = source_state == other_state == "current"

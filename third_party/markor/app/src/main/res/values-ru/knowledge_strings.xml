@@ -1231,4 +1231,10 @@
     <string name="knowledge_policy_batch_ineligible">Не допущен</string>
     <string name="knowledge_policy_batch_confirm">Принять заявления</string>
     <string name="knowledge_policy_batch_saved">Записано одним пакетом (%1$d заявлений). Событие журнала: %2$s</string>
+    <string name="knowledge_queue_filter_limit">Поиск должен содержать не более 120 символов.</string>
+    <string name="knowledge_queue_filter_empty">Нет ожидающих кандидатов по текущему поиску в разделе решений.</string>
+    <string name="knowledge_queue_filter_count">Ожидающие: %1$d из %2$d · %3$s</string>
+    <string name="knowledge_relation_source_actions">Действия с источниками</string>
+    <string name="knowledge_relation_review_inspected">Проверить исходное утверждение</string>
+    <string name="knowledge_relation_review_other">Проверить связанное утверждение</string>
 </resources>

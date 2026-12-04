@@ -134,3 +134,20 @@ raw-byte read. Preserve the four prior indexed evidence read sites and
 independently require the policy source SHA-256 and book guard. No
 production code changes, no test disabled. New CI pending; R2 remains
 next after green CI. Device NOT RUN.
+
+### R2 implementation checkpoint — 04.12.2026
+
+R1 closed for this development pass: 2b3d68a Python 47338043658 / Android
+47338043664 SUCCESS; physical QA NOT RUN. R2 reuses existing entity alias,
+source lineage/assessment, version review, decision category filters and
+conflict provenance (existing integration tests). Batch pending queue now
+inherits literal casefolded Decisions search before pagination, reports
+filtered/unfiltered totals and retains filter across next page. Non-dated
+relation comparison offers exact source review for either side only when
+both source bytes and indexed fragment identities are current; passes
+the displayed original SHA to existing fresh preview and human accept/reject
+flow. Historical rows retain read-only inspection. Dated review unchanged.
+No automatic entity merging or relation approval. Synthetic queue/filter
+and freshness regression, existing lifecycle/provenance tests retained,
+Android static route test. New CI pending; device NOT RUN. If green,
+proceed R3; richer review filters and UX/device checks remain in REVIEW-18/R4.
