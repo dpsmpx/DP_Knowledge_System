@@ -1180,4 +1180,8 @@
     <string name="knowledge_portable_finish_action">Activate without DB/settings</string>
     <string name="knowledge_portable_finish_done">Workspace activated. Databases and settings were not restored. Keep the original ZIP.</string>
     <string name="knowledge_portable_finish_failed">Activation outcome not verified. Check interrupted restore and notebook status before retrying; activation may already have completed.</string>
+    <string name="knowledge_portable_settings_preview_action">Review UI settings</string>
+    <string name="knowledge_portable_settings_preview_summary">Read-only comparison. Missing: %1$d; identical: %2$d; different: %3$d; deferred: %4$d. No settings are applied. Changed keys are shown as local → archived value.</string>
+    <string name="knowledge_portable_settings_unset">Not stored locally</string>
+    <string name="knowledge_portable_settings_preview_failed">Settings comparison failed or expired. Reopen the original migration package to inspect again. No settings were applied.</string>
 </resources>

@@ -285,3 +285,13 @@ editor публикация через тот же monitor; callbacks listener �
 или разбор backup. Полный аудит raw Context writers/custom preference
 и физическая проверка ещё нужны; wrapper не обещает identity с raw
 SharedPreferences и не защищает другие процессы. Restore UI не включён.
+
+Срез 6c.3b.2b.4c.5d.1: read-only settings preview подключён к completed
+pending dialog отдельной кнопкой. Повторный пароль, foreground/request/epoch
+и app-lock guard; atomic handoff char[] worker, zero в finally и очистка
+неполученного ключа при pause/release/destroy. Показывает только allowlisted
+изменённые boolean/int ключи и локальные/архивные значения, счётчики RU/EN.
+Технические имена ключей временные; локализация названий и выбор применения
+следующим этапом. При отказе проверки stage освобождается, marker остаётся.
+Активация без DB/settings по-прежнему отдельна. Запись настроек не подключена;
+аудит raw writers ограничен проверенными классами, device QA не проводилась.

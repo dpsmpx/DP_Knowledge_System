@@ -63,6 +63,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private Uri pendingPortableRestoreUri;
     private boolean portableRestoreSession;
     private boolean portableRestorePickerActive;
+    private final java.util.concurrent.atomic.AtomicReference<char[]> portableSettingsKey =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     @Override
     protected void onCreate(@Nullable final Bundle state) {
@@ -320,7 +322,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
 
     private interface KeyAction { void run(char[] key); }
 
-    private void requestPassword(final boolean confirmation, final KeyAction action) {
+    private AlertDialog requestPassword(final boolean confirmation, final KeyAction action) {
         final EditText password = new EditText(this);
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setHint("Пароль миграции (от 5 символов)");
@@ -369,6 +371,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     action.run(key);
                 }));
         dialog.show();
+        return dialog;
     }
 
     private void export(final Uri destination, final char[] key) {
@@ -644,10 +647,72 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_portable_finish_ready)
                 .setMessage(detail)
                 .setNegativeButton(R.string.knowledge_portable_finish_later, (d, w) -> releaseStage())
+                .setNeutralButton(R.string.knowledge_portable_settings_preview_action,
+                        (d, w) -> requestPortableSettingsPreview(stage, destination, completed, request))
                 .setOnCancelListener(d -> releaseStage())
                 .setPositiveButton(R.string.knowledge_portable_finish_action,
                         (d, w) -> finishPortable(stage, destination, completed, request))
                 .show();
+    }
+
+    private void requestPortableSettingsPreview(final KnowledgeMigrationPackage.Verified stage,
+            final Uri destination, final KnowledgePortableRestorePreview completed, final int request) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        ownerDialog = requestPassword(false, key -> {
+            if (busy || !portableCurrent(stage, request, epoch)) {
+                Arrays.fill(key, '\0');
+                return;
+            }
+            clearPortableSettingsKey();
+            portableSettingsKey.set(key);
+            execute(getString(R.string.knowledge_portable_checking), () -> {
+                final char[] workerKey = portableSettingsKey.getAndSet(null);
+                if (workerKey == null) throw new IOException("Settings password expired");
+                try {
+                    if (!ownerCurrent(request, epoch)) throw new IOException("Settings preview expired");
+                    return KnowledgePortableSettingsPlan.inspect(this, stage, destination, completed,
+                            workerKey, () -> ownerCurrent(request, epoch));
+                } finally {
+                    Arrays.fill(workerKey, '\0');
+                }
+            }, plan -> {
+                if (portableCurrent(stage, request, epoch)) {
+                    showPortableSettingsPreview(stage, destination, completed, request, plan);
+                }
+            }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_settings_preview_failed));
+        });
+        ownerDialog.setOnCancelListener(dialog -> {
+            if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
+        });
+    }
+
+    private void showPortableSettingsPreview(final KnowledgeMigrationPackage.Verified stage,
+            final Uri destination, final KnowledgePortableRestorePreview completed, final int request,
+            final KnowledgePortableSettingsPlan plan) {
+        if (!portableCurrent(stage, request, completed.selectionEpoch)) return;
+        final StringBuilder detail = new StringBuilder(getString(R.string.knowledge_portable_settings_preview_summary,
+                plan.missing, plan.identical, plan.different, plan.deferred));
+        for (java.util.Map.Entry<String, KnowledgePortableSettingsPlan.Item> e : plan.items.entrySet()) {
+            final KnowledgePortableSettingsPlan.Item item = e.getValue();
+            if (item.status == KnowledgePortableSettingsPlan.Status.IDENTICAL) continue;
+            detail.append("\n\n").append(e.getKey()).append("\n")
+                    .append(item.status == KnowledgePortableSettingsPlan.Status.MISSING
+                            ? getString(R.string.knowledge_portable_settings_unset) : String.valueOf(item.local))
+                    .append(" → ").append(String.valueOf(item.incoming));
+        }
+        ownerDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_settings_preview_action)
+                .setMessage(detail.toString())
+                .setPositiveButton(android.R.string.ok, (dialog, which) ->
+                        showPortableFinish(stage, destination, completed, request))
+                .setOnCancelListener(dialog -> releaseStage())
+                .show();
+    }
+
+    private void clearPortableSettingsKey() {
+        final char[] key = portableSettingsKey.getAndSet(null);
+        if (key != null) Arrays.fill(key, '\0');
     }
 
     private void finishPortable(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
@@ -678,6 +743,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             ownerDialog.dismiss();
             ownerDialog = null;
         }
+        clearPortableSettingsKey();
         // Only the explicit destination picker may retain an authenticated read-only stage.
         if (portableRestoreSession && !portableRestorePickerActive) releaseStage();
         super.onPause();
@@ -905,6 +971,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     }
 
     private void releaseStage() {
+        clearPortableSettingsKey();
         final KnowledgeMigrationPackage.Verified old = verified;
         verified = null;
         portableRestoreSession = false;
@@ -967,6 +1034,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         portableExportActive = false;
         clearPortableExport();
         clearExportKey();
+        clearPortableSettingsKey();
         worker.shutdownNow();
         if (!busy && verified != null) deleteStage(verified.staging);
         super.onDestroy();

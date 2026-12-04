@@ -20,5 +20,23 @@ class PortableSettingsPlanTests(unittest.TestCase):
             self.assertIn(required, code)
         for forbidden in (".edit()", ".commit()", ".apply()", "portableRestoreCoordinatedFinish("):
             self.assertNotIn(forbidden, code)
-        self.assertNotIn("KnowledgePortableSettingsPlan.inspect(",
-                         (JAVA / "KnowledgeMigrationActivity.java").read_text())
+        self.assertIn("KnowledgePortableSettingsPlan.inspect(",
+                      (JAVA / "KnowledgeMigrationActivity.java").read_text())
+
+    def test_ui_read_only_password_lifecycle_and_separate_activation(self):
+        code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        preview = code.split("private void requestPortableSettingsPreview(", 1)[1].split("private void finishPortable(", 1)[0]
+        self.assertIn("ownerDialog = requestPassword(false", preview)
+        self.assertIn("portableSettingsKey.getAndSet(null)", preview)
+        self.assertIn("Arrays.fill(workerKey,", preview)
+        self.assertIn("() -> ownerCurrent(request, epoch)", preview)
+        self.assertIn("showPortableFinish(stage, destination, completed, request)", preview)
+        self.assertNotIn("KnowledgePortableSettingsApply.apply(", code)
+        self.assertNotIn("KnowledgePortableRestoreFinish.finish(", preview)
+        for start, end in (("protected void onPause()", "private boolean ownerCurrent"),
+                           ("private void releaseStage()", "private void clearExportKey()"),
+                           ("protected void onDestroy()", None)):
+            section = code.split(start, 1)[1]
+            if end:
+                section = section.split(end, 1)[0]
+            self.assertIn("clearPortableSettingsKey();", section)

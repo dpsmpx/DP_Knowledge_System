@@ -1180,4 +1180,8 @@
     <string name="knowledge_portable_finish_action">Активировать без БД и настроек</string>
     <string name="knowledge_portable_finish_done">Хранилище активировано. БД и настройки не восстановлены. Сохраните исходный ZIP.</string>
     <string name="knowledge_portable_finish_failed">Результат активации не подтверждён. Перед повтором проверьте прерванное восстановление и состояние блокнота: активация могла уже завершиться.</string>
+    <string name="knowledge_portable_settings_preview_action">Просмотреть настройки</string>
+    <string name="knowledge_portable_settings_preview_summary">Сравнение без записи. Отсутствуют: %1$d; совпадают: %2$d; отличаются: %3$d; отложены: %4$d. Настройки не применяются. Изменённые ключи показаны как локальное → архивное значение.</string>
+    <string name="knowledge_portable_settings_unset">Локально не сохранено</string>
+    <string name="knowledge_portable_settings_preview_failed">Сравнение настроек не удалось или устарело. Откройте исходный пакет миграции для повторной проверки. Настройки не применялись.</string>
 </resources>
