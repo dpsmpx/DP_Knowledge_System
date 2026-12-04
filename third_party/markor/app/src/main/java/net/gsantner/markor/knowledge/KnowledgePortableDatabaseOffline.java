@@ -1,0 +1,150 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteException;
+import android.net.Uri;
+import java.io.File;
+import java.io.IOException;
+import java.util.Locale;
+import java.util.UUID;
+import org.json.JSONException;
+
+/** Worker-only diagnostic of a single authenticated, standalone SQLite file.
+ * No live database handle, no recovery of sidecars, no installation approval.
+ * Integrity checks do not prove export snapshot consistency or app schema compatibility. */
+final class KnowledgePortableDatabaseOffline {
+    static final long MAX_BYTES = 128L * 1024 * 1024;
+    interface Inspector { boolean integrityOk(File copy) throws IOException; }
+    private KnowledgePortableDatabaseOffline() { }
+
+    static boolean inspect(Context context, KnowledgeMigrationPackage.Verified verified,
+            Uri destination, KnowledgePortableRestorePreview preview, String familyBase,
+            KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
+        if (preview == null || !preview.pending || preview.missingJournal
+                || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified))) {
+            throw new IOException("Completed pending restore required");
+        }
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
+            KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
+            preview.recheck(context, verified, destination);
+            final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
+            final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
+            if (!preview.workspace.equals(workspace.getAbsolutePath())) throw new IOException("Restore route changed");
+            final File marker = new File(workspace.getParentFile(), workspace.getName()
+                    + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+            KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
+            KnowledgePortableDatabasePlan.Family chosen = null;
+            for (KnowledgePortableDatabasePlan.Family family : preview.privateData.databasePlan.families) {
+                if (family.base.equals(familyBase)) chosen = family;
+            }
+            final boolean ok = check(verified, chosen, context.getCacheDir().getCanonicalFile(), access,
+                    KnowledgePortableDatabaseOffline::integrityOk, null);
+            KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
+            KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
+            return ok;
+        }
+    }
+
+    static boolean check(KnowledgeMigrationPackage.Verified verified,
+            KnowledgePortableDatabasePlan.Family family, File cache,
+            KnowledgeWorkspaceOperations.Access access, Inspector inspector,
+            KnowledgePortableFileInstall.ExclusiveWriter writer) throws IOException {
+        requireAccess(access);
+        if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)
+                || family == null || family.status != KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED
+                || family.paths.size() != 1 || !family.base.equals(family.paths.get(0))
+                || inspector == null || cache == null || !cache.isDirectory()
+                || !cache.equals(cache.getCanonicalFile())
+                || !KnowledgeMigrationPackage.validPath(family.base)
+                || !(family.base.startsWith("files/") || family.base.startsWith("nobackup/")
+                    || family.base.startsWith("databases/") || family.base.startsWith("trained/")
+                    || family.base.startsWith("external/"))) {
+            throw new IOException("Standalone SQLite diagnostic required");
+        }
+        KnowledgeMigrationPackage.Entry main = null;
+        for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            requireAccess(access);
+            if (family.base.equals(entry.path)) {
+                if (main != null) throw new IOException("Duplicate SQLite payload");
+                main = entry;
+            }
+            final String lower = entry.path.toLowerCase(Locale.ROOT);
+            final String base = family.base.toLowerCase(Locale.ROOT);
+            if (lower.equals(base + "-wal") || lower.equals(base + "-shm") || lower.equals(base + "-journal")) {
+                throw new IOException("SQLite sidecars require separate recovery");
+            }
+        }
+        if (main == null || main.bytes < 512 || main.bytes > MAX_BYTES) {
+            throw new IOException("SQLite diagnostic size limit or missing payload");
+        }
+        final File source = verified.stagedFile(main);
+        if (!KnowledgePortableNotebookPlan.matches(source, main, access)
+                || KnowledgePortableDatabasePlan.header(source, main.bytes)
+                    != KnowledgePortableDatabasePlan.Header.ROLLBACK_MODE) {
+            throw new IOException("Standalone SQLite payload changed");
+        }
+        final File stage = verified.staging.getCanonicalFile();
+        if (cache.equals(stage) || cache.getPath().startsWith(stage.getPath() + File.separator)) {
+            throw new IOException("Diagnostic cache must be outside archive staging");
+        }
+        final File scratch = new File(cache, "dpks-db-check-" + UUID.randomUUID());
+        requireAccess(access);
+        if (!scratch.mkdir()) throw new IOException("Could not create SQLite diagnostic directory");
+        try (Scratch ignored = new Scratch(scratch)) {
+            if (!scratch.equals(scratch.getCanonicalFile())) throw new IOException("Redirected diagnostic directory");
+            final File copy = new File(scratch, "snapshot.sqlite");
+            if (writer == null) KnowledgePortableFileInstall.install(source, copy, main, access);
+            else KnowledgePortableFileInstall.install(source, copy, main, access, writer);
+            requireAccess(access);
+            final boolean ok = inspector.integrityOk(copy);
+            requireAccess(access);
+            if (!KnowledgePortableNotebookPlan.matches(copy, main, access)
+                    || !KnowledgePortableNotebookPlan.matches(source, main, access)) {
+                throw new IOException("SQLite diagnostic bytes changed");
+            }
+            final String[] names = scratch.list();
+            if (names == null || names.length != 1 || !"snapshot.sqlite".equals(names[0])) {
+                throw new IOException("Unexpected SQLite diagnostic sidecars");
+            }
+            return ok;
+        }
+    }
+
+    private static boolean integrityOk(File copy) throws IOException {
+        // Override Android's default corruption handler, which may delete a DB.
+        // Never return or log raw SQLite error rows, schema names or user data.
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,
+                SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS, corrupt -> {});
+             Cursor cursor = db.rawQuery("PRAGMA integrity_check(1)", null)) {
+            return cursor.moveToFirst() && "ok".equals(cursor.getString(0)) && !cursor.moveToNext();
+        } catch (SQLiteException failure) {
+            return false;
+        }
+    }
+
+    private static void requireAccess(KnowledgeWorkspaceOperations.Access access) throws IOException {
+        if (Thread.currentThread().isInterrupted() || access == null || !access.allowed()) {
+            throw new IOException("SQLite diagnostic cancelled");
+        }
+    }
+
+    private static final class Scratch implements AutoCloseable {
+        private final File directory;
+        Scratch(File directory) { this.directory = directory; }
+        @Override public void close() throws IOException {
+            if (!directory.equals(directory.getCanonicalFile())) throw new IOException("Redirected diagnostic cleanup");
+            final File[] children = directory.listFiles();
+            if (children == null) throw new IOException("SQLite diagnostic cleanup unavailable");
+            boolean removed = true;
+            for (File child : children) {
+                // No recursive traversal or follow-through of directories.
+                if (child.isDirectory() || !child.delete()) removed = false;
+            }
+            if (!directory.delete() || !removed) throw new IOException("SQLite diagnostic cleanup incomplete");
+        }
+    }
+}

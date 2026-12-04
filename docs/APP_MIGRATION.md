@@ -337,3 +337,17 @@ classifier test проверяет DERIVED без обхода validPath в prod
 private plan их отвергает. Production path policy не ослабляется, DB
 restore/activation не подключаются. Проверка 909b6eb: Android JVM test
 failed на inspect fixture, Python green.
+
+Срез 6c.3b.2b.4c.6b.1: worker-only offline diagnostic одного family
+OFFLINE_CHECK_REQUIRED, rollback-mode, без archive WAL/SHM/journal, лимит
+128 MiB. Повторный pending preview/package/root/epoch/marker, SHA и размер,
+exclusive copy во временный app-private cache, SQLite OPEN_READONLY с
+no-op corruption handler и integrity_check(1), только boolean verdict.
+Повторная сверка source/copy и отсутствие sidecars, cleanup без recursive
+traversal. JVM synthetic inspector fixtures: isolated copy, negative verdict,
+changed copy/source, sidecars, cancellation; реальный Android SQLite check
+требует device QA. Нет UI, установки, изменения live DB, снятия marker.
+Integrity не доказывает консистентность исходного экспорта/совместимость
+схемы; native check не имеет жёсткого таймаута, отмена проверяется до/после.
+WAL/recovery families остаются deferred. Crash может оставить приватный cache;
+следующий этап — ограниченный cleanup и offline recovery/validation policy.

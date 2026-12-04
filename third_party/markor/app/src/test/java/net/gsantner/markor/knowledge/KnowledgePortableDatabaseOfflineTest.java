@@ -1,0 +1,100 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import static org.junit.Assert.*;
+
+public class KnowledgePortableDatabaseOfflineTest {
+    @Rule public TemporaryFolder temp = new TemporaryFolder();
+    private File stage, cache, source;
+    private byte[] bytes;
+    private final String base = "files/db";
+    private final List<KnowledgeMigrationPackage.Entry> entries = new ArrayList<>();
+    private final KnowledgePortableDatabasePlan.Family family = new KnowledgePortableDatabasePlan.Family(
+            base, Collections.singletonList(base), KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED);
+    private static final KnowledgePortableFileInstall.ExclusiveWriter WRITER = (target, copy) -> {
+        try (OutputStream out = Files.newOutputStream(target.toPath(),
+                StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) { copy.to(out); }
+    };
+
+    private void setup() throws Exception {
+        stage = temp.newFolder("stage").getCanonicalFile();
+        cache = temp.newFolder("cache").getCanonicalFile();
+        bytes = new byte[512];
+        final byte[] magic = "SQLite format 3\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        System.arraycopy(magic, 0, bytes, 0, magic.length);
+        bytes[16] = 2; bytes[18] = 1; bytes[19] = 1;
+        source = add(base, bytes);
+    }
+
+    private File add(String path, byte[] data) throws Exception {
+        final File f = new File(stage, path);
+        if (!f.getParentFile().isDirectory()) assertTrue(f.getParentFile().mkdirs());
+        Files.write(f.toPath(), data);
+        final StringBuilder sha = new StringBuilder();
+        for (byte b : MessageDigest.getInstance("SHA-256").digest(data)) {
+            sha.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        }
+        entries.add(new KnowledgeMigrationPackage.Entry(path, "open", data.length, sha.toString()));
+        return f;
+    }
+
+    private boolean check(KnowledgeWorkspaceOperations.Access access,
+            KnowledgePortableDatabaseOffline.Inspector inspector) throws IOException {
+        return KnowledgePortableDatabaseOffline.check(new KnowledgeMigrationPackage.Verified(
+                stage, entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT),
+                family, cache, access, inspector, WRITER);
+    }
+
+    private interface Checked { void run() throws Exception; }
+    private void rejects(Checked task) throws Exception {
+        try { task.run(); fail("Expected refusal"); } catch (IOException expected) { }
+        assertEquals(0, cache.list().length);
+    }
+
+    @Test public void isolatedCopyAndCleanupOnSuccessAndNegativeVerdict() throws Exception {
+        setup();
+        for (boolean verdict : new boolean[]{true, false}) {
+            assertEquals(verdict, check(() -> true, copy -> {
+                assertNotEquals(source, copy);
+                assertEquals(cache, copy.getParentFile().getParentFile());
+                assertArrayEquals(bytes, Files.readAllBytes(copy.toPath()));
+                return verdict;
+            }));
+            assertEquals(0, cache.list().length);
+            assertArrayEquals(bytes, Files.readAllBytes(source.toPath()));
+        }
+    }
+
+    @Test public void changedCopyUnexpectedSidecarAndCancellationFailClosed() throws Exception {
+        setup();
+        rejects(() -> check(() -> true, copy -> { Files.write(copy.toPath(), new byte[]{1}); return true; }));
+        rejects(() -> check(() -> true, copy -> {
+            Files.write(new File(copy.getParentFile(), "snapshot.sqlite-wal").toPath(), new byte[]{1});
+            return true;
+        }));
+        final boolean[] allowed = {true};
+        rejects(() -> check(() -> allowed[0], copy -> { allowed[0] = false; return true; }));
+        assertArrayEquals(bytes, Files.readAllBytes(source.toPath()));
+    }
+
+    @Test public void archiveSidecarAndChangedSourceNeverReachInspector() throws Exception {
+        setup();
+        add(base + "-WAL", new byte[]{1});
+        rejects(() -> check(() -> true, copy -> { fail("Sidecar accepted"); return true; }));
+        entries.remove(entries.size() - 1);
+        Files.write(source.toPath(), new byte[]{1});
+        rejects(() -> check(() -> true, copy -> { fail("Changed source accepted"); return true; }));
+    }
+}
