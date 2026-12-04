@@ -17,7 +17,16 @@ import org.json.JSONException;
  * Integrity checks do not prove export snapshot consistency or app schema compatibility. */
 final class KnowledgePortableDatabaseOffline {
     static final long MAX_BYTES = 128L * 1024 * 1024;
+    // Headroom is advisory, not a reservation or a hard SQLite temp-file quota.
+    static final long FREE_RESERVE = 16L * 1024 * 1024;
+    static final long WAL_EXTRA_BYTES = 2L * MAX_BYTES;
     interface Inspector { boolean integrityOk(File copy) throws IOException; }
+
+    static void requireCapacity(long available, long copies, long extra) throws IOException {
+        if (copies < 0 || copies > MAX_BYTES || extra < 0 || extra > WAL_EXTRA_BYTES
+                || available < FREE_RESERVE + copies + extra)
+            throw new IOException("Insufficient private diagnostic storage");
+    }
     private KnowledgePortableDatabaseOffline() { }
 
     static boolean inspect(Context context, KnowledgeMigrationPackage.Verified verified,
@@ -91,15 +100,20 @@ final class KnowledgePortableDatabaseOffline {
         if (cache.equals(stage) || cache.getPath().startsWith(stage.getPath() + File.separator)) {
             throw new IOException("Diagnostic cache must be outside archive staging");
         }
+        requireAccess(access);
+        requireCapacity(cache.getUsableSpace(), main.bytes, 0);
         final File scratch = new File(cache, "dpks-db-check-" + UUID.randomUUID());
         requireAccess(access);
         if (!scratch.mkdir()) throw new IOException("Could not create SQLite diagnostic directory");
         try (Scratch ignored = new Scratch(scratch)) {
             if (!scratch.equals(scratch.getCanonicalFile())) throw new IOException("Redirected diagnostic directory");
             final File copy = new File(scratch, "snapshot.sqlite");
-            if (writer == null) KnowledgePortableFileInstall.install(source, copy, main, access);
-            else KnowledgePortableFileInstall.install(source, copy, main, access, writer);
+            final boolean created = writer == null
+                    ? KnowledgePortableFileInstall.install(source, copy, main, access)
+                    : KnowledgePortableFileInstall.install(source, copy, main, access, writer);
+            if (!created) throw new IOException("SQLite diagnostic copy already exists");
             requireAccess(access);
+            requireCapacity(cache.getUsableSpace(), 0, 0);
             final boolean ok = inspector.integrityOk(copy);
             requireAccess(access);
             if (!KnowledgePortableNotebookPlan.matches(copy, main, access)

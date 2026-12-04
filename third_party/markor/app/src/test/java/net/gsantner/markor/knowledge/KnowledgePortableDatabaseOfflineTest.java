@@ -63,6 +63,25 @@ public class KnowledgePortableDatabaseOfflineTest {
         assertEquals(0, cache.list().length);
     }
 
+    @Test public void storageAdmissionIsBoundedAndOverflowSafe() throws Exception {
+        long reserve = KnowledgePortableDatabaseOffline.FREE_RESERVE;
+        long max = KnowledgePortableDatabaseOffline.MAX_BYTES;
+        long extra = KnowledgePortableDatabaseOffline.WAL_EXTRA_BYTES;
+        KnowledgePortableDatabaseOffline.requireCapacity(reserve + max, max, 0);
+        KnowledgePortableDatabaseOffline.requireCapacity(reserve + max + extra, max, extra);
+        KnowledgePortableDatabaseOffline.requireCapacity(reserve, 0, 0);
+        for (long[] bad : new long[][]{
+                {0, 0, 0}, {reserve - 1, 0, 0}, {reserve + max - 1, max, 0},
+                {reserve + extra - 1, 0, extra}, {reserve + max + extra - 1, max, extra},
+                {Long.MAX_VALUE, -1, 0}, {Long.MAX_VALUE, 0, -1},
+                {Long.MAX_VALUE, Long.MAX_VALUE, 0}, {Long.MAX_VALUE, 0, Long.MAX_VALUE}}) {
+            try {
+                KnowledgePortableDatabaseOffline.requireCapacity(bad[0], bad[1], bad[2]);
+                fail("Invalid or insufficient diagnostic capacity accepted");
+            } catch (IOException expected) { }
+        }
+    }
+
     @Test public void isolatedCopyAndCleanupOnSuccessAndNegativeVerdict() throws Exception {
         setup();
         for (boolean verdict : new boolean[]{true, false}) {

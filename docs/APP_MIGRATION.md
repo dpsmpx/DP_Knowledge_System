@@ -425,3 +425,13 @@ cursor and cancellation. Physical QA and registered schema contracts remain.
 порции отдельно. Отмена/повторное открытие начинает новый сеанс; ничего не
 сохраняется, не разрешается установка или активация БД. JVM aggregation tests
 и static regression; native device QA остаётся.
+
+Срез 6c.3b.2b.4c.6c.5: advisory disk-space admission для isolated SQLite
+checks. До создания scratch и непосредственно перед native operation
+проверяется File.getUsableSpace: размер копий + 16 MiB reserve, для WAL
+дополнительно 2 x 128 MiB на возможный рост main и вспомогательные файлы.
+Bounds и overflow-safe JVM regression, отказ при неизвестном/нулевом месте,
+standalone также требует newly created exclusive copy (как WAL). Отказ
+учитывается как failed diagnostic, без установки/активации, без raw paths.
+Это не резервирование диска, не hard quota для SQLite temp files и не
+гарантия отсутствия ENOSPC при внешних writers; native QA остаётся.

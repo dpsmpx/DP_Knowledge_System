@@ -67,6 +67,11 @@ final class KnowledgePortableWalRecovery {
             if ((family.base + "-wal").equals(entry.path)) wal = entry;
         }
         if (main == null || wal == null) throw new IOException("WAL family unavailable");
+        guard(access);
+        // The WAL plan bounds all frame page numbers, not only the final
+        // commit size. Allow for scratch growth and additional SQLite files.
+        KnowledgePortableDatabaseOffline.requireCapacity(cache.getUsableSpace(), main.bytes + wal.bytes,
+                KnowledgePortableDatabaseOffline.WAL_EXTRA_BYTES);
         final File scratch = new File(cache, "dpks-db-check-" + UUID.randomUUID());
         guard(access);
         if (!scratch.mkdir()) throw new IOException("Could not create WAL diagnostic directory");
@@ -82,6 +87,9 @@ final class KnowledgePortableWalRecovery {
                     log, wal.bytes, expected.pageSize, access);
             if (copied.frames != expected.frames || copied.committedPages != expected.committedPages)
                 throw new IOException("Copied WAL differs");
+            guard(access);
+            KnowledgePortableDatabaseOffline.requireCapacity(cache.getUsableSpace(), 0,
+                    KnowledgePortableDatabaseOffline.WAL_EXTRA_BYTES);
             final boolean ok = recoverer.recover(copy, expected);
             guard(access);
             final KnowledgePortableWalPlan.Result current = KnowledgePortableWalPlan.inspect(verified, family, access);
