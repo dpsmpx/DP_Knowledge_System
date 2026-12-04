@@ -23,7 +23,7 @@ class PortableSettingsPlanTests(unittest.TestCase):
         self.assertIn("KnowledgePortableSettingsPlan.inspect(",
                       (JAVA / "KnowledgeMigrationActivity.java").read_text())
 
-    def test_ui_read_only_password_lifecycle_and_separate_activation(self):
+    def test_ui_password_lifecycle_and_separate_activation(self):
         code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
         preview = code.split("private void requestPortableSettingsPreview(", 1)[1].split("private void finishPortable(", 1)[0]
         self.assertIn("ownerDialog = requestPassword(false", preview)
@@ -31,7 +31,7 @@ class PortableSettingsPlanTests(unittest.TestCase):
         self.assertIn("Arrays.fill(workerKey,", preview)
         self.assertIn("() -> ownerCurrent(request, epoch)", preview)
         self.assertIn("showPortableFinish(stage, destination, completed, request)", preview)
-        self.assertNotIn("KnowledgePortableSettingsApply.apply(", code)
+        self.assertIn("KnowledgePortableSettingsApply.apply(", code)
         self.assertNotIn("KnowledgePortableRestoreFinish.finish(", preview)
         for start, end in (("protected void onPause()", "private boolean ownerCurrent"),
                            ("private void releaseStage()", "private void clearExportKey()"),
@@ -67,3 +67,22 @@ class PortableSettingsPlanTests(unittest.TestCase):
             self.assertTrue(set(pairs.values()).issubset(names))
             self.assertTrue({"knowledge_restore_value_on", "knowledge_restore_value_off",
                              "knowledge_restore_value_same_editor", "knowledge_restore_value_percent"}.issubset(names))
+
+    def test_selection_is_opt_in_and_apply_is_separately_confirmed(self):
+        code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        selection = code.split("private void showPortableSettingsPreview(", 1)[1].split("private void confirmPortableSettings(", 1)[0]
+        self.assertIn("choice.setChecked(false)", selection)
+        self.assertIn("next.setEnabled(false)", selection)
+        self.assertIn("next.setEnabled(!selected.isEmpty())", selection)
+        self.assertIn("Status.IDENTICAL) continue", selection)
+        self.assertIn("new java.util.HashSet<>(selected)", selection)
+        self.assertNotIn("KnowledgePortableSettingsApply.apply(", selection)
+        confirm = code.split("private void confirmPortableSettings(", 1)[1].split("private void applyPortableSettings(", 1)[0]
+        self.assertIn("KnowledgePortableSettingsApply.selectedValues(plan, approved)", confirm)
+        self.assertIn("knowledge_portable_settings_apply_confirm", confirm)
+        self.assertIn("ownerDialog = requestPassword(false", confirm)
+        apply = code.split("private void applyPortableSettings(", 1)[1].split("private void clearPortableSettingsKey()", 1)[0]
+        self.assertIn("plan, approved, true, workerKey, () -> ownerCurrent(request, epoch)", apply)
+        self.assertIn("Arrays.fill(workerKey,", apply)
+        self.assertIn("knowledge_portable_settings_apply_failed", apply)
+        self.assertNotIn("KnowledgePortableRestoreFinish.finish(", apply)

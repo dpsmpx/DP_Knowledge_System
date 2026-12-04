@@ -304,3 +304,15 @@ UI ключей, bool on/off, цвет ARGB, line spacing проценты и vi
 также возвращает к activation dialog. Static coverage allowlist/resources и
 cancel routes. Не меняет allowlist, не применяет настройки, индивидуальный
 выбор и физическая QA ещё впереди.
+
+Срез 6c.3b.2b.4c.5d.3: opt-in checkbox list только missing/different, без
+предвыбора, пустой выбор не продолжает. Immutable snapshot выбранных ключей,
+отдельный confirmation и повторный пароль; worker apply использует прежний
+authenticated delta, package/root/epoch/marker, synchronized publication и
+readback. Password handoff/cleanup как в preview; ошибка не обещает rollback,
+новый preview обязателен. Успех возвращает к самостоятельной активации,
+marker не снимается. Тексты активации не утверждают, что настройки никогда
+не применялись (в том числе после restart). DB остаются deferred. Исправлена
+проверка null в selection перед сортировкой. UI подключён в feature branch,
+но release/integration gate: device QA и завершение raw writer audit; CAS,
+глобальная транзакция и power-loss durability не гарантируются.

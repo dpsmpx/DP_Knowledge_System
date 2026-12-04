@@ -1163,7 +1163,7 @@
     <string name="knowledge_portable_notebook_plan">Файлы блокнота из архива: отсутствуют — %1$d, совпадают — %2$d, конфликтуют — %3$d. Дополнительные локальные файлы не проверены. Конфликты блокируют восстановление.</string>
     <string name="knowledge_portable_private_plan">Файлы приложения: отсутствуют — %1$d, совпадают — %2$d, конфликтуют — %3$d. Файлов БД — %4$d (проверены только байты). Проверенные настройки: групп — %5$d, записей — %6$d.</string>
     <string name="knowledge_portable_sources">Исторические ссылки на источники в поддерживаемых событиях: совпадает ревизия в архиве — %1$d, изменены — %2$d, отсутствуют — %3$d, не проверены — %4$d, вне блокнота — %5$d. Включены отозванные и устаревшие решения; считаются ссылки, а не уникальные заметки. Совпадение ревизии не подтверждает цитату, смысл или истинность. Ссылки и решения не изменены.</string>
-    <string name="knowledge_portable_restore_policy">Настройки: разрешённых интерфейса и редактора — %1$d, отложенных или привязанных к устройству — %2$d. Отложенных файлов БД — %3$d. Этот импорт не применяет настройки и базы данных.</string>
+    <string name="knowledge_portable_restore_policy">Настройки: разрешённых интерфейса и редактора — %1$d, отложенных или привязанных к устройству — %2$d. Отложенных файлов БД — %3$d. Настройки интерфейса можно восстановить отдельно; базы данных не применяются.</string>
     <string name="knowledge_portable_pending_mixed">Прерван смешанный импорт. Повторно импортируйте тот же ZIP v2, введите пароль и выберите тот же блокнот для продолжения или активации. Файлы не изменены.</string>
     <string name="knowledge_portable_missing_state">Прерванный импорт: журнал ещё не опубликован, публикацию можно повторить.</string>
     <string name="knowledge_portable_pending_state">Прерванный импорт: установленный журнал совпадает с пакетом, хранилище заблокировано.</string>
@@ -1175,15 +1175,15 @@
     <string name="knowledge_portable_install_working">Установка и проверка обязательных файлов…</string>
     <string name="knowledge_portable_install_failed">Установка остановлена или не подтверждена. Часть файлов могла сохраниться. Сохраните исходный ZIP и проверьте прерванное восстановление перед повтором.</string>
     <string name="knowledge_portable_finish_ready">Файлы проверены; требуется активация</string>
-    <string name="knowledge_portable_finish_confirm">Активировать хранилище без применения файлов БД (%1$d) и записей настроек (%2$d)? Они останутся в исходном ZIP. Выбранный блокнот и проверенный журнал станут доступны. Дополнительные локальные файлы и различия исторических источников не исправляются.</string>
+    <string name="knowledge_portable_finish_confirm">Активировать хранилище без применения файлов БД (%1$d) и дополнительных настроек? Все записи настроек (%2$d) остаются в исходном ZIP. Уже применённые настройки сохраняются. Дополнительные локальные файлы и различия исторических источников не исправляются.</string>
     <string name="knowledge_portable_finish_later">Оставить заблокированным</string>
-    <string name="knowledge_portable_finish_action">Активировать без БД и настроек</string>
-    <string name="knowledge_portable_finish_done">Хранилище активировано. БД и настройки не восстановлены. Сохраните исходный ZIP.</string>
+    <string name="knowledge_portable_finish_action">Активировать хранилище</string>
+    <string name="knowledge_portable_finish_done">Хранилище активировано. При активации файлы БД и дополнительные настройки не применялись. Сохраните исходный ZIP.</string>
     <string name="knowledge_portable_finish_failed">Результат активации не подтверждён. Перед повтором проверьте прерванное восстановление и состояние блокнота: активация могла уже завершиться.</string>
     <string name="knowledge_portable_settings_preview_action">Просмотреть настройки</string>
-    <string name="knowledge_portable_settings_preview_summary">Сравнение без записи. Отсутствуют: %1$d; совпадают: %2$d; отличаются: %3$d; отложены: %4$d. Настройки не применяются. Изменённые настройки показаны как локальное → архивное значение.</string>
+    <string name="knowledge_portable_settings_preview_summary">Отсутствуют: %1$d; совпадают: %2$d; отличаются: %3$d; отложены: %4$d. Выберите только настройки, которые хотите заменить. До отдельного подтверждения запись не выполняется.</string>
     <string name="knowledge_portable_settings_unset">Локально не сохранено</string>
-    <string name="knowledge_portable_settings_preview_failed">Сравнение настроек не удалось или устарело. Откройте исходный пакет миграции для повторной проверки. Настройки не применялись.</string>
+    <string name="knowledge_portable_settings_preview_failed">Сравнение настроек не удалось или устарело. Откройте исходный пакет миграции. Это сравнение не вносило изменений.</string>
     <string name="knowledge_restore_label_rtl">Отображение справа налево</string>
     <string name="knowledge_restore_label_highlight">Подсветка синтаксиса</string>
     <string name="knowledge_restore_label_dynamic_highlight">Динамическая подсветка</string>
@@ -1209,4 +1209,9 @@
     <string name="knowledge_restore_value_off">Выключено</string>
     <string name="knowledge_restore_value_same_editor">Как в редакторе</string>
     <string name="knowledge_restore_value_percent">%1$d%%</string>
+    <string name="knowledge_portable_settings_select_continue">Проверить выбор</string>
+    <string name="knowledge_portable_settings_apply_action">Применить выбранные настройки</string>
+    <string name="knowledge_portable_settings_apply_confirm">Применить выбранные настройки интерфейса (%1$d) на этом устройстве? Текущие значения будут повторно проверены после ввода пароля миграции. Хранилище не активируется, базы данных не восстанавливаются.</string>
+    <string name="knowledge_portable_settings_apply_done">Применённые настройки проверены (%1$d). Хранилище остаётся заблокированным до отдельной активации. Другие настройки и базы данных этой операцией не применялись.</string>
+    <string name="knowledge_portable_settings_apply_failed">Операция настроек не удалась или устарела. Изменения могли уже сохраниться. Перед повтором откройте пакет и сравните текущие настройки. Активация хранилища остаётся отдельной операцией.</string>
 </resources>

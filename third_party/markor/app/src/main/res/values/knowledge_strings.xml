@@ -1163,7 +1163,7 @@
     <string name="knowledge_portable_notebook_plan">Notebook files in archive: %1$d missing, %2$d identical, %3$d conflicting. Extra local files are not checked. Conflicts block restore.</string>
     <string name="knowledge_portable_private_plan">App files: %1$d missing, %2$d identical, %3$d conflicting. Database payloads: %4$d (byte checks only). Authenticated settings: %5$d groups, %6$d entries.</string>
     <string name="knowledge_portable_sources">Historical source references in supported events: %1$d exact archive revision, %2$d changed, %3$d absent, %4$d unverified, %5$d non-notebook. Includes revoked and obsolete decisions; counts references, not unique notes. Revision equality does not verify excerpts, meaning or truth. No links or decisions changed.</string>
-    <string name="knowledge_portable_restore_policy">Settings: %1$d allowlisted UI/editor, %2$d deferred or device-specific. Database payloads deferred: %3$d. This restore applies no settings or databases.</string>
+    <string name="knowledge_portable_restore_policy">Settings: %1$d allowlisted UI/editor, %2$d deferred or device-specific. Database payloads deferred: %3$d. UI settings may be restored separately; databases are not applied.</string>
     <string name="knowledge_portable_pending_mixed">A coordinated restore is interrupted. Import the same v2 ZIP again, enter its password and choose the same notebook to resume or activate. No files changed.</string>
     <string name="knowledge_portable_missing_state">Interrupted restore: journal publication is missing and can be retried.</string>
     <string name="knowledge_portable_pending_state">Interrupted restore: installed journal matches the package; workspace is blocked.</string>
@@ -1175,15 +1175,15 @@
     <string name="knowledge_portable_install_working">Installing and verifying required files…</string>
     <string name="knowledge_portable_install_failed">Installation stopped or could not be verified. Some files may remain. Keep the original ZIP and check interrupted restore before retrying.</string>
     <string name="knowledge_portable_finish_ready">Files verified; activation required</string>
-    <string name="knowledge_portable_finish_confirm">Activate this workspace without applying %1$d database files and %2$d settings entries? These remain in the original ZIP. The selected notebook and verified journal will become available. Extra local files and historical source differences are not repaired.</string>
+    <string name="knowledge_portable_finish_confirm">Activate this workspace without applying database files (%1$d) or any additional settings? The original ZIP retains all %2$d settings entries. Previously applied settings remain in effect. Extra local files and historical source differences are not repaired.</string>
     <string name="knowledge_portable_finish_later">Leave blocked</string>
-    <string name="knowledge_portable_finish_action">Activate without DB/settings</string>
-    <string name="knowledge_portable_finish_done">Workspace activated. Databases and settings were not restored. Keep the original ZIP.</string>
+    <string name="knowledge_portable_finish_action">Activate workspace</string>
+    <string name="knowledge_portable_finish_done">Workspace activated. Activation applied no database files or additional settings. Keep the original ZIP.</string>
     <string name="knowledge_portable_finish_failed">Activation outcome not verified. Check interrupted restore and notebook status before retrying; activation may already have completed.</string>
     <string name="knowledge_portable_settings_preview_action">Review UI settings</string>
-    <string name="knowledge_portable_settings_preview_summary">Read-only comparison. Missing: %1$d; identical: %2$d; different: %3$d; deferred: %4$d. No settings are applied. Changed settings are shown as local → archived value.</string>
+    <string name="knowledge_portable_settings_preview_summary">Missing: %1$d; identical: %2$d; different: %3$d; deferred: %4$d. Select only settings you want to replace. Nothing is applied until separately confirmed.</string>
     <string name="knowledge_portable_settings_unset">Not stored locally</string>
-    <string name="knowledge_portable_settings_preview_failed">Settings comparison failed or expired. Reopen the original migration package to inspect again. No settings were applied.</string>
+    <string name="knowledge_portable_settings_preview_failed">Settings comparison failed or expired. Reopen the original migration package. This comparison made no changes.</string>
     <string name="knowledge_restore_label_rtl">Right-to-left rendering</string>
     <string name="knowledge_restore_label_highlight">Syntax highlighting</string>
     <string name="knowledge_restore_label_dynamic_highlight">Dynamic highlighting</string>
@@ -1209,4 +1209,9 @@
     <string name="knowledge_restore_value_off">Off</string>
     <string name="knowledge_restore_value_same_editor">Same as editor</string>
     <string name="knowledge_restore_value_percent">%1$d%%</string>
+    <string name="knowledge_portable_settings_select_continue">Review selection</string>
+    <string name="knowledge_portable_settings_apply_action">Apply selected settings</string>
+    <string name="knowledge_portable_settings_apply_confirm">Apply %1$d selected UI settings to this device? The current values will be rechecked after you enter the migration password. This does not activate the workspace or restore databases.</string>
+    <string name="knowledge_portable_settings_apply_done">Verified %1$d applied settings. The workspace is still blocked until separate activation. Other settings and databases were not applied by this operation.</string>
+    <string name="knowledge_portable_settings_apply_failed">Settings operation failed or expired. Changes may already have been saved. Reopen the package and compare current settings before retrying. Workspace activation remains separate.</string>
 </resources>

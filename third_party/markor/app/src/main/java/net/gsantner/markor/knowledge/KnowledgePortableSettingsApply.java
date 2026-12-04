@@ -93,9 +93,10 @@ final class KnowledgePortableSettingsApply {
                 || !approved.packageSha.equals(preview.packageSha)) {
             throw new IOException("Explicit portable settings confirmation required");
         }
-        if (selected == null || selected.contains(null)) throw new IOException("Invalid settings selection");
-        final Set<String> selection = Collections.unmodifiableSet(new TreeSet<>(selected));
-        selectedValues(approved, selection);
+        // Validate before sorting: TreeSet.contains(null) may throw even for a
+        // valid non-null selection. Snapshot before reauthentication.
+        final Map<String, Object> values = selectedValues(approved, selected);
+        final Set<String> selection = Collections.unmodifiableSet(new TreeSet<>(values.keySet()));
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             final KnowledgePortableSettingsPlan current = KnowledgePortableSettingsPlan.inspect(
                     context, verified, destination, preview, password, access);

@@ -9,7 +9,7 @@ class PortableSettingsApplyTests(unittest.TestCase):
     def test_selected_commit_guard_and_readback(self):
         code = (JAVA / "KnowledgePortableSettingsApply.java").read_text()
         for fragment in ("!confirmed", "KnowledgePortableSettingsPlan.inspect(",
-                         "approved.requireUnchanged(current)", "selectedValues(approved, selection)",
+                         "approved.requireUnchanged(current)", "selectedValues(approved, selected)",
                          "KnowledgePortableRestorePolicy.portablePreference(",
                          "KnowledgePortableRestorePrepare.requireRoot(",
                          "KnowledgePortableRestoreFiles.requireMarker(",
@@ -20,5 +20,6 @@ class PortableSettingsApplyTests(unittest.TestCase):
         for forbidden in ("editor.clear(", "editor.remove(", "editor.apply(", "portableRestoreCoordinatedFinish(",
                           "KnowledgeMigrationPreferences.restore("):
             self.assertNotIn(forbidden, code)
-        self.assertNotIn("KnowledgePortableSettingsApply.apply(",
-                         (JAVA / "KnowledgeMigrationActivity.java").read_text())
+        ui = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("KnowledgePortableSettingsApply.apply(", ui)
+        self.assertEqual(1, ui.count("KnowledgePortableSettingsApply.apply("))

@@ -700,28 +700,125 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             final Uri destination, final KnowledgePortableRestorePreview completed, final int request,
             final KnowledgePortableSettingsPlan plan) {
         if (!portableCurrent(stage, request, completed.selectionEpoch)) return;
-        final StringBuilder detail = new StringBuilder(getString(R.string.knowledge_portable_settings_preview_summary,
+        final long epoch = completed.selectionEpoch;
+        final LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        final int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        content.setPadding(pad, pad, pad, pad);
+        final TextView summary = new TextView(this);
+        summary.setText(getString(R.string.knowledge_portable_settings_preview_summary,
                 plan.missing, plan.identical, plan.different, plan.deferred));
+        content.addView(summary);
+        final java.util.Set<String> selected = new java.util.HashSet<>();
+        final java.util.List<android.widget.CheckBox> choices = new ArrayList<>();
         for (java.util.Map.Entry<String, KnowledgePortableSettingsPlan.Item> e : plan.items.entrySet()) {
             final KnowledgePortableSettingsPlan.Item item = e.getValue();
             if (item.status == KnowledgePortableSettingsPlan.Status.IDENTICAL) continue;
-            detail.append("\n\n").append(KnowledgePortableSettingsLabels.label(this, e.getKey())).append("\n")
-                    .append(item.status == KnowledgePortableSettingsPlan.Status.MISSING
+            final String key = e.getKey();
+            final android.widget.CheckBox choice = new android.widget.CheckBox(this);
+            choice.setText(KnowledgePortableSettingsLabels.label(this, e.getKey()) + "\n"
+                    + (item.status == KnowledgePortableSettingsPlan.Status.MISSING
                             ? getString(R.string.knowledge_portable_settings_unset)
                             : KnowledgePortableSettingsLabels.value(this, e.getKey(), item.local))
-                    .append(" → ").append(KnowledgePortableSettingsLabels.value(this, e.getKey(), item.incoming));
+                    + " → " + KnowledgePortableSettingsLabels.value(this, e.getKey(), item.incoming));
+            choice.setChecked(false);
+            choice.setTag(key);
+            choices.add(choice);
+            content.addView(choice);
         }
-        ownerDialog = new AlertDialog.Builder(this)
+        final ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        final Runnable back = () -> {
+            if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
+        };
+        final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_portable_settings_preview_action)
-                .setMessage(detail.toString())
-                .setPositiveButton(android.R.string.ok, (dialog, which) ->
-                        showPortableFinish(stage, destination, completed, request))
-                .setOnCancelListener(dialog -> {
-                    if (portableCurrent(stage, request, completed.selectionEpoch)) {
-                        showPortableFinish(stage, destination, completed, request);
-                    }
-                })
-                .show();
+                .setView(scroll)
+                .setNegativeButton(android.R.string.cancel, (di, which) -> back.run())
+                .setPositiveButton(R.string.knowledge_portable_settings_select_continue, null)
+                .setOnCancelListener(di -> back.run())
+                .create();
+        dialog.setOnShowListener(di -> {
+            final Button next = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+            next.setEnabled(false);
+            for (android.widget.CheckBox choice : choices) {
+                choice.setOnCheckedChangeListener((button, checked) -> {
+                    final String key = (String) button.getTag();
+                    if (checked) selected.add(key); else selected.remove(key);
+                    next.setEnabled(!selected.isEmpty());
+                });
+            }
+            next.setOnClickListener(v -> {
+                if (busy || selected.isEmpty() || !portableCurrent(stage, request, epoch)) return;
+                final java.util.Set<String> approved = java.util.Collections.unmodifiableSet(
+                        new java.util.HashSet<>(selected));
+                dialog.dismiss();
+                confirmPortableSettings(stage, destination, completed, request, plan, approved);
+            });
+        });
+        ownerDialog = dialog;
+        dialog.show();
+    }
+
+    private void confirmPortableSettings(final KnowledgeMigrationPackage.Verified stage,
+            final Uri destination, final KnowledgePortableRestorePreview completed, final int request,
+            final KnowledgePortableSettingsPlan plan, final java.util.Set<String> approved) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        try {
+            KnowledgePortableSettingsApply.selectedValues(plan, approved);
+        } catch (IOException invalid) {
+            portableFailure(stage, request, epoch, R.string.knowledge_portable_settings_preview_failed);
+            return;
+        }
+        final Runnable back = () -> {
+            if (portableCurrent(stage, request, epoch)) {
+                showPortableSettingsPreview(stage, destination, completed, request, plan);
+            }
+        };
+        ownerDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_settings_apply_action)
+                .setMessage(getString(R.string.knowledge_portable_settings_apply_confirm, approved.size()))
+                .setNegativeButton(android.R.string.cancel, (di, which) -> back.run())
+                .setOnCancelListener(di -> back.run())
+                .setPositiveButton(R.string.knowledge_portable_settings_apply_action, (di, which) -> {
+                    if (busy || !portableCurrent(stage, request, epoch)) return;
+                    ownerDialog = requestPassword(false, key ->
+                            applyPortableSettings(stage, destination, completed, request, plan, approved, key), back);
+                }).show();
+    }
+
+    private void applyPortableSettings(final KnowledgeMigrationPackage.Verified stage,
+            final Uri destination, final KnowledgePortableRestorePreview completed, final int request,
+            final KnowledgePortableSettingsPlan plan, final java.util.Set<String> approved, final char[] key) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) {
+            Arrays.fill(key, '\0');
+            return;
+        }
+        clearPortableSettingsKey();
+        portableSettingsKey.set(key);
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            final char[] workerKey = portableSettingsKey.getAndSet(null);
+            if (workerKey == null) throw new IOException("Settings password expired");
+            try {
+                if (!ownerCurrent(request, epoch)) throw new IOException("Settings approval expired");
+                return KnowledgePortableSettingsApply.apply(this, stage, destination, completed,
+                        plan, approved, true, workerKey, () -> ownerCurrent(request, epoch));
+            } finally {
+                Arrays.fill(workerKey, '\0');
+            }
+        }, count -> {
+            if (!portableCurrent(stage, request, epoch)) return;
+            final Runnable next = () -> {
+                if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
+            };
+            ownerDialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_portable_settings_apply_action)
+                    .setMessage(getString(R.string.knowledge_portable_settings_apply_done, count))
+                    .setPositiveButton(android.R.string.ok, (di, which) -> next.run())
+                    .setOnCancelListener(di -> next.run()).show();
+        }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_settings_apply_failed));
     }
 
     private void clearPortableSettingsKey() {
