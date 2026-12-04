@@ -351,3 +351,14 @@ Integrity не доказывает консистентность исходн�
 схемы; native check не имеет жёсткого таймаута, отмена проверяется до/после.
 WAL/recovery families остаются deferred. Crash может оставить приватный cache;
 следующий этап — ограниченный cleanup и offline recovery/validation policy.
+
+Срез 6c.3b.2b.4c.6b.2: standalone WAL structural preflight по SQLite
+fileformat2.html#walformat: exact main/WAL/optional SHM, запрет mixed rollback,
+size bound 128 MiB включая family и commit/page bounds, magic/version/page
+size, salt и cumulative checksums обеих endian, последний frame commit.
+Консервативно отклоняются torn/uncommitted/reused tails; SHM только hash,
+не интерпретируется. SHA до/после; read-only. WAL не связывает криптографически
+main и log одного snapshot, поэтому verdict не разрешает recovery/install.
+Purge старых private db-check directories >12h под workspace lock, точный
+UUID, canonical known files only, неизвестные оставляются. JVM synthetic
+checksum/cleanup, static guard. Native recovery, UI, schema и device QA впереди.

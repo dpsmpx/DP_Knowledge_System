@@ -132,6 +132,37 @@ final class KnowledgePortableDatabaseOffline {
         }
     }
 
+    /** Worker-only stale scratch cleanup; shares the production diagnostic lock.
+     * Only exact owned UUID directories with known filenames are eligible. */
+    static void purgeOldChecks(File cache, long now) {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            try {
+                if (cache == null || !cache.equals(cache.getCanonicalFile())) return;
+                final File[] dirs = cache.listFiles();
+                if (dirs == null) return;
+                for (File dir : dirs) {
+                    if (!dir.getName().matches("dpks-db-check-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                            || !dir.isDirectory() || !dir.equals(dir.getCanonicalFile())
+                            || dir.lastModified() <= 0 || now - dir.lastModified() < 12L * 60 * 60 * 1000) continue;
+                    final File[] children = dir.listFiles();
+                    if (children == null) continue;
+                    boolean safe = true;
+                    for (File child : children) {
+                        if (!child.getName().matches("snapshot\\.sqlite(?:-wal|-shm|-journal)?")
+                                || !child.isFile() || !child.equals(child.getCanonicalFile())
+                                || child.lastModified() <= 0 || now - child.lastModified() < 12L * 60 * 60 * 1000) {
+                            safe = false;
+                            break;
+                        }
+                    }
+                    if (safe) {
+                        try { new Scratch(dir).close(); } catch (IOException ignored) { }
+                    }
+                }
+            } catch (IOException ignored) { }
+        }
+    }
+
     private static final class Scratch implements AutoCloseable {
         private final File directory;
         Scratch(File directory) { this.directory = directory; }

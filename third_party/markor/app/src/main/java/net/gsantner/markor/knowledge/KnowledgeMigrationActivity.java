@@ -1105,6 +1105,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private void purgeOldStages() {
         worker.submit(() -> {
             KnowledgePortableMigrationExport.purgeOldStages(getCacheDir());
+            KnowledgePortableDatabaseOffline.purgeOldChecks(getCacheDir(), System.currentTimeMillis());
             final File[] files = getCacheDir().listFiles();
             if (files == null) return;
             for (final File file : files) {
