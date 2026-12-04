@@ -482,3 +482,10 @@ JVM fixtures для отмены посреди hash/read и static wiring. По
 остаётся под workspace monitor для согласованности, Python bridge и I/O
 не имеют hard interrupt; после закрытия экрана прекращаются дальнейшие
 итерации, но текущая blocking operation может задержать выход. No DB install.
+
+Срез 6c.3b.2b.4c.6c.9a (CI regression): Python 803 tests / 3 failures
+на b1bb8b7 из-за устаревших exact-string assertions после передачи live
+access в preview/plan/journal. Обновлены проверки обоих режимов (fresh,
+pending), исходного selection epoch, pending/access propagation и полного
+recheck; read-only/explicit-resume guarantees сохранены. Production code
+не изменён; native Android QA и новый CI отдельно.

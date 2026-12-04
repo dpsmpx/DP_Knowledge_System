@@ -1040,7 +1040,7 @@ class RedesignTests(unittest.TestCase):
         java = ROOT / "java/net/gsantner/markor/knowledge"
         preview = (java / "KnowledgePortableRestorePreview.java").read_text()
         self.assertIn("KnowledgePortableSafRoot.requireSelectedRoot", preview)
-        self.assertIn("KnowledgePortableJournalText.read(verified, plan.journalSha256)", preview)
+        self.assertIn("KnowledgePortableJournalText.read(verified, plan.journalSha256, live)", preview)
         self.assertIn("KnowledgePythonBridge.portableJournalValidate", preview)
         self.assertIn("plan.recheck(verified", preview)
         self.assertNotIn("portableJournalInstall", preview)
@@ -1134,10 +1134,10 @@ class RedesignTests(unittest.TestCase):
         activity = (java / "KnowledgeMigrationActivity.java").read_text()
         self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", owner)
         # Fresh and pending inspection must preserve the captured epoch and mode.
-        self.assertIn("inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending)", plan)
+        self.assertIn("inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending, access)", plan)
         for mode in ("false", "true"):
             self.assertIn(
-                "inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, " + mode + ")",
+                "inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, " + mode + ", () -> true)",
                 plan,
             )
         self.assertIn("this.selectionEpoch = selectionEpoch;", plan)
@@ -1145,7 +1145,10 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", plan)
         self.assertEqual(2, plan.count("requireEpoch(expectedEpoch);"))
         self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK)", preview)
-        self.assertIn("destination, rootKey, selectionEpoch)", preview)
+        self.assertIn("destination, rootKey, selectionEpoch, pending, access)", preview)
+        self.assertIn("KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", preview)
+        self.assertIn("root, confirmedRootKey, expectedEpoch, pending, live)", preview)
+        self.assertIn("requireSame(current, missingJournal)", preview)
         self.assertIn("KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch)", pending)
         self.assertIn("inspect(context, confirmedRootKey, expectedEpoch)", pending)
         self.assertIn("portableRootEpoch = expectedEpoch", activity)
