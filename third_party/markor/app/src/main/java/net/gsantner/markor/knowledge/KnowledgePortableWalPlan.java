@@ -16,9 +16,11 @@ final class KnowledgePortableWalPlan {
     private static final long MASK = 0xffffffffL;
     static final class Result {
         final long frames, committedPages;
-        Result(long frames, long committedPages) {
+        final int pageSize;
+        Result(long frames, long committedPages, int pageSize) {
             this.frames = frames;
             this.committedPages = committedPages;
+            this.pageSize = pageSize;
         }
     }
     private KnowledgePortableWalPlan() { }
@@ -114,7 +116,7 @@ final class KnowledgePortableWalPlan {
         }
         guard(access);
         if (file.length() != length) throw new IOException("WAL length changed");
-        return new Result(frames, pages);
+        return new Result(frames, pages, page);
     }
 
     private static long word(byte[] bytes, int offset, boolean little) {

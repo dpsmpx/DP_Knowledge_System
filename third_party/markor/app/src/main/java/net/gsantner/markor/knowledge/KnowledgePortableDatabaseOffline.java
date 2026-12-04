@@ -114,7 +114,7 @@ final class KnowledgePortableDatabaseOffline {
         }
     }
 
-    private static boolean integrityOk(File copy) throws IOException {
+    static boolean integrityOk(File copy) throws IOException {
         // Override Android's default corruption handler, which may delete a DB.
         // Never return or log raw SQLite error rows, schema names or user data.
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,
@@ -163,7 +163,7 @@ final class KnowledgePortableDatabaseOffline {
         }
     }
 
-    private static final class Scratch implements AutoCloseable {
+    static final class Scratch implements AutoCloseable {
         private final File directory;
         Scratch(File directory) { this.directory = directory; }
         @Override public void close() throws IOException {

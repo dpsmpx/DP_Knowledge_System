@@ -362,3 +362,19 @@ main и log одного snapshot, поэтому verdict не разрешае�
 Purge старых private db-check directories >12h под workspace lock, точный
 UUID, canonical known files only, неизвестные оставляются. JVM synthetic
 checksum/cleanup, static guard. Native recovery, UI, schema и device QA впереди.
+
+Срез 6c.3b.2b.4c.6b.3: worker-only native WAL recovery diagnostic,
+strict structural preflight и SHA всей family, exclusive main/WAL копии
+в private cache; SHM не копируется (rebuild by SQLite). OPEN_READWRITE
+только scratch, explicit WAL, no-op corruption handler, FULL checkpoint
+requires busy=0 и exact log/checkpoint frame counts, page_count matches
+last commit, disable WAL и journal_mode=DELETE, close/reopen read-only
+integrity_check(1). Size/page/header и отсутствие sidecars после close;
+повторная проверка исходной family и marker, cleanup даже при отказе.
+Native Android может автоматически checkpoint раньше запроса; такие
+случаи консервативно отклоняются. JVM fake-recoverer проверяет isolation,
+SHM exclusion, failure/cancellation, source retention; не заменяет native
+SQLite device QA. Нет UI, установки или persistent recovered output.
+Не доказывает snapshot provenance, schema compatibility или power-loss
+atomicity; rollback journal families остаются deferred. Native operation
+не имеет hard timeout; отмена проверяется на boundaries.
