@@ -17,6 +17,12 @@ final class KnowledgePortablePackageBinding {
     private KnowledgePortablePackageBinding() { }
 
     static String digest(final KnowledgeMigrationPackage.Verified verified) throws IOException {
+        return digest(verified, () -> true);
+    }
+
+    static String digest(final KnowledgeMigrationPackage.Verified verified,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
             throw new IOException("Portable package required");
         }
@@ -27,7 +33,8 @@ final class KnowledgePortablePackageBinding {
             entries.sort(Comparator.comparing(e -> e.path));
             final Set<String> seen = new HashSet<>();
             for (KnowledgeMigrationPackage.Entry e : entries) {
-                if (Thread.currentThread().isInterrupted() || !KnowledgeMigrationPackage.validPath(e.path)
+                KnowledgeWorkspaceOperations.requireReadAccess(access);
+                if (!KnowledgeMigrationPackage.validPath(e.path)
                         || !seen.add(e.path) || e.bytes < 0 || e.sha256 == null
                         || !e.sha256.matches("[0-9a-f]{64}") || e.kind == null
                         || !e.kind.matches("open|opaque|trained|encrypted")) {
@@ -41,6 +48,7 @@ final class KnowledgePortablePackageBinding {
                 out.append(Character.forDigit((b >>> 4) & 15, 16));
                 out.append(Character.forDigit(b & 15, 16));
             }
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             return out.toString();
         } catch (NoSuchAlgorithmException impossible) {
             throw new IOException("SHA-256 unavailable", impossible);

@@ -17,11 +17,18 @@ final class KnowledgePortableJournalText {
 
     static String read(final KnowledgeMigrationPackage.Verified verified,
             final String expectedHash) throws IOException {
+        return read(verified, expectedHash, () -> true);
+    }
+
+    static String read(final KnowledgeMigrationPackage.Verified verified,
+            final String expectedHash, final KnowledgeWorkspaceOperations.Access access) throws IOException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
             throw new IOException("Portable workspace package required");
         }
         KnowledgeMigrationPackage.Entry journal = null;
         for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             if (KnowledgeMigrationPackage.PORTABLE_JOURNAL.equals(entry.path)) {
                 if (journal != null) throw new IOException("Duplicate portable journal");
                 journal = entry;
@@ -30,11 +37,17 @@ final class KnowledgePortableJournalText {
         if (journal == null || !journal.sha256.equals(expectedHash)) {
             throw new IOException("Portable journal preview changed");
         }
-        return readSnapshot(verified.stagedFile(journal), journal.bytes, expectedHash);
+        return readSnapshot(verified.stagedFile(journal), journal.bytes, expectedHash, access);
     }
 
     static String readSnapshot(final File file, final long expectedBytes,
             final String expectedHash) throws IOException {
+        return readSnapshot(file, expectedBytes, expectedHash, () -> true);
+    }
+
+    static String readSnapshot(final File file, final long expectedBytes,
+            final String expectedHash, final KnowledgeWorkspaceOperations.Access access) throws IOException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         if (file == null || !file.isFile() || expectedBytes < 1
                 || expectedBytes > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES
                 || expectedHash == null || !expectedHash.matches("[0-9a-f]{64}")) {
@@ -47,7 +60,8 @@ final class KnowledgePortableJournalText {
                 final byte[] buffer = new byte[8192];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    if (Thread.currentThread().isInterrupted() || count > expectedBytes - bytes.size()) {
+                    KnowledgeWorkspaceOperations.requireReadAccess(access);
+                    if (count > expectedBytes - bytes.size()) {
                         throw new IOException("Portable journal changed or read cancelled");
                     }
                     digest.update(buffer, 0, count);
@@ -62,10 +76,13 @@ final class KnowledgePortableJournalText {
             if (bytes.size() != expectedBytes || !expectedHash.equals(hash.toString())) {
                 throw new IOException("Portable journal changed");
             }
-            return StandardCharsets.UTF_8.newDecoder()
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            final String text = StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            return text;
         } catch (NoSuchAlgorithmException impossible) {
             throw new IOException("SHA-256 unavailable", impossible);
         }

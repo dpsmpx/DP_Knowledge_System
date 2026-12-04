@@ -2,6 +2,7 @@
 package net.gsantner.markor.knowledge;
 
 import java.io.File;
+import java.io.IOException;
 
 /** Process-local workspace operation barrier. All Python bridge calls, even
  * apparently read-only calls, may initialize caches or a workspace.
@@ -22,6 +23,11 @@ public final class KnowledgeWorkspaceOperations {
 
     public interface Access {
         boolean allowed();
+    }
+
+    static void requireReadAccess(final Access access) throws IOException {
+        if (Thread.currentThread().isInterrupted() || access == null || !access.allowed())
+            throw new IOException("Portable inspection cancelled");
     }
 
     public interface RootWriter {

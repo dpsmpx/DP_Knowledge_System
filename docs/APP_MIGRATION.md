@@ -472,3 +472,13 @@ monitor для регистрации/cleanup, stale purge пропускает 
 activation may discard report; full preview recheck still holds workspace
 monitor, native timeout remains best effort. DB install не разрешён; device
 QA остаётся.
+
+Срез 6c.3b.2b.4c.6c.9: cooperative cancellation полной pending preview
+recheck из foreground database report. Live access передаётся до manifest
+binding, чтения и SHA journal, source manifest, notebook/private SHA и
+финальной workspace recheck. Guard до/после Python validation, без пропуска
+проверок; существующие callers сохраняют overloads и epoch/app-lock guards.
+JVM fixtures для отмены посреди hash/read и static wiring. Полная проверка
+остаётся под workspace monitor для согласованности, Python bridge и I/O
+не имеют hard interrupt; после закрытия экрана прекращаются дальнейшие
+итерации, но текущая blocking operation может задержать выход. No DB install.

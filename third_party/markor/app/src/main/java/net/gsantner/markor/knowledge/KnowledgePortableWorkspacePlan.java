@@ -35,7 +35,7 @@ final class KnowledgePortableWorkspacePlan {
     static KnowledgePortableWorkspacePlan inspect(
             final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey, final long expectedEpoch) throws IOException {
-        return inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, false);
+        return inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, false, () -> true);
     }
 
     /** Reconstruct only from a freshly authenticated package and a matching
@@ -43,19 +43,21 @@ final class KnowledgePortableWorkspacePlan {
     static KnowledgePortableWorkspacePlan inspectPending(
             final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey, final long expectedEpoch) throws IOException {
-        return inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, true);
+        return inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, true, () -> true);
     }
 
-    private static KnowledgePortableWorkspacePlan inspectMode(
+    static KnowledgePortableWorkspacePlan inspectMode(
             final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot, final String confirmedRootKey, final long expectedEpoch,
-            final boolean pending) throws IOException {
+            final boolean pending,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException {
         requireEpoch(expectedEpoch);
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)
                 || !KnowledgeWorkspaceRoute.rootKey(selectedRoot).equals(confirmedRootKey)) {
             throw new IOException("Portable workspace requires exact root confirmation");
         }
-        final String packageSha = KnowledgePortablePackageBinding.digest(verified);
+        final String packageSha = KnowledgePortablePackageBinding.digest(verified, access);
         final KnowledgeWorkspaceSession session = pending ? null :
                 KnowledgeWorkspaceSession.open(privateDirectory, selectedRoot);
         final String workspace = pending
@@ -67,6 +69,7 @@ final class KnowledgePortableWorkspacePlan {
         }
         KnowledgeMigrationPackage.Entry journal = null;
         for (final KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             if (KnowledgeMigrationPackage.PORTABLE_JOURNAL.equals(entry.path)) {
                 if (journal != null) throw new IOException("Duplicate portable journal");
                 journal = entry;
@@ -77,7 +80,7 @@ final class KnowledgePortableWorkspacePlan {
             throw new IOException("Missing or invalid portable journal");
         }
         final File source = verified.stagedFile(journal);
-        final String hash = checkHash(source, journal.bytes);
+        final String hash = checkHash(source, journal.bytes, access);
         if (!hash.equals(journal.sha256)) throw new IOException("Staged journal changed");
         boolean missingJournal = false;
         if (pending) {
@@ -91,7 +94,7 @@ final class KnowledgePortableWorkspacePlan {
                 requireEarlyLayout(scoped);
                 missingJournal = true;
             } else if (!KnowledgePortableNotebookPlan.matches(installed, journal,
-                    () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch))) {
+                    () -> access.allowed() && KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch))) {
                 throw new IOException("Installed pending journal changed");
             }
             KnowledgePortableRestoreFiles.requireMarker(marker, hash, packageSha);
@@ -99,13 +102,19 @@ final class KnowledgePortableWorkspacePlan {
             throw new IOException("Destination changed during inspection");
         }
         requireEpoch(expectedEpoch);
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         return new KnowledgePortableWorkspacePlan(workspace, hash, confirmedRootKey, expectedEpoch, pending, packageSha, missingJournal);
     }
 
     void recheck(final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
             final File selectedRoot) throws IOException {
+        recheck(verified, privateDirectory, selectedRoot, () -> true);
+    }
+
+    void recheck(final KnowledgeMigrationPackage.Verified verified, final File privateDirectory,
+            final File selectedRoot, final KnowledgeWorkspaceOperations.Access access) throws IOException {
         final KnowledgePortableWorkspacePlan current =
-                inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending);
+                inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending, access);
         if (!workspace.equals(current.workspace) || !journalSha256.equals(current.journalSha256)
                 || missingJournal != current.missingJournal || !packageSha.equals(current.packageSha)) {
             throw new IOException("Portable workspace preview changed");
@@ -155,7 +164,8 @@ final class KnowledgePortableWorkspacePlan {
         }
     }
 
-    private static String checkHash(final File source, final long expected) throws IOException {
+    private static String checkHash(final File source, final long expected,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException {
         try {
             final MessageDigest digest = MessageDigest.getInstance("SHA-256");
             long total = 0;
@@ -163,13 +173,15 @@ final class KnowledgePortableWorkspacePlan {
                 final byte[] buffer = new byte[8192];
                 int count;
                 while ((count = input.read(buffer)) != -1) {
-                    if (Thread.currentThread().isInterrupted() || count > expected - total) {
+                    KnowledgeWorkspaceOperations.requireReadAccess(access);
+                    if (count > expected - total) {
                         throw new IOException("Staged journal changed or inspection cancelled");
                     }
                     digest.update(buffer, 0, count);
                     total += count;
                 }
             }
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             if (total != expected) throw new IOException("Staged journal changed");
             final StringBuilder hash = new StringBuilder(64);
             for (byte b : digest.digest()) {

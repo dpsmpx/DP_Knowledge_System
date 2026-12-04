@@ -53,7 +53,7 @@ final class KnowledgePortableRestorePreview {
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
             final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
-            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, false);
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, false, () -> true);
         }
     }
 
@@ -61,25 +61,30 @@ final class KnowledgePortableRestorePreview {
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
             final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
-            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, true);
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, true, () -> true);
         }
     }
 
     private static KnowledgePortableRestorePreview inspectLocked(final Context context,
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
-            final String confirmedRootKey, final long expectedEpoch, final boolean pending) throws IOException, JSONException {
+            final String confirmedRootKey, final long expectedEpoch, final boolean pending,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
+        final KnowledgeWorkspaceOperations.Access live = () -> access != null && access.allowed()
+                && KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
+                && !AppLockManager.needsAuthentication(context);
         requireAccess(context, expectedEpoch);
+        KnowledgeWorkspaceOperations.requireReadAccess(live);
         final File root = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
-        final KnowledgePortableWorkspacePlan plan = pending
-                ? KnowledgePortableWorkspacePlan.inspectPending(
-                        verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch)
-                : KnowledgePortableWorkspacePlan.inspect(
-                        verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch);
-        final String text = KnowledgePortableJournalText.read(verified, plan.journalSha256);
+        final KnowledgePortableWorkspacePlan plan = KnowledgePortableWorkspacePlan.inspectMode(
+                verified, context.getNoBackupFilesDir(), root, confirmedRootKey, expectedEpoch, pending, live);
+        final String text = KnowledgePortableJournalText.read(verified, plan.journalSha256, live);
         requireAccess(context, expectedEpoch);
+        final String manifest = KnowledgePortableSourceReport.manifest(verified, live);
+        KnowledgeWorkspaceOperations.requireReadAccess(live);
         final JSONObject result = KnowledgePythonBridge.portableJournalValidate(context,
-                text, plan.journalSha256, KnowledgePortableSourceReport.manifest(verified));
+                text, plan.journalSha256, manifest);
+        KnowledgeWorkspaceOperations.requireReadAccess(live);
         final String head = result.getString("head");
         final int count = result.getInt("count");
         final KnowledgePortableSourceReport sources = KnowledgePortableSourceReport.parse(result);
@@ -89,15 +94,14 @@ final class KnowledgePortableRestorePreview {
             throw new IOException("Invalid portable journal validation response");
         }
         final KnowledgePortableNotebookPlan notebook = KnowledgePortableNotebookPlan.inspect(
-                verified, root, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
-                        && !AppLockManager.needsAuthentication(context));
+                verified, root, live);
         final KnowledgePortablePrivatePlan privateData = KnowledgePortablePrivatePlan.inspect(
-                context, verified, root, () -> KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)
-                        && !AppLockManager.needsAuthentication(context));
+                context, verified, root, live);
         final File current = KnowledgePortableSafRoot.requireSelectedRoot(context, destination,
                 AppSettings.get(context).getNotebookDirectory());
-        plan.recheck(verified, context.getNoBackupFilesDir(), current);
+        plan.recheck(verified, context.getNoBackupFilesDir(), current, live);
         requireAccess(context, expectedEpoch);
+        KnowledgeWorkspaceOperations.requireReadAccess(live);
         return new KnowledgePortableRestorePreview(confirmedRootKey, plan, head, count, expectedEpoch, notebook, privateData, sources, pending);
     }
 
@@ -108,10 +112,19 @@ final class KnowledgePortableRestorePreview {
 
     void recheck(final Context context, final KnowledgeMigrationPackage.Verified verified,
             final Uri destination) throws IOException, JSONException {
-        final KnowledgePortableRestorePreview current = pending
-                ? inspectPending(context, verified, destination, rootKey, selectionEpoch)
-                : inspect(context, verified, destination, rootKey, selectionEpoch);
-        requireSame(current, missingJournal);
+        recheck(context, verified, destination, () -> true);
+    }
+
+    void recheck(final Context context, final KnowledgeMigrationPackage.Verified verified,
+            final Uri destination, final KnowledgeWorkspaceOperations.Access access)
+            throws IOException, JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            final KnowledgePortableRestorePreview current = inspectLocked(context, verified,
+                    destination, rootKey, selectionEpoch, pending, access);
+            requireSame(current, missingJournal);
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+        }
     }
 
     /** Only the explicitly repaired journal state may change. */

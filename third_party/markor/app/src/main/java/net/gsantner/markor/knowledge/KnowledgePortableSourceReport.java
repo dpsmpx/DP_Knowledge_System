@@ -23,14 +23,22 @@ final class KnowledgePortableSourceReport {
 
     static String manifest(final KnowledgeMigrationPackage.Verified verified)
             throws JSONException, IOException {
+        return manifest(verified, () -> true);
+    }
+
+    static String manifest(final KnowledgeMigrationPackage.Verified verified,
+            final KnowledgeWorkspaceOperations.Access access) throws JSONException, IOException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         final JSONArray manifest = new JSONArray();
         for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
-            if (Thread.currentThread().isInterrupted()) throw new IOException("Source preflight cancelled");
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             if (!entry.path.startsWith("notebook/")) continue;
             manifest.put(new JSONObject().put("path", entry.path.substring("notebook/".length()))
                     .put("sha256", entry.sha256));
         }
-        return manifest.toString();
+        final String text = manifest.toString();
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
+        return text;
     }
 
     static KnowledgePortableSourceReport parse(final JSONObject result) throws JSONException, IOException {

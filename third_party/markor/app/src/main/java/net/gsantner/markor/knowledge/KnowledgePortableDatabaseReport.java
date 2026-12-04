@@ -71,7 +71,7 @@ final class KnowledgePortableDatabaseReport {
             throws IOException, JSONException {
         requirePending(context, destination, preview, live);
         KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
-        preview.recheck(context, verified, destination);
+        preview.recheck(context, verified, destination, live);
         requirePending(context, destination, preview, live);
     }
 
