@@ -40,3 +40,30 @@ class PortableSettingsPlanTests(unittest.TestCase):
             if end:
                 section = section.split(end, 1)[0]
             self.assertIn("clearPortableSettingsKey();", section)
+
+    def test_password_cancel_and_back_have_same_navigation(self):
+        code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        password = code.split("final Runnable cancelled)", 1)[1].split("private void export(", 1)[0]
+        self.assertIn("setNegativeButton(android.R.string.cancel, (d, w) ->", password)
+        self.assertIn("dialog.setOnCancelListener", password)
+        self.assertEqual(2, password.count("if (cancelled != null) cancelled.run();"))
+        preview = code.split("private void requestPortableSettingsPreview(", 1)[1].split("private void clearPortableSettingsKey()", 1)[0]
+        self.assertIn("KnowledgePortableSettingsLabels.label(this, e.getKey())", preview)
+        self.assertIn("KnowledgePortableSettingsLabels.value(this, e.getKey(), item.incoming)", preview)
+        self.assertNotIn(".append(e.getKey())", preview)
+
+    def test_all_allowlisted_settings_have_localized_labels(self):
+        import re
+        import xml.etree.ElementTree as ET
+        policy = (JAVA / "KnowledgePortableRestorePolicy.java").read_text()
+        labels = (JAVA / "KnowledgePortableSettingsLabels.java").read_text()
+        keys = set(re.findall(r'case "(pref_key__[^"]+)":', policy))
+        pairs = dict(re.findall(r'case "(pref_key__[^"]+)": id = R.string.(knowledge_restore_label_\w+);', labels))
+        self.assertEqual(keys, set(pairs))
+        resources = JAVA.parents[4] / "res"
+        for folder in ("values", "values-ru"):
+            root = ET.parse(resources / folder / "knowledge_strings.xml").getroot()
+            names = {node.attrib.get("name") for node in root}
+            self.assertTrue(set(pairs.values()).issubset(names))
+            self.assertTrue({"knowledge_restore_value_on", "knowledge_restore_value_off",
+                             "knowledge_restore_value_same_editor", "knowledge_restore_value_percent"}.issubset(names))

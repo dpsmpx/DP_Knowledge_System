@@ -323,6 +323,11 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
     private interface KeyAction { void run(char[] key); }
 
     private AlertDialog requestPassword(final boolean confirmation, final KeyAction action) {
+        return requestPassword(confirmation, action, null);
+    }
+
+    private AlertDialog requestPassword(final boolean confirmation, final KeyAction action,
+            final Runnable cancelled) {
         final EditText password = new EditText(this);
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         password.setHint("Пароль миграции (от 5 символов)");
@@ -341,8 +346,13 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                         + "пакета, но не скрывает открытые файлы внутри ZIP. "
                         + "Пароль приватного блокнота остаётся отдельным.")
                 .setView(fields)
-                .setNegativeButton(android.R.string.cancel, null)
+                .setNegativeButton(android.R.string.cancel, (d, w) -> {
+                    if (cancelled != null) cancelled.run();
+                })
                 .setPositiveButton("Продолжить", null).create();
+        dialog.setOnCancelListener(d -> {
+            if (cancelled != null) cancelled.run();
+        });
         dialog.setOnDismissListener(d -> {
             password.getText().clear();
             repeat.getText().clear();
@@ -681,8 +691,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                     showPortableSettingsPreview(stage, destination, completed, request, plan);
                 }
             }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_settings_preview_failed));
-        });
-        ownerDialog.setOnCancelListener(dialog -> {
+        }, () -> {
             if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
         });
     }
@@ -696,17 +705,22 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         for (java.util.Map.Entry<String, KnowledgePortableSettingsPlan.Item> e : plan.items.entrySet()) {
             final KnowledgePortableSettingsPlan.Item item = e.getValue();
             if (item.status == KnowledgePortableSettingsPlan.Status.IDENTICAL) continue;
-            detail.append("\n\n").append(e.getKey()).append("\n")
+            detail.append("\n\n").append(KnowledgePortableSettingsLabels.label(this, e.getKey())).append("\n")
                     .append(item.status == KnowledgePortableSettingsPlan.Status.MISSING
-                            ? getString(R.string.knowledge_portable_settings_unset) : String.valueOf(item.local))
-                    .append(" → ").append(String.valueOf(item.incoming));
+                            ? getString(R.string.knowledge_portable_settings_unset)
+                            : KnowledgePortableSettingsLabels.value(this, e.getKey(), item.local))
+                    .append(" → ").append(KnowledgePortableSettingsLabels.value(this, e.getKey(), item.incoming));
         }
         ownerDialog = new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_portable_settings_preview_action)
                 .setMessage(detail.toString())
                 .setPositiveButton(android.R.string.ok, (dialog, which) ->
                         showPortableFinish(stage, destination, completed, request))
-                .setOnCancelListener(dialog -> releaseStage())
+                .setOnCancelListener(dialog -> {
+                    if (portableCurrent(stage, request, completed.selectionEpoch)) {
+                        showPortableFinish(stage, destination, completed, request);
+                    }
+                })
                 .show();
     }
 

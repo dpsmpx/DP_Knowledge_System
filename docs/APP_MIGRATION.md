@@ -295,3 +295,12 @@ pending dialog отдельной кнопкой. Повторный парол�
 следующим этапом. При отказе проверки stage освобождается, marker остаётся.
 Активация без DB/settings по-прежнему отдельна. Запись настроек не подключена;
 аудит raw writers ограничен проверенными классами, device QA не проводилась.
+
+Срез 6c.3b.2b.4c.5d.2: локализованные RU/EN названия всех 20 allowlisted
+UI ключей, bool on/off, цвет ARGB, line spacing проценты и view font -1
+как editor. Cancel кнопка и системный Back/outside у повторного пароля
+возвращают к completed pending dialog только при текущем foreground/request/epoch;
+программный dismiss при pause не запускает cancel callback. Back из delta
+также возвращает к activation dialog. Static coverage allowlist/resources и
+cancel routes. Не меняет allowlist, не применяет настройки, индивидуальный
+выбор и физическая QA ещё впереди.
