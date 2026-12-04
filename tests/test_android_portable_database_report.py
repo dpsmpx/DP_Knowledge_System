@@ -1,0 +1,23 @@
+"""Database report is a bounded count-only diagnostic, not installation."""
+from pathlib import Path
+import unittest
+
+JAVA = Path(__file__).resolve().parents[1] / "third_party/markor/app/src/main/java/net/gsantner/markor/knowledge"
+
+
+class PortableDatabaseReportTests(unittest.TestCase):
+    def test_bounded_report_and_explicit_ui(self):
+        code = (JAVA / "KnowledgePortableDatabaseReport.java").read_text()
+        for fragment in ("MAX_FAMILIES = 4", "remaining -= bytes", "preview.recheck(",
+                         "KnowledgePortableRestoreFiles.requireMarker(", "KnowledgePortableDatabaseOffline.check(",
+                         "KnowledgePortableWalRecovery.check(", "guard(access)", "REBUILD_DERIVED"):
+            self.assertIn(fragment, code)
+        for forbidden in ("portableRestoreCoordinatedFinish(", ".target", "renameTo(", "getMessage()"):
+            self.assertNotIn(forbidden, code)
+        ui = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        section = ui.split("private void confirmPortableDatabaseDiagnostics(", 1)[1].split(
+            "private void requestPortableSettingsPreview(", 1)[0]
+        self.assertIn("knowledge_portable_database_diagnose_confirm", section)
+        self.assertIn("KnowledgePortableDatabaseReport.inspect(", section)
+        self.assertIn("() -> ownerCurrent(request, epoch)", section)
+        self.assertNotIn("KnowledgePortableRestoreFinish.finish(", section)

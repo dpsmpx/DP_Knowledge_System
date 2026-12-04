@@ -661,12 +661,66 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_portable_finish_ready)
                 .setMessage(detail)
                 .setNegativeButton(R.string.knowledge_portable_finish_later, (d, w) -> releaseStage())
-                .setNeutralButton(R.string.knowledge_portable_settings_preview_action,
-                        (d, w) -> requestPortableSettingsPreview(stage, destination, completed, request))
+                .setNeutralButton(completed.privateData.databaseFiles == 0
+                                ? R.string.knowledge_portable_settings_preview_action
+                                : R.string.knowledge_portable_database_options,
+                        (d, w) -> showPortableOptions(stage, destination, completed, request))
                 .setOnCancelListener(d -> releaseStage())
                 .setPositiveButton(R.string.knowledge_portable_finish_action,
                         (d, w) -> finishPortable(stage, destination, completed, request))
                 .show();
+    }
+
+    private void showPortableOptions(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final KnowledgePortableRestorePreview completed, final int request) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        if (completed.privateData.databaseFiles == 0) {
+            requestPortableSettingsPreview(stage, destination, completed, request);
+            return;
+        }
+        final Runnable back = () -> {
+            if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
+        };
+        ownerDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_database_options)
+                .setItems(new String[]{getString(R.string.knowledge_portable_settings_preview_action),
+                        getString(R.string.knowledge_portable_database_diagnose)}, (di, which) -> {
+                    if (!portableCurrent(stage, request, epoch)) return;
+                    if (which == 0) requestPortableSettingsPreview(stage, destination, completed, request);
+                    else confirmPortableDatabaseDiagnostics(stage, destination, completed, request);
+                })
+                .setNegativeButton(android.R.string.cancel, (di, which) -> back.run())
+                .setOnCancelListener(di -> back.run()).show();
+    }
+
+    private void confirmPortableDatabaseDiagnostics(final KnowledgeMigrationPackage.Verified stage,
+            final Uri destination, final KnowledgePortableRestorePreview completed, final int request) {
+        final long epoch = completed.selectionEpoch;
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        final Runnable back = () -> {
+            if (portableCurrent(stage, request, epoch)) showPortableFinish(stage, destination, completed, request);
+        };
+        ownerDialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_portable_database_diagnose)
+                .setMessage(R.string.knowledge_portable_database_diagnose_confirm)
+                .setNegativeButton(android.R.string.cancel, (di, which) -> back.run())
+                .setOnCancelListener(di -> back.run())
+                .setPositiveButton(R.string.knowledge_portable_database_diagnose, (di, which) -> {
+                    if (busy || !portableCurrent(stage, request, epoch)) return;
+                    execute(getString(R.string.knowledge_portable_checking), () ->
+                            KnowledgePortableDatabaseReport.inspect(this, stage, destination, completed,
+                                    () -> ownerCurrent(request, epoch)), report -> {
+                        if (!portableCurrent(stage, request, epoch)) return;
+                        ownerDialog = new AlertDialog.Builder(this)
+                                .setTitle(R.string.knowledge_portable_database_diagnose)
+                                .setMessage(getString(R.string.knowledge_portable_database_diagnose_result,
+                                        report.passed, report.failed, report.unsupported, report.budget, report.derived))
+                                .setPositiveButton(android.R.string.ok, (dialog, button) -> back.run())
+                                .setOnCancelListener(dialog -> back.run()).show();
+                    }, failure -> portableFailure(stage, request, epoch,
+                            R.string.knowledge_portable_database_diagnose_failed));
+                }).show();
     }
 
     private void requestPortableSettingsPreview(final KnowledgeMigrationPackage.Verified stage,

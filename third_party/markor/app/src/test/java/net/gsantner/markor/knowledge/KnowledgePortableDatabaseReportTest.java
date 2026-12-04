@@ -1,0 +1,65 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import org.junit.Test;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import static org.junit.Assert.*;
+
+public class KnowledgePortableDatabaseReportTest {
+    private final List<KnowledgeMigrationPackage.Entry> entries = new ArrayList<>();
+    private final List<KnowledgePortableDatabasePlan.Family> families = new ArrayList<>();
+
+    private void add(String base, long bytes, KnowledgePortableDatabasePlan.Status status, String... suffixes) {
+        List<String> paths = new ArrayList<>();
+        for (String suffix : suffixes) {
+            String path = base + suffix;
+            paths.add(path);
+            entries.add(new KnowledgeMigrationPackage.Entry(path, "open", bytes,
+                    new String(new char[64]).replace((char) 0, 'a')));
+        }
+        families.add(new KnowledgePortableDatabasePlan.Family(base, paths, status));
+    }
+
+    private KnowledgePortableDatabaseReport run(KnowledgeWorkspaceOperations.Access access,
+            KnowledgePortableDatabaseReport.Diagnostic check) throws IOException {
+        return KnowledgePortableDatabaseReport.summarize(new KnowledgeMigrationPackage.Verified(
+                new File("unused"), entries, 0, KnowledgeMigrationPackage.WORKSPACE_FORMAT), families, access, check);
+    }
+
+    @Test public void countsRefusalsUnsupportedAndBudgetWithoutAuthorizingInstall() throws Exception {
+        for (int i = 0; i < 5; i++)
+            add("files/db" + i, 512, KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED, "");
+        add("databases/large.db", KnowledgePortableDatabaseOffline.MAX_BYTES,
+                KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED, "");
+        add("files/rollback", 512, KnowledgePortableDatabasePlan.Status.RECOVERY_REQUIRED, "", "-journal");
+        add("nobackup/knowledge_index_v1.sqlite", 512, KnowledgePortableDatabasePlan.Status.DERIVED, "");
+        int[] calls = {0};
+        KnowledgePortableDatabaseReport report = run(() -> true, family -> {
+            calls[0]++;
+            if (calls[0] == 2) throw new IOException("synthetic refusal");
+            return calls[0] != 3;
+        });
+        assertEquals(4, calls[0]); assertEquals(2, report.passed); assertEquals(2, report.failed);
+        assertEquals(2, report.budget); assertEquals(1, report.unsupported); assertEquals(1, report.derived);
+    }
+
+    @Test public void walCountsAllFamilyBytesAndCancellationAborts() throws Exception {
+        add("files/large", KnowledgePortableDatabaseOffline.MAX_BYTES / 2 + 1,
+                KnowledgePortableDatabasePlan.Status.RECOVERY_REQUIRED, "", "-wal");
+        add("files/small", 512, KnowledgePortableDatabasePlan.Status.RECOVERY_REQUIRED, "", "-wal", "-shm");
+        KnowledgePortableDatabaseReport report = run(() -> true, family -> {
+            assertEquals("files/small", family.base);
+            return true;
+        });
+        assertEquals(1, report.passed); assertEquals(1, report.budget);
+        final boolean[] allowed = {true};
+        try {
+            run(() -> allowed[0], family -> { allowed[0] = false; throw new IOException("cancelled"); });
+            fail("Expired report accepted");
+        } catch (IOException expected) { }
+    }
+}

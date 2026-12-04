@@ -392,3 +392,16 @@ REBUILD_DERIVED для exact index family, DEFER_UNREGISTERED для остал�
 Не утверждается exhaustive audit всех зависимостей. Нет доверенного
 persistent DB schema contract; разрешение установки не добавлено.
 JVM fingerprint/policy tests и static guard; native device QA остаётся.
+
+Срез 6c.3b.2b.4c.6c.2: count-only bounded database diagnostics report,
+max 4 attempted families / 128 MiB aggregate archive bytes (including SHM),
+standalone and exact WAL route, unsupported/failed/budget/derived separately.
+One pending preview recheck before/after, workspace/epoch/app-lock and marker,
+no install approval, no raw names/errors/DDL in result. UI completed pending
+neutral action Settings and databases (only when DB files exist), explicit
+confirmation, worker report, guarded navigation back to activation. Original
+settings action retained when no DB files. Diagnostics may reject valid WAL
+or unknown schemas; no registration of trusted persistent DB contract,
+all database payloads remain deferred. Budget skips are not pagination;
+rerunning same report uses same order. JVM count/budget/cancel tests and
+static UI guard; device QA still needed.

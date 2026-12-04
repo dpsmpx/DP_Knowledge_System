@@ -109,7 +109,7 @@ final class KnowledgePortableWalRecovery {
         if (!created) throw new IOException("WAL diagnostic copy already exists");
     }
 
-    private static boolean recoverNative(File copy, KnowledgePortableWalPlan.Result expected) throws IOException {
+    static boolean recoverNative(File copy, KnowledgePortableWalPlan.Result expected) throws IOException {
         // Explicit WAL mode, no automatic corruption deletion. If Android has
         // checkpointed or ignored frames before our query, fail closed.
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,

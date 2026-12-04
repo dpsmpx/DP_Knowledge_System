@@ -1215,4 +1215,9 @@
     <string name="knowledge_portable_settings_apply_done">Verified %1$d applied settings. The workspace is still blocked until separate activation. Other settings and databases were not applied by this operation.</string>
     <string name="knowledge_portable_settings_apply_failed">Settings operation failed or expired. Changes may already have been saved. Reopen the package and compare current settings before retrying. Workspace activation remains separate.</string>
     <string name="knowledge_portable_database_report">Database groups: rebuildable %1$d; orphan sidecars %2$d; recovery required %3$d; unknown or malformed %4$d; offline check required %5$d. Headers alone do not prove consistency. No database is installed.</string>
+    <string name="knowledge_portable_database_options">Settings and databases</string>
+    <string name="knowledge_portable_database_diagnose">Check archived databases</string>
+    <string name="knowledge_portable_database_diagnose_confirm">Check up to four SQLite families and 128 MiB of archived database data on temporary private copies. WAL may be checkpointed on copies only. Nothing is installed or activated. Unknown schemas remain deferred.</string>
+    <string name="knowledge_portable_database_diagnose_result">Database families: passed diagnostics %1$d; refused or failed %2$d; unsupported %3$d; skipped by limits %4$d; derived %5$d. Passing does not establish schema compatibility or permit installation. All database payloads remain deferred.</string>
+    <string name="knowledge_portable_database_diagnose_failed">Database diagnostics interrupted or expired. No databases were installed. Reopen the original package to inspect again.</string>
 </resources>

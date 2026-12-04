@@ -1,0 +1,118 @@
+/* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
+package net.gsantner.markor.knowledge;
+
+import android.content.Context;
+import android.net.Uri;
+import java.io.File;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import org.json.JSONException;
+
+/** Count-only, bounded diagnostic. Passing is never an install authorization. */
+final class KnowledgePortableDatabaseReport {
+    static final int MAX_FAMILIES = 4;
+    interface Diagnostic {
+        boolean check(KnowledgePortableDatabasePlan.Family family) throws IOException;
+    }
+    final int passed, failed, unsupported, budget, derived;
+    private KnowledgePortableDatabaseReport(int p, int f, int u, int b, int d) {
+        passed = p; failed = f; unsupported = u; budget = b; derived = d;
+    }
+
+    static KnowledgePortableDatabaseReport inspect(Context context, KnowledgeMigrationPackage.Verified verified,
+            Uri destination, KnowledgePortableRestorePreview preview, KnowledgeWorkspaceOperations.Access access)
+            throws IOException, JSONException {
+        if (preview == null || !preview.pending || preview.missingJournal
+                || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified)))
+            throw new IOException("Completed pending restore required");
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            final KnowledgeWorkspaceOperations.Access live = () -> access != null && access.allowed()
+                    && KnowledgeWorkspaceOperations.isSelectionCurrent(preview.selectionEpoch)
+                    && !net.gsantner.markor.activity.AppLockManager.needsAuthentication(context);
+            KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
+            KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
+            preview.recheck(context, verified, destination);
+            final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
+            final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
+            if (!preview.workspace.equals(workspace.getAbsolutePath())) throw new IOException("Restore route changed");
+            final File marker = new File(workspace.getParentFile(), workspace.getName()
+                    + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+            KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
+            final File cache = context.getCacheDir().getCanonicalFile();
+            final KnowledgePortableDatabaseReport report = summarize(verified, preview.privateData.databasePlan.families,
+                    live, family -> {
+                        KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
+                        KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
+                        if (family.status == KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED) {
+                            return KnowledgePortableDatabaseOffline.check(verified, family, cache, live,
+                                    KnowledgePortableDatabaseOffline::integrityAndSchemaOk, null);
+                        }
+                        return KnowledgePortableWalRecovery.check(verified, family, cache, live,
+                                KnowledgePortableWalRecovery::recoverNative, null);
+                    });
+            // A refused diagnostic may reflect changed staging, not just unsupported SQLite.
+            // Revalidate the complete pending preview before exposing any report.
+            preview.recheck(context, verified, destination);
+            KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
+            KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
+            return report;
+        }
+    }
+
+    static KnowledgePortableDatabaseReport summarize(KnowledgeMigrationPackage.Verified verified,
+            java.util.List<KnowledgePortableDatabasePlan.Family> families,
+            KnowledgeWorkspaceOperations.Access access, Diagnostic diagnostic) throws IOException {
+        guard(access);
+        if (verified == null || families == null || diagnostic == null
+                || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format))
+            throw new IOException("Authenticated database diagnostic required");
+        final Map<String, Long> sizes = new HashMap<>();
+        for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            guard(access);
+            if (entry.bytes < 0 || sizes.put(entry.path, entry.bytes) != null)
+                throw new IOException("Invalid database payload inventory");
+        }
+        int p = 0, f = 0, u = 0, b = 0, d = 0, attempts = 0;
+        long remaining = KnowledgePortableDatabaseOffline.MAX_BYTES;
+        for (KnowledgePortableDatabasePlan.Family family : families) {
+            guard(access);
+            if (family.status == KnowledgePortableDatabasePlan.Status.DERIVED
+                    || KnowledgePortableDatabaseSchema.installPolicy(family.base)
+                        == KnowledgePortableDatabaseSchema.InstallPolicy.REBUILD_DERIVED) {
+                d++; continue;
+            }
+            final boolean standalone = family.status == KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED;
+            final boolean wal = family.status == KnowledgePortableDatabasePlan.Status.RECOVERY_REQUIRED
+                    && family.paths.contains(family.base) && family.paths.contains(family.base + "-wal")
+                    && !family.paths.contains(family.base + "-journal");
+            if (!standalone && !wal) { u++; continue; }
+            long bytes = 0;
+            boolean over = false;
+            for (String path : family.paths) {
+                final Long size = sizes.get(path);
+                if (size == null) throw new IOException("Database family inventory changed");
+                if (size > remaining - bytes) { over = true; break; }
+                bytes += size;
+            }
+            if (over || attempts >= MAX_FAMILIES) { b++; continue; }
+            remaining -= bytes;
+            attempts++;
+            try {
+                if (diagnostic.check(family)) p++; else f++;
+            } catch (IOException refused) {
+                // Never expose SQLite exceptions or archived paths. Cancellation
+                // is not a family verdict; abort the entire report.
+                guard(access);
+                f++;
+            }
+            guard(access);
+        }
+        return new KnowledgePortableDatabaseReport(p, f, u, b, d);
+    }
+
+    private static void guard(KnowledgeWorkspaceOperations.Access access) throws IOException {
+        if (Thread.currentThread().isInterrupted() || access == null || !access.allowed())
+            throw new IOException("Database diagnostics cancelled");
+    }
+}
