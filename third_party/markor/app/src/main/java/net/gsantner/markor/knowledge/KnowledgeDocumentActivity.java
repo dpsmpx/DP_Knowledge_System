@@ -873,6 +873,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 .setText(R.string.knowledge_editor_context_loading);
         ((LinearLayout) findViewById(R.id.knowledge_editor_context_records)).removeAllViews();
         ((LinearLayout) findViewById(R.id.knowledge_editor_context_relations_list)).removeAllViews();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_evidence_list)).removeAllViews();
         ((TextView) findViewById(R.id.knowledge_editor_context_warning))
                 .setText(R.string.knowledge_editor_context_disclaimer);
         knowledgeWorker.submit(() -> {
@@ -969,16 +970,20 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                     view -> showContextRelation(item, label, selectedVault,
                             context.optString("path")));
         }
+        if (relationCount == 0) {
+            addContextEmpty(related, R.string.knowledge_editor_context_empty_relations);
+        }
+
+        final LinearLayout evidence = findViewById(R.id.knowledge_editor_context_evidence_list);
         final int evidenceCount = evidenceGroups == null ? 0 : evidenceGroups.length();
         for (int i = 0; i < evidenceCount; i++) {
             final JSONObject group = evidenceGroups.optJSONObject(i);
             if (group == null) continue;
-            addContextRow(related, getString(R.string.knowledge_evidence_title) + " · "
-                            + KnowledgeRelationPresentation.evidenceSummary(this, group),
+            addContextRow(evidence, KnowledgeRelationPresentation.evidenceSummary(this, group),
                     view -> showContextEvidence(group, selectedVault, context.optString("path")));
         }
-        if (relationCount == 0 && evidenceCount == 0) {
-            addContextEmpty(related, R.string.knowledge_editor_context_empty_relations);
+        if (evidenceCount == 0) {
+            addContextEmpty(evidence, R.string.knowledge_editor_context_empty_evidence);
         }
 
         final StringBuilder warnings = new StringBuilder(
@@ -1919,6 +1924,11 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         dockContextStale = true;
         dockInitAttempts = 0;
         resetDockNavigation();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_records)).removeAllViews();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_relations_list)).removeAllViews();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_evidence_list)).removeAllViews();
+        ((TextView) findViewById(R.id.knowledge_editor_context_warning))
+                .setText(R.string.knowledge_editor_context_disclaimer);
         ((TextView) findViewById(R.id.knowledge_editor_context_summary))
                 .setText(R.string.knowledge_editor_dock_initial);
         super.onStop();

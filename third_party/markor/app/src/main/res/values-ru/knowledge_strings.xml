@@ -671,6 +671,7 @@
     <string name="knowledge_editor_context_accepted">Принятые знания и утверждения пользователя</string>
     <string name="knowledge_editor_context_relations">Неподтверждённые предположения о связях</string>
     <string name="knowledge_editor_context_empty_records">Для заметки нет связанных принятых записей журнала. Это не значит, что заметка неважна.</string>
+    <string name="knowledge_editor_context_empty_evidence">Нет доступных актуальных групп свидетельств из индекса. Это не устанавливает истинность или ложность утверждения.</string>
     <string name="knowledge_editor_context_empty_relations">Нет доступных актуальных кандидатов межзаметочных связей.</string>
     <string name="knowledge_editor_context_disclaimer">Снимок только для чтения. Утверждения, гипотезы и подтверждённые факты имеют разный статус. Возможные связи и конфликты не считаются доказанными. После правки обновите панель.</string>
     <string name="knowledge_editor_context_unsaved">В редакторе несохранённые правки: контекст относится к сохранённому файлу, а не к текущему буферу.</string>

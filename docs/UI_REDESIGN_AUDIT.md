@@ -1030,3 +1030,26 @@ buttons, no new Activity, no changes to migration formats or update transport.
 Regular legacy/private-notebook setup callers keep their data shortcuts for
 reachability. Added structural checks for mode selection and direct routes.
 This is not device or accessibility acceptance; no main merge or release.
+
+
+## R4 — Editor evidence grouping and route matrix (2026-12-04)
+
+The persistent editor overview uses distinct accessible headings for accepted
+journal records, unapproved cross-note suggestions and indexed evidence groups.
+A group is not an accepted fact. Separate empty states avoid implying absence
+of relations when only evidence exists (or vice versa). All three sections
+clear on refresh and stop; the old warning text resets on stop. No extra
+button or modal; the current bounded phone/tablet scroll, source checks,
+inline detail history and evidence comparison remain unchanged.
+
+| Scenario | Source-level regression | Physical acceptance |
+|---|---|---|
+| Library → search / relations / books | test_android_ui_redesign, test_android_ux_resources | NOT RUN |
+| Decisions → list / batch / specialized review / evidence | same + editor context and evidence tests | NOT RUN |
+| Processes → analysis / index / QA / cancellation | same + unified QA runner tests | NOT RUN |
+| Settings → privacy / editor / models / automation / data / update | same + test_android_app_lock | NOT RUN |
+| Editor → edit / preview / save / tools / context / relation / evidence | same + test_android_editor_context, test_android_editor_evidence | NOT RUN |
+
+Matrix describes source-level coverage, not end-to-end execution. New CI
+pending; preserve all device acceptance and release gates. After green CI,
+move to R5 instead of indefinitely polishing this surface.

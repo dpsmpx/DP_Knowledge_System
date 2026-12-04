@@ -671,6 +671,7 @@
     <string name="knowledge_editor_context_accepted">Accepted knowledge and user claims</string>
     <string name="knowledge_editor_context_relations">Unapproved cross-note suggestions</string>
     <string name="knowledge_editor_context_empty_records">No accepted journal records linked to this note. This is not proof the note is unimportant.</string>
+    <string name="knowledge_editor_context_empty_evidence">No current indexed evidence groups are available. This does not establish that the claim is true or false.</string>
     <string name="knowledge_editor_context_empty_relations">No current indexed candidate relations are available.</string>
     <string name="knowledge_editor_context_disclaimer">Read-only snapshot. User claims, hypotheses and confirmed facts have different authority. Candidate links and apparent conflicts are not proven relationships. Refresh this panel after editing.</string>
     <string name="knowledge_editor_context_unsaved">Unsaved editor changes: context describes the saved file, not the current buffer.</string>

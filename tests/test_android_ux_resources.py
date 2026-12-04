@@ -2047,6 +2047,40 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                          "knowledge_editor_context_conflict"):
                 self.assertIn(name, names)
 
+    def test_editor_dock_separates_evidence_relations_and_journal_rows(self):
+        shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
+        list_scroll = next(e for e in shell.iter()
+                           if e.get(ANDROID + "id") == "@+id/knowledge_editor_context_list_scroll")
+        sections = ("knowledge_editor_context_records",
+                    "knowledge_editor_context_relations_list",
+                    "knowledge_editor_context_evidence_list")
+        ordered = [e.get(ANDROID + "id", "").removeprefix("@+id/")
+                   for e in list_scroll.iter()]
+        for name in sections:
+            self.assertEqual(1, ordered.count(name))
+        self.assertEqual(sorted(ordered.index(name) for name in sections),
+                         [ordered.index(name) for name in sections])
+        headings = {e.get(ANDROID + "text") for e in list_scroll.iter()
+                    if e.get(ANDROID + "accessibilityHeading") == "true"}
+        self.assertIn("@string/knowledge_evidence_title", headings)
+        java = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
+        render = java.split("private void renderKnowledgeContext(", 1)[1].split(
+            "private void appendContextWarning(", 1)[0]
+        self.assertIn("addContextRow(accepted,", render)
+        self.assertIn("addContextRow(related,", render)
+        self.assertIn("addContextRow(evidence,", render)
+        self.assertIn("showContextEvidence(group, selectedVault, context.optString", render)
+        self.assertIn("if (relationCount == 0)", render)
+        self.assertIn("if (evidenceCount == 0)", render)
+        for signature in ("private void refreshKnowledgeContext()", "protected void onStop()"):
+            body = java.split(signature, 1)[1].split("\n    private ", 1)[0] if signature.startswith("private") else java.split(signature, 1)[1].split("\n    @Override", 1)[0]
+            for name in sections:
+                self.assertIn("findViewById(R.id." + name + ")).removeAllViews()", body)
+        for locale in ("values", "values-ru"):
+            names = {e.get("name") for e in ET.parse(
+                ROOT / f"res/{locale}/knowledge_strings.xml").getroot()}
+            self.assertIn("knowledge_editor_context_empty_evidence", names)
+
     def test_editor_persistent_dock_expands_and_navigates_inline_with_stale_guard(self):
         shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
         ids = [x.get(ANDROID + "id", "") for x in shell.iter()]

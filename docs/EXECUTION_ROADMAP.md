@@ -196,3 +196,23 @@ that map with their exact Intent destinations; retain strict equality, unique
 ownership, 48dp target and existing handler/budget checks. No production
 change or test suppression. Android CI 47352390032 status at correction:
 in_progress/pending. New HEAD CI pending. R4 continues after green CI.
+
+
+### R4 editor context and route acceptance checkpoint — 04.12.2026
+
+Corrected settings HEAD 9683065: [Python](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47352933316)
+and [Android](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47352933400)
+SUCCESS; device NOT RUN. The persistent editor dock now has three separate
+accessible headings and lists: journal records, unapproved candidate links,
+and indexed evidence groups, each with its own empty-state explanation.
+Existing evidence detail navigation, source identity and human review guards
+remain unchanged. Refresh and stop clear all three lists; stop also resets
+old warning text. One structural regression and EN/RU resources added.
+No extra primary button, no new worker, no change to journal/bridge/index.
+The route inventory covers existing four Hub destinations, direct settings
+transfer/migration/update, books/models/private notes, editor tools and
+specialized reviews through the prior redesign tests and this addition.
+New CI pending; device NOT RUN. If green, close R4 for this development pass
+and proceed R5; full accessibility/font/IME/rotation, UI visual acceptance,
+physical source navigation and remaining UI refinements stay in UI-41/UX-20
+and R8, not removed. No main merge or release.
