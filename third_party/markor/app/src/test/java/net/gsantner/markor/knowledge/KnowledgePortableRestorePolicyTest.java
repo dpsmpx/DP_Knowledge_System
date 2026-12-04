@@ -69,4 +69,82 @@ public class KnowledgePortableRestorePolicyTest {
             fail("Incompatible local type accepted");
         } catch (java.io.IOException expected) { }
     }
+
+    @Test public void applyOnlyExplicitChangedValuesAndRejectStaleState() throws Exception {
+        final String json = "{\"format\":\"dpks-preferences-v1\",\"groups\":{\"app\":{"
+                + "\"pref_key__editor_font_size\":{\"type\":\"int\",\"value\":15},"
+                + "\"pref_key__enable_line_numbers\":{\"type\":\"bool\",\"value\":true},"
+                + "\"pref_key__notebook_directory\":{\"type\":\"string\",\"value\":\"remote\"}}}}";
+        final KnowledgeMigrationPreferences.Preview settings =
+                KnowledgeMigrationPreferences.validatePortable(json.getBytes(StandardCharsets.UTF_8));
+        final java.util.Map<String, Object> local = new java.util.HashMap<>();
+        local.put("pref_key__editor_font_size", 12);
+        local.put("pref_key__notebook_directory", "local");
+        final String sha = new String(new char[64]).replace('\0', 'a');
+        final KnowledgePortableSettingsPlan plan = KnowledgePortableSettingsPlan.compare(settings, local, sha);
+        final int[] commits = {0};
+        final KnowledgePortableSettingsApply.Store store = new KnowledgePortableSettingsApply.Store() {
+            @Override public java.util.Map<String, ?> snapshot() { return new java.util.HashMap<>(local); }
+            @Override public boolean commit(java.util.Map<String, Object> values) {
+                commits[0]++;
+                local.putAll(values);
+                return true;
+            }
+        };
+        try {
+            KnowledgePortableSettingsApply.applySelected(plan, java.util.Collections.singleton("pref_key__notebook_directory"), store, () -> {});
+            fail("Forbidden key accepted");
+        } catch (java.io.IOException expected) { }
+        try {
+            KnowledgePortableSettingsApply.applySelected(plan, java.util.Collections.singleton("pref_key__editor_font_size"), store, () -> { throw new java.io.IOException("locked"); });
+            fail("Revoked access accepted");
+        } catch (java.io.IOException expected) { }
+        assertEquals(0, commits[0]);
+        local.put("pref_key__editor_font_size", 13);
+        try {
+            KnowledgePortableSettingsApply.applySelected(plan, java.util.Collections.singleton("pref_key__editor_font_size"), store, () -> {});
+            fail("Stale settings accepted");
+        } catch (java.io.IOException expected) { }
+        assertEquals(0, commits[0]);
+        local.put("pref_key__editor_font_size", 12);
+        assertEquals(1, KnowledgePortableSettingsApply.applySelected(plan,
+                java.util.Collections.singleton("pref_key__editor_font_size"), store, () -> {}));
+        assertEquals(15, local.get("pref_key__editor_font_size"));
+        assertEquals("local", local.get("pref_key__notebook_directory"));
+        assertFalse(local.containsKey("pref_key__enable_line_numbers"));
+        assertEquals(1, commits[0]);
+        final KnowledgePortableSettingsPlan updated = KnowledgePortableSettingsPlan.compare(settings, local, sha);
+        try {
+            KnowledgePortableSettingsApply.selectedValues(updated, java.util.Collections.singleton("pref_key__editor_font_size"));
+            fail("Identical entry selected");
+        } catch (java.io.IOException expected) { }
+        assertEquals(1, KnowledgePortableSettingsApply.applySelected(updated,
+                java.util.Collections.singleton("pref_key__enable_line_numbers"), store, () -> {}));
+        assertEquals(true, local.get("pref_key__enable_line_numbers"));
+    }
+
+    @Test public void uncertainPreferenceCommitNeverRetries() throws Exception {
+        final String json = "{\"format\":\"dpks-preferences-v1\",\"groups\":{\"app\":{"
+                + "\"pref_key__editor_font_size\":{\"type\":\"int\",\"value\":15}}}}";
+        final KnowledgeMigrationPreferences.Preview settings =
+                KnowledgeMigrationPreferences.validatePortable(json.getBytes(StandardCharsets.UTF_8));
+        final java.util.Map<String, Object> local = new java.util.HashMap<>();
+        final KnowledgePortableSettingsPlan plan = KnowledgePortableSettingsPlan.compare(settings, local,
+                new String(new char[64]).replace('\0', 'a'));
+        final int[] commits = {0};
+        final KnowledgePortableSettingsApply.Store store = new KnowledgePortableSettingsApply.Store() {
+            @Override public java.util.Map<String, ?> snapshot() { return new java.util.HashMap<>(local); }
+            @Override public boolean commit(java.util.Map<String, Object> values) {
+                commits[0]++;
+                local.putAll(values);
+                return false;
+            }
+        };
+        try {
+            KnowledgePortableSettingsApply.applySelected(plan, java.util.Collections.singleton("pref_key__editor_font_size"), store, () -> {});
+            fail("Uncertain commit reported success");
+        } catch (java.io.IOException expected) { }
+        assertEquals(1, commits[0]);
+        assertEquals(15, local.get("pref_key__editor_font_size"));
+    }
 }

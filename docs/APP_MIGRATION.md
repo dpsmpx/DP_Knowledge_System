@@ -244,3 +244,14 @@ different; несовместимый локальный тип блокируе
 фиксирует значения, а не только счётчики. Не раскрывает остальные настройки
 в delta; password lifecycle остаётся обязанностью вызывающего. Пока без UI,
 записи preferences, изменения DB или активации; необходим отдельный commit gate.
+
+Срез 6c.3b.2b.4c.5b: отдельный worker-only settings commit gate. Требует
+явное подтверждение и непустой набор изменённых allowlisted boolean/int ключей;
+повторно аутентифицирует payload, сверяет весь прежний delta и локальный snapshot,
+root/epoch/access и pending marker. Записывает только выбранные ключи группы app
+одним синхронным SharedPreferences.commit и проверяет readback; marker остаётся.
+Неудачный commit или post-commit mismatch требуют нового осмотра, без retry/rollback.
+SharedPreferences не предоставляет CAS: внешние writers вне общего monitor и
+power-loss не покрыты; атомарности с journal activation нет. До подключения UI
+нужны проверка жизненного цикла пароля, явный выбор и координация writers.
+DB и активация не изменены. JVM synthetic и static regression.
