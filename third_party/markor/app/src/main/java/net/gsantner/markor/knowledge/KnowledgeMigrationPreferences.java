@@ -3,6 +3,7 @@ package net.gsantner.markor.knowledge;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -255,7 +256,7 @@ public final class KnowledgeMigrationPreferences {
                 if (DEVICE_ONLY.contains(name)) continue;
                 final SharedPreferences prefs = context.getSharedPreferences(name,
                         Context.MODE_PRIVATE);
-                final SharedPreferences.Editor editor = prefs.edit();
+                final SharedPreferences.Editor editor = GsPreferenceWriteBarrier.editor(prefs.edit());
                 final JSONObject items = preview.data.getJSONObject(name);
                 for (final java.util.Iterator<String> keys = items.keys(); keys.hasNext(); ) {
                     final String key = keys.next();

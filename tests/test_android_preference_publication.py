@@ -29,3 +29,15 @@ class PreferencePublicationTests(unittest.TestCase):
         self.assertIn("requireLocal(plan, store.snapshot(), values)", section)
         self.assertNotIn("KnowledgePortableSettingsPlan.inspect(", section)
         self.assertNotIn("KnowledgeWorkspaceOperations.LOCK", section)
+
+    def test_explicit_legacy_writers_use_same_publication_barrier(self):
+        for path, snippet in (
+                ("opoc/util/GsBackupUtils.java", "GsPreferenceWriteBarrier.editor(sp.edit())"),
+                ("markor/knowledge/KnowledgeMigrationPreferences.java", "GsPreferenceWriteBarrier.editor(prefs.edit())"),
+                ("markor/activity/SettingsActivity.java", "GsPreferenceWriteBarrier.editor(prefs.edit())"),
+                ("opoc/model/GsSharedPreferencesPropertyBackend.java", "GsPreferenceWriteBarrier.coordinated(_prefApp)")):
+            self.assertIn(snippet, (JAVA / path).read_text())
+        barrier = (JAVA / "opoc/model/GsPreferenceWriteBarrier.java").read_text()
+        self.assertIn("return editor(delegate.edit());", barrier)
+        self.assertIn("delegate.registerOnSharedPreferenceChangeListener(listener)", barrier)
+        self.assertIn("delegate.unregisterOnSharedPreferenceChangeListener(listener)", barrier)

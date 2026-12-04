@@ -12,6 +12,7 @@ package net.gsantner.opoc.util;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
@@ -185,7 +186,7 @@ public class GsBackupUtils {
             for (Iterator<String> it = json.keys(); it.hasNext(); ) {
                 final String prefName = it.next();
                 final SharedPreferences sp = context.getSharedPreferences(prefName, Context.MODE_PRIVATE);
-                final SharedPreferences.Editor edit = sp.edit();
+                final SharedPreferences.Editor edit = GsPreferenceWriteBarrier.editor(sp.edit());
                 final Object _pref = json.get(prefName);
                 if (_pref instanceof JSONObject) {
                     final JSONObject prefJson = (JSONObject) _pref;

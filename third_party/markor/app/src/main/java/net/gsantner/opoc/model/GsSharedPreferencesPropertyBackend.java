@@ -122,7 +122,7 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     }
 
     public SharedPreferences getDefaultPreferences() {
-        return _prefApp;
+        return GsPreferenceWriteBarrier.coordinated(_prefApp);
     }
 
     public SharedPreferences.Editor getDefaultPreferencesEditor() {

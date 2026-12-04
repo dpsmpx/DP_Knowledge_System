@@ -12,6 +12,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -373,7 +374,7 @@ public class SettingsActivity extends MarkorBaseActivity {
                     new SimpleDateFormat(prefs.getString(key, ""), Locale.getDefault());
                 } catch (IllegalArgumentException e) {
                     Toast.makeText(getContext(), e.getLocalizedMessage() + "\n\n" + getString(R.string.loading_default_value), Toast.LENGTH_SHORT).show();
-                    prefs.edit().putString(key, "").commit();
+                    GsPreferenceWriteBarrier.editor(prefs.edit()).putString(key, "").commit();
                 }
             } else if (eq(key, R.string.pref_key__share_into_format)) {
                 try {

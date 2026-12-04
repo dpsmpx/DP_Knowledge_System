@@ -275,3 +275,13 @@ static integration. AndroidX меняет режим default-value initializatio
 DataStore; физическая проверка первого открытия, custom/ColorPreference,
 слушателей и refresh UI ещё необходима. Прямые raw Context writers и editor
 из getDefaultPreferences пока вне барьера; restore UI остаётся отключён.
+
+Срез 6c.3b.2b.4c.5c.3: закрыты найденные прямые writers legacy
+migration preferences, GsBackupUtils restore и коррекции формата даты
+SettingsActivity. getDefaultPreferences возвращает read-through wrapper,
+editor публикация через тот же monitor; callbacks listener по-прежнему
+получают оригинальный platform SharedPreferences. V1 schema/policy и
+порядок commit групп не меняются. Никакого глобального lock на чтение
+или разбор backup. Полный аудит raw Context writers/custom preference
+и физическая проверка ещё нужны; wrapper не обещает identity с raw
+SharedPreferences и не защищает другие процессы. Restore UI не включён.
