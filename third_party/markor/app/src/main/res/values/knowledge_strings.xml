@@ -1214,4 +1214,5 @@
     <string name="knowledge_portable_settings_apply_confirm">Apply %1$d selected UI settings to this device? The current values will be rechecked after you enter the migration password. This does not activate the workspace or restore databases.</string>
     <string name="knowledge_portable_settings_apply_done">Verified %1$d applied settings. The workspace is still blocked until separate activation. Other settings and databases were not applied by this operation.</string>
     <string name="knowledge_portable_settings_apply_failed">Settings operation failed or expired. Changes may already have been saved. Reopen the package and compare current settings before retrying. Workspace activation remains separate.</string>
+    <string name="knowledge_portable_database_report">Database groups: rebuildable %1$d; orphan sidecars %2$d; recovery required %3$d; unknown or malformed %4$d; offline check required %5$d. Headers alone do not prove consistency. No database is installed.</string>
 </resources>

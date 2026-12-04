@@ -316,3 +316,16 @@ marker не снимается. Тексты активации не утвер�
 проверка null в selection перед сортировкой. UI подключён в feature branch,
 но release/integration gate: device QA и завершение raw writer audit; CAS,
 глобальная транзакция и power-loss durability не гарантируются.
+
+Срез 6c.3b.2b.4c.6a: read-only database family diagnostic. Точное имя
+пересоздаваемого FTS индекса knowledge_index_v1.sqlite и его sidecars
+классифицируются derived; rollback journal также исключён из inventory.
+Private payloads с SQLite magic (даже без расширения), известными суффиксами
+или основным файлом рядом с sidecar остаются deferred. Группировка по точному
+package path base, header magic/page size/length/mode; различаются orphan,
+recovery required, unknown/malformed и offline check required. Ни одна группа
+не признана согласованной или пригодной к установке по заголовку. План
+повторно сверяется; UI показывает только агрегаты RU/EN. No SQL/open of live
+DB, no install, no snapshot guarantee; raw exported DB/WAL may be inconsistent.
+Не детектируются все форматы embedded/шифрованных DB и произвольные sidecars.
+JVM fixtures; следующий шаг — изолированный offline snapshot/validation.

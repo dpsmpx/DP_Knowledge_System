@@ -69,6 +69,7 @@ public final class KnowledgeMigrationInventory {
         derived.add("knowledge_index_v1.sqlite");
         derived.add("knowledge_index_v1.sqlite-wal");
         derived.add("knowledge_index_v1.sqlite-shm");
+        derived.add("knowledge_index_v1.sqlite-journal");
         if (portable) {
             derived.add(KnowledgeWorkspaceRoute.LEGACY);
             derived.add(KnowledgeWorkspaceRoute.NAMESPACES);

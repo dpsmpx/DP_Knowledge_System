@@ -32,7 +32,10 @@ public class KnowledgePortablePrivatePlanTest {
     }
 
     private void add(final String path, final String kind, final String content) throws Exception {
-        final byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+        addBytes(path, kind, content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void addBytes(final String path, final String kind, final byte[] bytes) throws Exception {
         final File file = new File(stage, path);
         if (!file.getParentFile().isDirectory()) assertTrue(file.getParentFile().mkdirs());
         Files.write(file.toPath(), bytes);
@@ -148,5 +151,47 @@ public class KnowledgePortablePrivatePlanTest {
         assertFalse(roots.get("databases").exists());
         Files.write(new File(files, "a").toPath(), "changed".getBytes(StandardCharsets.UTF_8));
         rejects(gate);
+    }
+
+    private byte[] sqliteHeader(int mode) {
+        final byte[] bytes = new byte[512];
+        final byte[] magic = "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(magic, 0, bytes, 0, magic.length);
+        bytes[16] = 2;
+        bytes[18] = (byte) mode;
+        bytes[19] = (byte) mode;
+        return bytes;
+    }
+
+    @Test public void classifyDatabaseFamiliesAndDeferExtensionlessMainFiles() throws Exception {
+        setup();
+        roots.put("nobackup", new File(temp.getRoot().getCanonicalFile(), "private"));
+        addBytes("files/extensionless", "open", sqliteHeader(1));
+        add("files/opaque", "open", "unknown main");
+        add("files/opaque-wal", "open", "wal");
+        add("files/orphan-shm", "open", "shm");
+        addBytes("databases/wal.db", "open", sqliteHeader(2));
+        add("databases/invalid.db", "open", "not sqlite");
+        add("nobackup/knowledge_index_v1.sqlite-journal", "open", "journal");
+        add("files/plain.md", "open", "text");
+        final KnowledgePortablePrivatePlan plan = inspect();
+        assertEquals(7, plan.databaseFiles);
+        assertEquals(6, plan.databasePlan.families.size());
+        assertEquals(1, plan.databasePlan.offlineCheck);
+        assertEquals(2, plan.databasePlan.recovery);
+        assertEquals(1, plan.databasePlan.orphan);
+        assertEquals(1, plan.databasePlan.unknown);
+        assertEquals(1, plan.databasePlan.derived);
+        assertFalse(roots.get("databases").exists());
+        plan.requireUnchanged(inspect());
+    }
+
+    @Test public void malformedSqliteMagicIsDeferredEvenWithoutExtension() throws Exception {
+        setup();
+        addBytes("files/raw", "open", "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII));
+        final KnowledgePortablePrivatePlan plan = inspect();
+        assertEquals(1, plan.databaseFiles);
+        assertEquals(1, plan.databasePlan.unknown);
+        assertTrue(plan.items.get(0).databaseDeferred);
     }
 }

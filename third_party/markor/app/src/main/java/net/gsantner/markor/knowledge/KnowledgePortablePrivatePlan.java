@@ -24,12 +24,16 @@ final class KnowledgePortablePrivatePlan {
         final File target;
         final KnowledgePortableNotebookPlan.Status status;
         final boolean databaseDeferred;
+        final KnowledgePortableDatabasePlan.Header databaseHeader;
         Item(final KnowledgeMigrationPackage.Entry entry, final File target,
-                final KnowledgePortableNotebookPlan.Status status) {
+                final KnowledgePortableNotebookPlan.Status status,
+                final KnowledgePortableDatabasePlan.Header databaseHeader, final boolean sidecarBase) {
             this.entry = entry;
             this.target = target;
             this.status = status;
-            this.databaseDeferred = KnowledgePortableRestorePolicy.deferredDatabase(entry.path);
+            this.databaseHeader = databaseHeader;
+            this.databaseDeferred = KnowledgePortableRestorePolicy.deferredDatabase(entry.path)
+                    || databaseHeader != KnowledgePortableDatabasePlan.Header.OTHER || sidecarBase;
         }
     }
 
@@ -37,10 +41,12 @@ final class KnowledgePortablePrivatePlan {
     final int settingsGroups, settingsEntries, portableSettingsEntries, deferredSettingsEntries;
     private final String settingsSha;
     final List<Item> items;
+    final KnowledgePortableDatabasePlan databasePlan;
 
     private KnowledgePortablePrivatePlan(final List<Item> items, final int databaseFiles,
             final KnowledgeMigrationPackage.Verified verified, final String settingsSha) {
         this.items = Collections.unmodifiableList(new ArrayList<>(items));
+        this.databasePlan = KnowledgePortableDatabasePlan.inspect(this.items);
         this.databaseFiles = databaseFiles;
         this.settingsGroups = verified.settingsGroups;
         this.settingsEntries = verified.settingsEntries;
@@ -94,6 +100,7 @@ final class KnowledgePortablePrivatePlan {
         final List<Item> items = new ArrayList<>();
         String settingsSha = null;
         int databaseFiles = 0;
+        final Set<String> sidecarBases = KnowledgePortableDatabasePlan.sidecarBases(verified);
         for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
             check(access);
             if (!KnowledgeMigrationPackage.validPath(entry.path)) throw new IOException("Invalid payload path");
@@ -140,7 +147,9 @@ final class KnowledgePortablePrivatePlan {
             final String fromAncestor = target.getPath().substring(ancestor.getPath().length() + 1);
             final KnowledgePortableNotebookPlan.Status status =
                     KnowledgePortableNotebookPlan.inspectTarget(ancestor, fromAncestor, entry, listings, access);
-            final Item item = new Item(entry, target, status);
+            final KnowledgePortableDatabasePlan.Header header =
+                    KnowledgePortableDatabasePlan.header(verified.stagedFile(entry), entry.bytes);
+            final Item item = new Item(entry, target, status, header, sidecarBases.contains(entry.path));
             items.add(item);
             if (item.databaseDeferred) databaseFiles++;
         }
@@ -173,6 +182,7 @@ final class KnowledgePortablePrivatePlan {
                 || portableSettingsEntries != current.portableSettingsEntries) {
             throw new IOException("Private restore plan changed");
         }
+        databasePlan.requireUnchanged(current.databasePlan);
         for (int i = 0; i < items.size(); i++) {
             final Item a = items.get(i), b = current.items.get(i);
             if (!a.target.equals(b.target) || !a.entry.path.equals(b.entry.path)
@@ -180,7 +190,7 @@ final class KnowledgePortablePrivatePlan {
                     || (a.status != b.status && !(installing && !a.databaseDeferred
                             && a.status == KnowledgePortableNotebookPlan.Status.MISSING
                             && b.status == KnowledgePortableNotebookPlan.Status.IDENTICAL))
-                    || a.databaseDeferred != b.databaseDeferred) throw new IOException("Private restore plan changed");
+                    || a.databaseHeader != b.databaseHeader || a.databaseDeferred != b.databaseDeferred) throw new IOException("Private restore plan changed");
         }
     }
 

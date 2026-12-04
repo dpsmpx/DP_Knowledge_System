@@ -578,6 +578,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 + "\n\n" + getString(R.string.knowledge_portable_restore_policy,
                         result.privateData.portableSettingsEntries, result.privateData.deferredSettingsEntries,
                         result.privateData.databaseFiles)
+                + "\n\n" + getString(R.string.knowledge_portable_database_report,
+                        result.privateData.databasePlan.derived, result.privateData.databasePlan.orphan,
+                        result.privateData.databasePlan.recovery, result.privateData.databasePlan.unknown,
+                        result.privateData.databasePlan.offlineCheck)
                 + "\n\n" + getString(R.string.knowledge_portable_sources,
                         result.sources.matching, result.sources.changed, result.sources.missing,
                         result.sources.unverified, result.sources.nonVault);
