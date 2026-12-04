@@ -313,6 +313,73 @@ def _timing_ms(values: list[float]) -> dict:
     }
 
 
+CHANNELS = ('lexical', 'legacy_semantic', 'synthetic_semantic', 'rrf_hybrid')
+
+
+def aggregate_quality(records: list[dict]) -> dict:
+    """Macro quality over the same queries; no-gold recall stays undefined."""
+    result = {}
+    for channel in CHANNELS:
+        positive = [row[channel] for row in records if row['known_relevant']]
+        negative = [row[channel] for row in records if not row['known_relevant']]
+        result[channel] = {
+            'positive_queries': len(positive),
+            'macro_recall_at_6': round(statistics.mean(
+                row['recall_at_6'] for row in positive), 4) if positive else None,
+            'macro_precision_at_6': round(statistics.mean(
+                row[channel]['precision_at_6'] for row in records), 4) if records else None,
+            'no_gold_queries': len(negative),
+            'no_gold_false_positives_at_6': sum(
+                row['false_positive_at_6'] for row in negative),
+        }
+    return result
+
+
+def partial_coverage_probe(connection: sqlite3.Connection, queries: list,
+                           full_records: list[dict]) -> dict:
+    """Read-only lookup after a synthetic 50% completion loss, then rollback.
+
+    No vectors are generated. Deliberately incomplete rows stay in the
+    index but must not be used by semantic retrieval. Gold labels remain
+    unchanged, including those with no completed embedding.
+    """
+    connection.execute('SAVEPOINT partial_coverage')
+    try:
+        connection.execute('''UPDATE embedding_notes SET completed=0
+            WHERE path IN (SELECT path FROM notes WHERE id % 2 = 1)''')
+        total, ready = connection.execute('''SELECT COUNT(*),
+            SUM(CASE WHEN completed=chunks THEN 1 ELSE 0 END)
+            FROM embedding_notes''').fetchone()
+        records = []
+        for (name, question, vector, gold), full in zip(queries, full_records):
+            lexical = search_production_lexical_mirror(connection, question, 24)
+            legacy = search_semantic_mirror(connection, vector, 24, policy='legacy')
+            semantic = search_semantic_mirror(connection, vector, 24)
+            fused = rrf_combine(lexical, semantic, 24)
+            covered_gold = sum(connection.execute(
+                'SELECT completed=chunks FROM embedding_notes WHERE path=?',
+                (path,)).fetchone()[0] for path in gold)
+            record = {
+                'case': name, 'known_relevant': len(gold),
+                'gold_with_completed_embedding': covered_gold,
+                'lexical': _quality(lexical, gold),
+                'legacy_semantic': _quality(legacy, gold),
+                'synthetic_semantic': _quality(semantic, gold),
+                'rrf_hybrid': _quality(fused, gold),
+            }
+            if record['lexical'] != full['lexical']:
+                raise AssertionError('Incomplete vectors changed lexical quality')
+            records.append(record)
+        return {
+            'indexed_notes': total, 'completed_embeddings': ready,
+            'embedding_coverage': round(ready / total, 4),
+            'queries': records, 'aggregate_quality': aggregate_quality(records),
+        }
+    finally:
+        connection.execute('ROLLBACK TO partial_coverage')
+        connection.execute('RELEASE partial_coverage')
+
+
 def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
     if not 512 <= notes <= 20_000 or not 1 <= repeats <= 30:
         raise ValueError('notes must be 512..20000 and repeats 1..30')
@@ -330,22 +397,26 @@ def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
             (NEGATIVE_CASE, 'phosphor titanium', basis(6), more_labels['negative']),
         ))
         lexical_times, legacy_semantic_times, semantic_times, fusion_times = [], [], [], []
+        hybrid_times = []
         output = []
         for name, question, vector, gold in queries:
             for attempt in range(-2, repeats):
-                start = time.perf_counter()
+                hybrid_start = time.perf_counter()
                 lexical = search_production_lexical_mirror(connection, question, 24)
-                lexical_ms = (time.perf_counter() - start) * 1000
+                lexical_end = time.perf_counter()
+                semantic = search_semantic_mirror(connection, vector, 24)
+                semantic_end = time.perf_counter()
+                fused = rrf_combine(lexical, semantic, 24)
+                hybrid_end = time.perf_counter()
+                lexical_ms = (lexical_end - hybrid_start) * 1000
+                semantic_ms = (semantic_end - lexical_end) * 1000
+                fusion_ms = (hybrid_end - semantic_end) * 1000
+                hybrid_ms = (hybrid_end - hybrid_start) * 1000
+                # Legacy baseline outside the actual hybrid lookup interval.
                 start = time.perf_counter()
                 legacy_semantic = search_semantic_mirror(
                     connection, vector, 24, policy='legacy')
                 legacy_semantic_ms = (time.perf_counter() - start) * 1000
-                start = time.perf_counter()
-                semantic = search_semantic_mirror(connection, vector, 24)
-                semantic_ms = (time.perf_counter() - start) * 1000
-                start = time.perf_counter()
-                fused = rrf_combine(lexical, semantic, 24)
-                fusion_ms = (time.perf_counter() - start) * 1000
                 if attempt == -2:
                     first = (lexical, legacy_semantic, semantic, fused)
                 elif (lexical, legacy_semantic, semantic, fused) != first:
@@ -355,6 +426,7 @@ def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
                     legacy_semantic_times.append(legacy_semantic_ms)
                     semantic_times.append(semantic_ms)
                     fusion_times.append(fusion_ms)
+                    hybrid_times.append(hybrid_ms)
             output.append({
                 'case': name,
                 'known_relevant': len(gold),
@@ -371,6 +443,11 @@ def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
             'vector_dimension': DIMENSIONS,
             'embeddings': notes,
             'queries': output,
+            'embedding_coverage': 1.0,
+            'aggregate_quality': aggregate_quality(output),
+            'partial_embedding_coverage': partial_coverage_probe(connection, queries, output),
+            'real_local_model': {'status': 'NOT_RUN', 'reason': 'no model inference in desktop SQL mirror'},
+            'android_device': {'status': 'NOT_RUN'},
             'multichunk_cap_probe': synthetic_multichunk_cap_probe(),
             'angular_noise_probe': synthetic_angular_noise_probe(),
             'repetitions_per_query': repeats,
@@ -379,8 +456,11 @@ def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
             'legacy_semantic_lookup': _timing_ms(legacy_semantic_times),
             'semantic_lookup': _timing_ms(semantic_times),
             'rrf_fusion': _timing_ms(fusion_times),
+            'hybrid_lookup_total': _timing_ms(hybrid_times),
             'limitations': [
                 'all relevance labels and vectors manually constructed; not a model evaluation',
+                'hybrid total measures lexical + semantic lookup + fusion, excludes embedding inference and evidence reads',
+                'partial coverage is an artificial checkpoint loss, not an Android recovery test',
                 'not device latency, memory consumption, battery or Android SQLite version',
                 'does not simulate source-byte seals, OCR or model quality',
                 'multi-chunk cap probe uses its own tiny artificial index, not Android I/O',

@@ -151,3 +151,21 @@ No automatic entity merging or relation approval. Synthetic queue/filter
 and freshness regression, existing lifecycle/provenance tests retained,
 Android static route test. New CI pending; device NOT RUN. If green,
 proceed R3; richer review filters and UX/device checks remain in REVIEW-18/R4.
+
+
+### R3 comparative benchmark checkpoint — 04.12.2026
+
+R2 HEAD 592b9fb: [Python](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47339973021)
+and [Android](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47339973451)
+SUCCESS; device NOT RUN. R3 extends the existing same-corpus FTS4/LSH/RRF
+benchmark (512 and 20k tests): measured contiguous lexical + adaptive semantic
+lookup + fusion p50/p95, macro precision/recall (no-gold recall excluded),
+no-gold false positives, and a 50% completed-embedding scenario with unchanged
+gold labels and lexical comparison. Explicit real-local-model and Android
+NOT_RUN, not artificial model quality. Run:
+`python scripts/benchmark_stage19_hybrid.py --notes 20000 --repeats 5`.
+No production ranking change or new workflow. New CI pending, no local
+execution in this connector-only session. Actual model inference, device
+latency/PSS/thermal, citation coverage and broader real relevance evaluation
+remain separate QA. On green CI, proceed R4; return to R3 for measured defects
+or device acceptance, not speculative optimization. No main merge or release.
