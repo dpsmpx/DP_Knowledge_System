@@ -512,3 +512,16 @@ finally сохранена. Отмена не откатывает уже опу
 файлы, preferences или удалённый pending marker; повторное подтверждение
 и диагностика остаются обязательными. I/O, crypto и Python вызов не hard
 interruptible. Static route regressions; native lifecycle/device QA open.
+
+Срез 6c.3b.2b.4c.6c.12: mixed file phase integration JVM regression:
+реальный ZIP v2 + password/authenticated manifest, pending marker и journal
+fixture, notebook/private/trained/DB payloads, injected exclusive JVM writer
+с partial second-file failure, повторное stageAndVerify того же ZIP,
+conflict refusal before writes, explicit fixture-only manual removal,
+resume retains identical payloads, repeated copy idempotent, deferred DB
+and preferences untouched, completion requires explicit acknowledgement.
+Production copy loop extracted unchanged in intent into guarded helper
+under workspace monitor; marker/root checks before each copy + boundaries.
+JVM simulates file publication only, not Android Os.open/fsync, SAF, Python
+journal replay or process kill. Python backup suite covers journal recovery
+separately. Actual cross-language/device lifecycle and power-loss QA open.

@@ -49,20 +49,8 @@ final class KnowledgePortableRestoreFiles {
             if (notebook.conflicts != 0 || privateData.conflicts != 0) {
                 throw new IOException("Restore conflicts require resolution");
             }
-            int written = 0, retained = 0;
-            for (KnowledgePortableNotebookPlan.Item item : notebook.items) {
-                requirePending(context, destination, preview, confirmedPackageSha, live);
-                if (KnowledgePortableFileInstall.install(verified.stagedFile(item.entry),
-                        new File(root, item.relative), item.entry, live)) written++;
-                else retained++;
-            }
-            for (KnowledgePortablePrivatePlan.Item item : privateData.items) {
-                if (item.databaseDeferred) continue;
-                requirePending(context, destination, preview, confirmedPackageSha, live);
-                if (KnowledgePortableFileInstall.install(verified.stagedFile(item.entry),
-                        item.target, item.entry, live)) written++;
-                else retained++;
-            }
+            final Result copied = installPlanned(verified, root, notebook, privateData, live,
+                    () -> requirePending(context, destination, preview, confirmedPackageSha, live), null);
             final File current = requirePending(context, destination, preview, confirmedPackageSha, live);
             final KnowledgePortableNotebookPlan completed = KnowledgePortableNotebookPlan.inspect(verified, current, live);
             final KnowledgePortablePrivatePlan completedPrivate = KnowledgePortablePrivatePlan.inspect(context, verified, current, live);
@@ -78,8 +66,48 @@ final class KnowledgePortableRestoreFiles {
             }
             requireJournal(verified, preview, live);
             requirePending(context, destination, preview, confirmedPackageSha, live);
-            return new Result(written, retained, completedPrivate.databaseFiles, completedPrivate.settingsEntries);
+            return new Result(copied.written, copied.retained, completedPrivate.databaseFiles, completedPrivate.settingsEntries);
         }
+    }
+
+    interface PendingGuard { void check() throws IOException; }
+
+    /** The same exclusive-copy loop is exercised with a JVM filesystem writer.
+     * Caller holds the workspace monitor and validates complete plans/route.
+     * This helper never clears the pending marker or commits preferences. */
+    static Result installPlanned(final KnowledgeMigrationPackage.Verified verified, final File root,
+            final KnowledgePortableNotebookPlan notebook, final KnowledgePortablePrivatePlan privateData,
+            final KnowledgeWorkspaceOperations.Access access, final PendingGuard guard,
+            final KnowledgePortableFileInstall.ExclusiveWriter writer) throws IOException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
+        if (!KnowledgeWorkspaceOperations.isHeldByCurrentThread() || guard == null
+                || notebook.conflicts != 0 || privateData.conflicts != 0)
+            throw new IOException("Confirmed conflict-free file plans required");
+        guard.check();
+        int written = 0, retained = 0;
+        for (KnowledgePortableNotebookPlan.Item item : notebook.items) {
+            guard.check();
+            if (copy(verified, item.entry, new File(root, item.relative), access, writer)) written++;
+            else retained++;
+        }
+        for (KnowledgePortablePrivatePlan.Item item : privateData.items) {
+            if (item.databaseDeferred) continue;
+            guard.check();
+            if (copy(verified, item.entry, item.target, access, writer)) written++;
+            else retained++;
+        }
+        guard.check();
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
+        return new Result(written, retained, privateData.databaseFiles, privateData.settingsEntries);
+    }
+
+    private static boolean copy(final KnowledgeMigrationPackage.Verified verified,
+            final KnowledgeMigrationPackage.Entry entry, final File target,
+            final KnowledgeWorkspaceOperations.Access access,
+            final KnowledgePortableFileInstall.ExclusiveWriter writer) throws IOException {
+        return writer == null
+                ? KnowledgePortableFileInstall.install(verified.stagedFile(entry), target, entry, access)
+                : KnowledgePortableFileInstall.install(verified.stagedFile(entry), target, entry, access, writer);
     }
 
     private static File requirePending(final Context context, final Uri destination,
