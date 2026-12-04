@@ -28,3 +28,12 @@ class PortableDatabaseReportTests(unittest.TestCase):
         self.assertIn("page.start != next", code)
         self.assertIn("page.total != total", code)
         self.assertNotIn("KnowledgePortableRestoreFinish.finish(", section)
+
+    def test_native_work_outside_workspace_monitor(self):
+        code = (JAVA / "KnowledgePortableDatabaseReport.java").read_text()
+        self.assertIn("return outsideWorkspaceLock(", code)
+        self.assertIn("if (KnowledgeWorkspaceOperations.isHeldByCurrentThread())", code)
+        self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK) { before.check(); }", code)
+        self.assertIn("final T result = work.run();", code)
+        self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK) { after.check(); }", code)
+        self.assertEqual(2, code.count("() -> verifyPending(context, verified, destination, preview, live)"))

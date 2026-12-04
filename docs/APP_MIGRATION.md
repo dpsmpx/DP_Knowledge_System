@@ -458,3 +458,17 @@ wall-clock timeout: SQLite open/close, disableWriteAheadLogging и native
 операции без поддержки interrupt могут задержать worker и workspace lock.
 Нет cross-thread database close, публикации или активации. JVM stop-condition
 regressions, static wiring checks; Android native cancellation QA остаётся.
+
+Срез 6c.3b.2b.4c.6c.8: foreground database report больше не удерживает
+workspace monitor на время native SQLite/копирования/hash staging. Locked
+full pending preview + root/epoch/marker before/after, locked lightweight
+route guard перед каждым семейством. Reject inherited monitor; результат
+не выдаётся при changed pending preview. Общий process-local scratch lease
+для standalone/WAL, single active scratch без ожидания, отдельный short
+monitor для регистрации/cleanup, stale purge пропускает active lease даже
+при скачке часов. JVM boundary/lease fixtures и static guards. Старые
+неподключённые single-family inspect wrappers сохраняют старый monitor.
+Не гарантируется защита от другого процесса/прямых FS writers; concurrent
+activation may discard report; full preview recheck still holds workspace
+monitor, native timeout remains best effort. DB install не разрешён; device
+QA остаётся.

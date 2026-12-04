@@ -10,6 +10,8 @@ import android.os.OperationCanceledException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import org.json.JSONException;
 
@@ -21,6 +23,8 @@ final class KnowledgePortableDatabaseOffline {
     // Headroom is advisory, not a reservation or a hard SQLite temp-file quota.
     static final long FREE_RESERVE = 16L * 1024 * 1024;
     static final long WAL_EXTRA_BYTES = 2L * MAX_BYTES;
+    private static final Object SCRATCH_LOCK = new Object();
+    private static final Set<File> ACTIVE_CHECKS = new HashSet<>();
     interface Inspector { boolean integrityOk(File copy) throws IOException; }
 
     static void requireCapacity(long available, long copies, long extra) throws IOException {
@@ -103,10 +107,10 @@ final class KnowledgePortableDatabaseOffline {
         }
         requireAccess(access);
         requireCapacity(cache.getUsableSpace(), main.bytes, 0);
-        final File scratch = new File(cache, "dpks-db-check-" + UUID.randomUUID());
         requireAccess(access);
-        if (!scratch.mkdir()) throw new IOException("Could not create SQLite diagnostic directory");
-        try (Scratch ignored = new Scratch(scratch)) {
+        try (Scratch ignored = Scratch.create(cache)) {
+            final File scratch = ignored.directory;
+            requireAccess(access);
             if (!scratch.equals(scratch.getCanonicalFile())) throw new IOException("Redirected diagnostic directory");
             final File copy = new File(scratch, "snapshot.sqlite");
             final boolean created = writer == null
@@ -195,17 +199,17 @@ final class KnowledgePortableDatabaseOffline {
         return modified > 0 && now >= modified && now - modified >= 12L * 60 * 60 * 1000;
     }
 
-    /** Worker-only stale scratch cleanup; shares the production diagnostic lock.
-     * Only exact owned UUID directories with known filenames are eligible. */
+    /** Worker-only stale scratch cleanup; never waits for native SQLite under
+     * the workspace monitor. Active leases are excluded even if the clock jumps. */
     static void purgeOldChecks(File cache, long now) {
-        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+        synchronized (SCRATCH_LOCK) {
             try {
                 if (cache == null || !cache.equals(cache.getCanonicalFile())) return;
                 final File[] dirs = cache.listFiles();
                 if (dirs == null) return;
                 for (File dir : dirs) {
                     try {
-                        if (!isScratchDirectory(dir) || !oldEnough(dir, now)) continue;
+                        if (ACTIVE_CHECKS.contains(dir) || !isScratchDirectory(dir) || !oldEnough(dir, now)) continue;
                         final File[] children = validatedChildren(dir);
                         boolean safe = true;
                         for (File child : children) {
@@ -221,17 +225,46 @@ final class KnowledgePortableDatabaseOffline {
     }
 
     static final class Scratch implements AutoCloseable {
-        private final File directory;
-        Scratch(File directory) { this.directory = directory; }
-        @Override public void close() throws IOException {
-            final File[] children = validatedChildren(directory);
-            for (File child : children) {
-                // Recheck each path; never traverse nested directories or links.
-                if (!isScratchDirectory(directory) || !isScratchFile(child) || !child.delete())
-                    throw new IOException("SQLite diagnostic cleanup incomplete");
+        final File directory;
+        private final boolean registered;
+        private boolean closed;
+        Scratch(File directory) { this(directory, false); }
+        private Scratch(File directory, boolean registered) {
+            this.directory = directory;
+            this.registered = registered;
+        }
+
+        static Scratch create(File cache) throws IOException {
+            synchronized (SCRATCH_LOCK) {
+                if (!ACTIVE_CHECKS.isEmpty()) throw new IOException("SQLite diagnostic already active");
+                if (cache == null || !cache.isDirectory() || !cache.equals(cache.getCanonicalFile()))
+                    throw new IOException("Private diagnostic cache required");
+                final File dir = new File(cache, "dpks-db-check-" + UUID.randomUUID());
+                if (!dir.mkdir()) throw new IOException("Could not create SQLite diagnostic directory");
+                ACTIVE_CHECKS.add(dir);
+                return new Scratch(dir, true);
             }
-            if (!isScratchDirectory(directory) || !directory.delete())
-                throw new IOException("SQLite diagnostic cleanup incomplete");
+        }
+
+        @Override public void close() throws IOException {
+            synchronized (SCRATCH_LOCK) {
+                if (closed) return;
+                if (!registered && ACTIVE_CHECKS.contains(directory))
+                    throw new IOException("Active diagnostic cleanup refused");
+                closed = true;
+                try {
+                    final File[] children = validatedChildren(directory);
+                    for (File child : children) {
+                        // Recheck each path; never traverse nested directories or links.
+                        if (!isScratchDirectory(directory) || !isScratchFile(child) || !child.delete())
+                            throw new IOException("SQLite diagnostic cleanup incomplete");
+                    }
+                    if (!isScratchDirectory(directory) || !directory.delete())
+                        throw new IOException("SQLite diagnostic cleanup incomplete");
+                } finally {
+                    if (registered) ACTIVE_CHECKS.remove(directory);
+                }
+            }
         }
     }
 }

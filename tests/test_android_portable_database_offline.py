@@ -30,3 +30,12 @@ class PortableDatabaseOfflineTests(unittest.TestCase):
         self.assertIn("if (!isScratchFile(child)) throw new IOException", code)
         self.assertIn("if (!isScratchDirectory(directory) || !isScratchFile(child) || !child.delete())", code)
         self.assertIn("if (!oldEnough(child, now))", code)
+
+    def test_scratch_lease_is_independent_and_shared_by_wal(self):
+        code = (JAVA / "KnowledgePortableDatabaseOffline.java").read_text()
+        self.assertIn("synchronized (SCRATCH_LOCK)", code)
+        self.assertIn("ACTIVE_CHECKS.contains(dir)", code)
+        self.assertIn("ACTIVE_CHECKS.add(dir)", code)
+        self.assertIn("if (registered) ACTIVE_CHECKS.remove(directory)", code)
+        self.assertIn("Scratch.create(cache)", code)
+        self.assertIn("Scratch.create(cache)", (JAVA / "KnowledgePortableWalRecovery.java").read_text())

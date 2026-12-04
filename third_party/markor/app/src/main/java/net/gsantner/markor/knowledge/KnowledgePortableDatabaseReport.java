@@ -41,38 +41,64 @@ final class KnowledgePortableDatabaseReport {
         if (preview == null || !preview.pending || preview.missingJournal
                 || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified)))
             throw new IOException("Completed pending restore required");
-        synchronized (KnowledgeWorkspaceOperations.LOCK) {
-            final KnowledgeWorkspaceOperations.Access live = () -> access != null && access.allowed()
-                    && KnowledgeWorkspaceOperations.isSelectionCurrent(preview.selectionEpoch)
-                    && !net.gsantner.markor.activity.AppLockManager.needsAuthentication(context);
-            KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
-            KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
-            preview.recheck(context, verified, destination);
-            final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
-            final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
-            if (!preview.workspace.equals(workspace.getAbsolutePath())) throw new IOException("Restore route changed");
-            final File marker = new File(workspace.getParentFile(), workspace.getName()
-                    + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
-            KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
-            final File cache = context.getCacheDir().getCanonicalFile();
-            final KnowledgePortableDatabaseReport report = summarize(verified, preview.privateData.databasePlan.families,
-                    start, live, family -> {
-                        KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
-                        KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
-                        if (family.status == KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED) {
-                            return KnowledgePortableDatabaseOffline.check(verified, family, cache, live,
-                                    copy -> KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy, live), null);
-                        }
-                        return KnowledgePortableWalRecovery.check(verified, family, cache, live,
-                                (copy, expected) -> KnowledgePortableWalRecovery.recoverNative(copy, expected, live), null);
-                    });
-            // A refused diagnostic may reflect changed staging, not just unsupported SQLite.
-            // Revalidate the complete pending preview before exposing any report.
-            preview.recheck(context, verified, destination);
-            KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
-            KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
-            return report;
-        }
+        final KnowledgeWorkspaceOperations.Access live = () -> access != null && access.allowed()
+                && KnowledgeWorkspaceOperations.isSelectionCurrent(preview.selectionEpoch)
+                && !net.gsantner.markor.activity.AppLockManager.needsAuthentication(context);
+        return outsideWorkspaceLock(
+                () -> verifyPending(context, verified, destination, preview, live),
+                () -> {
+                    final File cache = context.getCacheDir().getCanonicalFile();
+                    return summarize(verified, preview.privateData.databasePlan.families,
+                            start, live, family -> {
+                                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                    requirePending(context, destination, preview, live);
+                                }
+                                // Only authenticated staging and disposable private
+                                // scratch copies are touched outside the monitor.
+                                if (family.status == KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED) {
+                                    return KnowledgePortableDatabaseOffline.check(verified, family, cache, live,
+                                            copy -> KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy, live), null);
+                                }
+                                return KnowledgePortableWalRecovery.check(verified, family, cache, live,
+                                        (copy, expected) -> KnowledgePortableWalRecovery.recoverNative(copy, expected, live), null);
+                            });
+                },
+                () -> verifyPending(context, verified, destination, preview, live));
+    }
+
+    private static void verifyPending(Context context, KnowledgeMigrationPackage.Verified verified,
+            Uri destination, KnowledgePortableRestorePreview preview, KnowledgeWorkspaceOperations.Access live)
+            throws IOException, JSONException {
+        requirePending(context, destination, preview, live);
+        KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
+        preview.recheck(context, verified, destination);
+        requirePending(context, destination, preview, live);
+    }
+
+    private static void requirePending(Context context, Uri destination,
+            KnowledgePortableRestorePreview preview, KnowledgeWorkspaceOperations.Access live) throws IOException {
+        guard(live);
+        final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
+        final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
+        if (!preview.workspace.equals(workspace.getAbsolutePath())) throw new IOException("Restore route changed");
+        final File marker = new File(workspace.getParentFile(), workspace.getName()
+                + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
+        KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
+        guard(live);
+    }
+
+    interface Boundary { void check() throws IOException, JSONException; }
+    interface IsolatedWork<T> { T run() throws IOException, JSONException; }
+
+    /** A result is publishable only after the second locked validation. */
+    static <T> T outsideWorkspaceLock(Boundary before, IsolatedWork<T> work, Boundary after)
+            throws IOException, JSONException {
+        if (KnowledgeWorkspaceOperations.isHeldByCurrentThread())
+            throw new IOException("Diagnostic must not inherit workspace monitor");
+        synchronized (KnowledgeWorkspaceOperations.LOCK) { before.check(); }
+        final T result = work.run();
+        synchronized (KnowledgeWorkspaceOperations.LOCK) { after.check(); }
+        return result;
     }
 
     static KnowledgePortableDatabaseReport summarize(KnowledgeMigrationPackage.Verified verified,

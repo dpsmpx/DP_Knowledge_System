@@ -108,6 +108,31 @@ public class KnowledgePortableDatabaseOfflineTest {
         assertArrayEquals(bytes, Files.readAllBytes(source.toPath()));
     }
 
+    @Test public void activeScratchLeaseSurvivesStalePurgeAndRejectsSecondDiagnostic() throws Exception {
+        setup();
+        try (KnowledgePortableDatabaseOffline.Scratch active = KnowledgePortableDatabaseOffline.Scratch.create(cache)) {
+            File dir = active.directory;
+            File file = new File(dir, "snapshot.sqlite");
+            Files.write(file.toPath(), bytes);
+            long now = System.currentTimeMillis(), old = now - 13L * 60 * 60 * 1000;
+            assertTrue(file.setLastModified(old));
+            assertTrue(dir.setLastModified(old));
+            KnowledgePortableDatabaseOffline.purgeOldChecks(cache, now);
+            assertTrue(file.exists());
+            try {
+                KnowledgePortableDatabaseOffline.Scratch.create(cache).close();
+                fail("Concurrent scratch admitted");
+            } catch (IOException expected) { }
+            assertCleanupRefused(dir);
+            assertTrue(file.exists());
+        }
+        assertEquals(0, cache.list().length);
+        try (KnowledgePortableDatabaseOffline.Scratch next = KnowledgePortableDatabaseOffline.Scratch.create(cache)) {
+            assertTrue(next.directory.isDirectory());
+        }
+        assertEquals(0, cache.list().length);
+    }
+
     @Test public void cleanupPreservesUnexpectedEntriesAndKnownSiblings() throws Exception {
         setup();
         File dir = new File(cache, "dpks-db-check-12345678-1234-1234-1234-123456789abc");

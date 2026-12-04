@@ -76,6 +76,33 @@ public class KnowledgePortableDatabaseReportTest {
         catch (IOException expected) { }
     }
 
+    @Test public void isolatedWorkReleasesMonitorAndRechecksBeforeDelivery() throws Exception {
+        int[] checks = {0};
+        String result = KnowledgePortableDatabaseReport.outsideWorkspaceLock(
+                () -> { assertTrue(KnowledgeWorkspaceOperations.isHeldByCurrentThread()); checks[0]++; },
+                () -> {
+                    assertFalse(KnowledgeWorkspaceOperations.isHeldByCurrentThread());
+                    assertEquals(1, checks[0]);
+                    return "synthetic";
+                },
+                () -> { assertTrue(KnowledgeWorkspaceOperations.isHeldByCurrentThread()); checks[0]++; });
+        assertEquals("synthetic", result);
+        assertEquals(2, checks[0]);
+        try {
+            KnowledgePortableDatabaseReport.outsideWorkspaceLock(() -> {}, () -> true,
+                    () -> { throw new IOException("Pending marker changed"); });
+            fail("Stale result delivered");
+        } catch (IOException expected) { }
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            try {
+                KnowledgePortableDatabaseReport.outsideWorkspaceLock(() -> {}, () -> {
+                    fail("Inherited monitor accepted"); return true;
+                }, () -> {});
+                fail("Inherited monitor accepted");
+            } catch (IOException expected) { }
+        }
+    }
+
     @Test public void aggregateRejectsChangedFamilyCount() throws Exception {
         for (int i = 0; i < 5; i++)
             add("files/db" + i, 512, KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED, "");

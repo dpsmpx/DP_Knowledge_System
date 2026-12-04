@@ -9,7 +9,6 @@ import android.net.Uri;
 import android.os.OperationCanceledException;
 import java.io.File;
 import java.io.IOException;
-import java.util.UUID;
 import org.json.JSONException;
 
 /** Worker-only WAL recovery diagnostic. Writes only disposable private cache
@@ -73,10 +72,10 @@ final class KnowledgePortableWalRecovery {
         // commit size. Allow for scratch growth and additional SQLite files.
         KnowledgePortableDatabaseOffline.requireCapacity(cache.getUsableSpace(), main.bytes + wal.bytes,
                 KnowledgePortableDatabaseOffline.WAL_EXTRA_BYTES);
-        final File scratch = new File(cache, "dpks-db-check-" + UUID.randomUUID());
         guard(access);
-        if (!scratch.mkdir()) throw new IOException("Could not create WAL diagnostic directory");
-        try (KnowledgePortableDatabaseOffline.Scratch ignored = new KnowledgePortableDatabaseOffline.Scratch(scratch)) {
+        try (KnowledgePortableDatabaseOffline.Scratch ignored = KnowledgePortableDatabaseOffline.Scratch.create(cache)) {
+            final File scratch = ignored.directory;
+            guard(access);
             if (!scratch.equals(scratch.getCanonicalFile())) throw new IOException("Redirected diagnostic directory");
             final File copy = new File(scratch, "snapshot.sqlite");
             final File log = new File(scratch, "snapshot.sqlite-wal");
