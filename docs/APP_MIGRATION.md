@@ -525,3 +525,14 @@ under workspace monitor; marker/root checks before each copy + boundaries.
 JVM simulates file publication only, not Android Os.open/fsync, SAF, Python
 journal replay or process kill. Python backup suite covers journal recovery
 separately. Actual cross-language/device lifecycle and power-loss QA open.
+
+## Контрольная точка 04.12.2026 — переход к другим направлениям
+
+На `bbbb9cc` Python CI 47330115159 и Android CI 47330115082 SUCCESS.
+Portable migration v2 остаётся в текущей ветке; новые улучшения не
+отменены и не объявлены выполненными. Следующая очередь MIG-QA-01…06
+в [EXECUTION_ROADMAP.md](EXECUTION_ROADMAP.md) сохраняет отмену доступа,
+повреждение пакета, смену marker, физический SAF/kill/restart, контракт
+SQLite, требования полного backup/секретов и синхронизации. Возврат к
+активной разработке при воспроизводимом P0/P1 дефекте или запланированном
+контрольном блоке, не автоматически после каждого зелёного CI.

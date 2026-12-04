@@ -1006,3 +1006,13 @@ to require the exact inherited parent workspace and prohibit both legacy and
 independent scoped capture. Existing review/bridge assertions remain intact.
 Android CI 47208831908 passed. No production changes in this correction;
 portable migration remains the next implementation gate. New CI pending.
+
+## Контрольная точка 04.12.2026 — завершение горизонтального UX
+
+Срезы 1–6 и scoped migration продолжают действовать; не расширять далее
+миграционный подэтап без конкретного release blocker. Дальнейший порядок
+Stage 17 / аналитика / поиск / UI / модели / backup — в
+[EXECUTION_ROADMAP.md](EXECUTION_ROADMAP.md). Остаточные UX-задачи:
+сквозные маршруты Library/Decisions/Processes/Settings, onboarding,
+проверяемый context/evidence/relations, общая review shell, доступность
+и наблюдаемый прогресс. Не считать статические маршруты физической QA.
