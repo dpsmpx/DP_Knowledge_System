@@ -108,6 +108,54 @@ public class KnowledgePortableDatabaseOfflineTest {
         assertArrayEquals(bytes, Files.readAllBytes(source.toPath()));
     }
 
+    @Test public void cleanupPreservesUnexpectedEntriesAndKnownSiblings() throws Exception {
+        setup();
+        File dir = new File(cache, "dpks-db-check-12345678-1234-1234-1234-123456789abc");
+        assertTrue(dir.mkdir());
+        File known = new File(dir, "snapshot.sqlite");
+        File unknown = new File(dir, "unexpected");
+        Files.write(known.toPath(), bytes);
+        Files.write(unknown.toPath(), new byte[]{7});
+        assertCleanupRefused(dir);
+        assertArrayEquals(bytes, Files.readAllBytes(known.toPath()));
+        assertArrayEquals(new byte[]{7}, Files.readAllBytes(unknown.toPath()));
+        assertTrue(unknown.delete());
+        File nested = new File(dir, "snapshot.sqlite-wal");
+        assertTrue(nested.mkdir());
+        assertCleanupRefused(dir);
+        assertTrue(known.exists()); assertTrue(nested.isDirectory());
+        assertTrue(nested.delete());
+        Files.createSymbolicLink(nested.toPath(), source.toPath());
+        assertCleanupRefused(dir);
+        assertTrue(known.exists()); assertTrue(Files.isSymbolicLink(nested.toPath()));
+        assertArrayEquals(bytes, Files.readAllBytes(source.toPath()));
+        Files.delete(nested.toPath());
+        new KnowledgePortableDatabaseOffline.Scratch(dir).close();
+        assertFalse(dir.exists());
+    }
+
+    @Test public void cleanupRejectsUnownedOrRedirectedDirectory() throws Exception {
+        setup();
+        File unowned = new File(cache, "ordinary-directory");
+        assertTrue(unowned.mkdir());
+        File known = new File(unowned, "snapshot.sqlite");
+        Files.write(known.toPath(), bytes);
+        assertCleanupRefused(unowned);
+        File link = new File(cache, "dpks-db-check-12345678-1234-1234-1234-123456789abc");
+        Files.createSymbolicLink(link.toPath(), unowned.toPath());
+        assertCleanupRefused(link);
+        assertArrayEquals(bytes, Files.readAllBytes(known.toPath()));
+        assertTrue(Files.isSymbolicLink(link.toPath()));
+        Files.delete(link.toPath());
+    }
+
+    private void assertCleanupRefused(File dir) throws Exception {
+        try {
+            new KnowledgePortableDatabaseOffline.Scratch(dir).close();
+            fail("Unexpected diagnostic content deleted");
+        } catch (IOException expected) { }
+    }
+
     @Test public void archiveSidecarAndChangedSourceNeverReachInspector() throws Exception {
         setup();
         add(base + "-WAL", new byte[]{1});

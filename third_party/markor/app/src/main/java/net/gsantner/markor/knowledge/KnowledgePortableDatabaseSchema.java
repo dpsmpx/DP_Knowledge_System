@@ -63,7 +63,7 @@ final class KnowledgePortableDatabaseSchema {
         }
         final File dir = copy.getParentFile();
         final String[] names = dir.list();
-        if (!dir.getName().matches("dpks-db-check-[0-9a-f-]{36}")
+        if (!KnowledgePortableDatabaseOffline.isScratchDirectory(dir)
                 || names == null || names.length != 1 || !"snapshot.sqlite".equals(names[0])) {
             throw new IOException("Isolated diagnostic directory required");
         }

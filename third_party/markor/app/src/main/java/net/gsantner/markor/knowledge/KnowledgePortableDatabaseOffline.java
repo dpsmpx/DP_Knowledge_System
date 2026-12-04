@@ -152,6 +152,35 @@ final class KnowledgePortableDatabaseOffline {
         }
     }
 
+    static boolean isScratchDirectory(File dir) throws IOException {
+        return dir != null && dir.getName().matches(
+                "dpks-db-check-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+                && dir.isDirectory() && dir.equals(dir.getCanonicalFile());
+    }
+
+    private static boolean isScratchFile(File child) throws IOException {
+        final String name = child.getName();
+        return ("snapshot.sqlite".equals(name) || "snapshot.sqlite-wal".equals(name)
+                || "snapshot.sqlite-shm".equals(name) || "snapshot.sqlite-journal".equals(name))
+                && child.isFile() && child.equals(child.getCanonicalFile());
+    }
+
+    /** Validate the whole directory before removing even one entry. */
+    private static File[] validatedChildren(File directory) throws IOException {
+        if (!isScratchDirectory(directory)) throw new IOException("Unrecognized diagnostic directory");
+        final File[] children = directory.listFiles();
+        if (children == null) throw new IOException("SQLite diagnostic cleanup unavailable");
+        for (File child : children) {
+            if (!isScratchFile(child)) throw new IOException("Unrecognized diagnostic file");
+        }
+        return children;
+    }
+
+    private static boolean oldEnough(File file, long now) {
+        final long modified = file.lastModified();
+        return modified > 0 && now >= modified && now - modified >= 12L * 60 * 60 * 1000;
+    }
+
     /** Worker-only stale scratch cleanup; shares the production diagnostic lock.
      * Only exact owned UUID directories with known filenames are eligible. */
     static void purgeOldChecks(File cache, long now) {
@@ -161,22 +190,16 @@ final class KnowledgePortableDatabaseOffline {
                 final File[] dirs = cache.listFiles();
                 if (dirs == null) return;
                 for (File dir : dirs) {
-                    if (!dir.getName().matches("dpks-db-check-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-                            || !dir.isDirectory() || !dir.equals(dir.getCanonicalFile())
-                            || dir.lastModified() <= 0 || now - dir.lastModified() < 12L * 60 * 60 * 1000) continue;
-                    final File[] children = dir.listFiles();
-                    if (children == null) continue;
-                    boolean safe = true;
-                    for (File child : children) {
-                        if (!child.getName().matches("snapshot\\.sqlite(?:-wal|-shm|-journal)?")
-                                || !child.isFile() || !child.equals(child.getCanonicalFile())
-                                || child.lastModified() <= 0 || now - child.lastModified() < 12L * 60 * 60 * 1000) {
-                            safe = false;
-                            break;
+                    try {
+                        if (!isScratchDirectory(dir) || !oldEnough(dir, now)) continue;
+                        final File[] children = validatedChildren(dir);
+                        boolean safe = true;
+                        for (File child : children) {
+                            if (!oldEnough(child, now)) { safe = false; break; }
                         }
-                    }
-                    if (safe) {
-                        try { new Scratch(dir).close(); } catch (IOException ignored) { }
+                        if (safe) new Scratch(dir).close();
+                    } catch (IOException ignored) {
+                        // Preserve unrecognized directories and continue with other candidates.
                     }
                 }
             } catch (IOException ignored) { }
@@ -187,15 +210,14 @@ final class KnowledgePortableDatabaseOffline {
         private final File directory;
         Scratch(File directory) { this.directory = directory; }
         @Override public void close() throws IOException {
-            if (!directory.equals(directory.getCanonicalFile())) throw new IOException("Redirected diagnostic cleanup");
-            final File[] children = directory.listFiles();
-            if (children == null) throw new IOException("SQLite diagnostic cleanup unavailable");
-            boolean removed = true;
+            final File[] children = validatedChildren(directory);
             for (File child : children) {
-                // No recursive traversal or follow-through of directories.
-                if (child.isDirectory() || !child.delete()) removed = false;
+                // Recheck each path; never traverse nested directories or links.
+                if (!isScratchDirectory(directory) || !isScratchFile(child) || !child.delete())
+                    throw new IOException("SQLite diagnostic cleanup incomplete");
             }
-            if (!directory.delete() || !removed) throw new IOException("SQLite diagnostic cleanup incomplete");
+            if (!isScratchDirectory(directory) || !directory.delete())
+                throw new IOException("SQLite diagnostic cleanup incomplete");
         }
     }
 }

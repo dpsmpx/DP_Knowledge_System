@@ -21,3 +21,12 @@ class PortableDatabaseOfflineTests(unittest.TestCase):
             self.assertNotIn(forbidden, code)
         self.assertNotIn("KnowledgePortableDatabaseOffline.inspect(",
                          (JAVA / "KnowledgeMigrationActivity.java").read_text())
+
+    def test_normal_and_stale_cleanup_share_strict_validation(self):
+        code = (JAVA / "KnowledgePortableDatabaseOffline.java").read_text()
+        self.assertIn("final File[] children = validatedChildren(dir)", code)
+        self.assertIn("final File[] children = validatedChildren(directory)", code)
+        self.assertIn("child.isFile() && child.equals(child.getCanonicalFile())", code)
+        self.assertIn("if (!isScratchFile(child)) throw new IOException", code)
+        self.assertIn("if (!isScratchDirectory(directory) || !isScratchFile(child) || !child.delete())", code)
+        self.assertIn("if (!oldEnough(child, now))", code)

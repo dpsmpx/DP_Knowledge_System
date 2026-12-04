@@ -435,3 +435,14 @@ standalone также требует newly created exclusive copy (как WAL). 
 учитывается как failed diagnostic, без установки/активации, без raw paths.
 Это не резервирование диска, не hard quota для SQLite temp files и не
 гарантия отсутствия ENOSPC при внешних writers; native QA остаётся.
+
+Срез 6c.3b.2b.4c.6c.6: normal и stale cleanup используют общую строгую
+проверку exact UUID scratch directory, canonical path и allowlist только
+snapshot.sqlite/WAL/SHM/journal regular files. Весь каталог проверяется
+до первого удаления; неизвестные файлы, вложенные каталоги и symlinks
+сохраняются вместе с known siblings, schema probe использует тот же
+критерий каталога. Stale cleanup сохраняет 12h age guard для каждого файла
+и продолжает обход после отказа отдельного кандидата. JVM fixtures и static
+regression. Нет recursive traversal, live writes или DB install. Не является
+атомарным удалением или защитой от произвольных concurrent external writers;
+аномальные приватные scratch directories могут остаться до ручной проверки.
