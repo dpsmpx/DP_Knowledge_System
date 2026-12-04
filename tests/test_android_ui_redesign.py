@@ -47,6 +47,9 @@ class RedesignTests(unittest.TestCase):
                 "knowledge_backup_export": "requestJournalExport()",
                 "knowledge_backup_import": "requestJournalImport()",
                 "knowledge_backup_recovery": "requestJournalRecovery()",
+                "knowledge_data_settings_transfer": "new Intent(this, KnowledgeSettingsTransferActivity.class)",
+                "knowledge_data_full_migration": "new Intent(this, KnowledgeMigrationActivity.class)",
+                "knowledge_data_updates": "new Intent(this, KnowledgeAppUpdateActivity.class)",
             }),
             (editor, "knowledge_editor_tools", "KnowledgeDocumentActivity.java", {
                 "knowledge_editor_inspect": "inspectDocument()",

@@ -185,3 +185,14 @@ EN/RU labels, two static route/lifecycle regressions; no migration or network
 trigger on opening the menu. CI pending; device NOT RUN. Existing context,
 review, books, models and Processes routes preserved; physical navigation,
 accessibility and context-pane acceptance remain open. No main merge/release.
+
+
+### R4 CI correction — 04.12.2026
+
+HEAD bd53f07: [Python CI](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47352390034)
+ran 814 tests, one failure in test_primary_action_budgets_and_single_menu_ownership:
+its exact menu route map omitted the three new data/update actions. Extend
+that map with their exact Intent destinations; retain strict equality, unique
+ownership, 48dp target and existing handler/budget checks. No production
+change or test suppression. Android CI 47352390032 status at correction:
+in_progress/pending. New HEAD CI pending. R4 continues after green CI.
