@@ -137,7 +137,7 @@ final class KnowledgePortableWalRecovery {
             return false;
         }
         // Reopen the closed standalone copy read-only. No schema or row data escapes.
-        return KnowledgePortableDatabaseOffline.integrityOk(copy);
+        return KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy);
     }
 
     private static void guard(KnowledgeWorkspaceOperations.Access access) throws IOException {

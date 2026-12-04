@@ -13,7 +13,7 @@ class PortableWalRecoveryTests(unittest.TestCase):
                          'new File(scratch, "snapshot.sqlite")', 'new File(scratch, "snapshot.sqlite-wal")',
                          "SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING", "PRAGMA wal_checkpoint(FULL)",
                          "cursor.getLong(1) != expected.frames", "cursor.getLong(2) != expected.frames",
-                         "PRAGMA journal_mode=DELETE", "KnowledgePortableDatabaseOffline.integrityOk(copy)",
+                         "PRAGMA journal_mode=DELETE", "KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy)",
                          "copy.length() != expected.committedPages * expected.pageSize",
                          "KnowledgePortableDatabasePlan.Header.ROLLBACK_MODE"):
             self.assertIn(fragment, code)

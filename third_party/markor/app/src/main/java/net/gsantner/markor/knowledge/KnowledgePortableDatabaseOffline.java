@@ -42,7 +42,7 @@ final class KnowledgePortableDatabaseOffline {
                 if (family.base.equals(familyBase)) chosen = family;
             }
             final boolean ok = check(verified, chosen, context.getCacheDir().getCanonicalFile(), access,
-                    KnowledgePortableDatabaseOffline::integrityOk, null);
+                    KnowledgePortableDatabaseOffline::integrityAndSchemaOk, null);
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
             return ok;
@@ -112,6 +112,12 @@ final class KnowledgePortableDatabaseOffline {
             }
             return ok;
         }
+    }
+
+    static boolean integrityAndSchemaOk(File copy) throws IOException {
+        if (!integrityOk(copy)) return false;
+        KnowledgePortableDatabaseSchema.inspect(copy);
+        return true;
     }
 
     static boolean integrityOk(File copy) throws IOException {

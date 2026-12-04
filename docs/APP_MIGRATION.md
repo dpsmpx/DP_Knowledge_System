@@ -378,3 +378,17 @@ SQLite device QA. Нет UI, установки или persistent recovered outp
 Не доказывает snapshot provenance, schema compatibility или power-loss
 atomicity; rollback journal families остаются deferred. Native operation
 не имеет hard timeout; отмена проверяется на boundaries.
+
+Срез 6c.3b.2b.4c.6c.1: SQLite schema metadata diagnostic на closed
+standalone scratch после integrity: application_id, user_version,
+sqlite_master type/name/tbl_name/sql в BINARY order, length-prefixed
+SHA-256 (null отдельно), max 4096 objects / 2 MiB metadata. Не читает
+user rows, не исполняет архивный DDL, не возвращает имена/SQL в UI.
+ExactMatch консервативный, не semantic equivalence. Native diagnostic
+standalone и WAL требует bounded schema read; результат пока boolean,
+отпечаток не сохраняется. В проверенных store classes единственная
+найденная SQLite схема — disposable KnowledgeLocalIndex (v5); policy
+REBUILD_DERIVED для exact index family, DEFER_UNREGISTERED для остальных.
+Не утверждается exhaustive audit всех зависимостей. Нет доверенного
+persistent DB schema contract; разрешение установки не добавлено.
+JVM fingerprint/policy tests и static guard; native device QA остаётся.
