@@ -26,6 +26,13 @@ final class KnowledgePortablePackageBinding {
         if (verified == null || !KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(verified.format)) {
             throw new IOException("Portable package required");
         }
+        return verified.portableBinding(access);
+    }
+
+    /** Called only by the owning Verified instance; no filesystem results cached. */
+    static String compute(final KnowledgeMigrationPackage.Verified verified,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         try {
             final MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update((verified.format + "\n").getBytes(StandardCharsets.UTF_8));

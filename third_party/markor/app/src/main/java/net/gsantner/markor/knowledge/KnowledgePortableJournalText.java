@@ -1,7 +1,6 @@
 /* Copyright 2026 DP Knowledge System contributors; SPDX-License-Identifier: Apache-2.0 */
 package net.gsantner.markor.knowledge;
 
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -55,32 +54,34 @@ final class KnowledgePortableJournalText {
         }
         try {
             final MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            final ByteArrayOutputStream bytes = new ByteArrayOutputStream((int) expectedBytes);
+            // One bounded byte array, shared by SHA-256 and strict UTF-8 decode.
+            // No ByteArrayOutputStream growth or toByteArray copy.
+            final byte[] bytes = new byte[(int) expectedBytes];
+            int offset = 0;
             try (FileInputStream input = new FileInputStream(file)) {
-                final byte[] buffer = new byte[8192];
-                int count;
-                while ((count = input.read(buffer)) != -1) {
+                while (offset < bytes.length) {
                     KnowledgeWorkspaceOperations.requireReadAccess(access);
-                    if (count > expectedBytes - bytes.size()) {
-                        throw new IOException("Portable journal changed or read cancelled");
-                    }
-                    digest.update(buffer, 0, count);
-                    bytes.write(buffer, 0, count);
+                    final int count = input.read(bytes, offset, Math.min(8192, bytes.length - offset));
+                    if (count <= 0) throw new IOException("Portable journal truncated");
+                    digest.update(bytes, offset, count);
+                    offset += count;
                 }
+                KnowledgeWorkspaceOperations.requireReadAccess(access);
+                if (input.read() != -1) throw new IOException("Portable journal grew");
             }
             final StringBuilder hash = new StringBuilder(64);
             for (byte b : digest.digest()) {
                 hash.append(Character.forDigit((b >>> 4) & 15, 16));
                 hash.append(Character.forDigit(b & 15, 16));
             }
-            if (bytes.size() != expectedBytes || !expectedHash.equals(hash.toString())) {
+            if (offset != expectedBytes || !expectedHash.equals(hash.toString())) {
                 throw new IOException("Portable journal changed");
             }
             KnowledgeWorkspaceOperations.requireReadAccess(access);
             final String text = StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes.toByteArray())).toString();
+                    .decode(ByteBuffer.wrap(bytes)).toString();
             KnowledgeWorkspaceOperations.requireReadAccess(access);
             return text;
         } catch (NoSuchAlgorithmException impossible) {

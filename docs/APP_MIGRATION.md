@@ -489,3 +489,15 @@ access в preview/plan/journal. Обновлены проверки обоих �
 pending), исходного selection epoch, pending/access propagation и полного
 recheck; read-only/explicit-resume guarantees сохранены. Production code
 не изменён; native Android QA и новый CI отдельно.
+
+Срез 6c.3b.2b.4c.6c.10: immutable authenticated manifest digest memoized
+на экземпляре Verified (final immutable Entry, defensive unmodifiable list),
+volatile successful result only; access guard на cold/warm path, cancelled
+calculation не кэшируется, параллельный cold compute допустим. Не кэшируются
+SHA или статус файлов, каждый disk payload и journal recheck сохраняется.
+Journal read использует один bounded byte[] вместо ByteArrayOutputStream
+и полной toByteArray копии; SHA по read chunks, exact EOF, strict UTF-8,
+cancellation сохранены. JVM cold/warm/cancel/mutation/length/hash/UTF-8 tests,
+static guards. Нет persistent cache или изменения archive format/restore
+policy. Реальное ускорение и peak heap требуют device benchmark; global
+monitor и полный disk recheck остаются.

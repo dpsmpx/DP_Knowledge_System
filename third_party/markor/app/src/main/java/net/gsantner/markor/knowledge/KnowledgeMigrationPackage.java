@@ -93,6 +93,8 @@ public final class KnowledgeMigrationPackage {
         final int settingsGroups;
         final int settingsEntries;
         final int portableSettingsEntries;
+        // Only immutable manifest metadata; never cache verification of files.
+        private volatile String portableBinding;
 
         Verified(final File root, final List<Entry> checked, final long total) {
             this(root, checked, total, FORMAT);
@@ -116,6 +118,18 @@ public final class KnowledgeMigrationPackage {
             entries = Collections.unmodifiableList(new ArrayList<>(checked));
             bytes = total;
             this.format = format;
+        }
+
+        String portableBinding(final KnowledgeWorkspaceOperations.Access access) throws IOException {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            String digest = portableBinding;
+            if (digest == null) {
+                digest = KnowledgePortablePackageBinding.compute(this, access);
+                KnowledgeWorkspaceOperations.requireReadAccess(access);
+                portableBinding = digest;
+            }
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            return digest;
         }
 
         public File stagedFile(final Entry entry) throws IOException {

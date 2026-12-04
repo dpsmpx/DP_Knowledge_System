@@ -32,6 +32,29 @@ public class KnowledgePortablePackageBindingTest {
         assertNotEquals(digest, binding(entry("notebook/a.md", "open", 8, 'a'), journal, prefs));
     }
 
+    @Test public void cachedBindingIsPerImmutableVerifiedInstance() throws Exception {
+        KnowledgeMigrationPackage.Entry note = entry("notebook/a.md", "open", 7, 'a');
+        java.util.ArrayList<KnowledgeMigrationPackage.Entry> original = new java.util.ArrayList<>();
+        original.add(note);
+        KnowledgeMigrationPackage.Verified verified = new KnowledgeMigrationPackage.Verified(
+                new File("unused"), original, 7, KnowledgeMigrationPackage.WORKSPACE_FORMAT);
+        String first = KnowledgePortablePackageBinding.digest(verified);
+        original.add(entry("notebook/b.md", "open", 8, 'b'));
+        int[] calls = {0};
+        assertSame(first, KnowledgePortablePackageBinding.digest(verified, () -> {
+            calls[0]++;
+            return true;
+        }));
+        assertEquals(3, calls[0]); // access checked, no repeat manifest loop
+        assertEquals(1, verified.entries.size());
+        assertNotEquals(first, KnowledgePortablePackageBinding.digest(new KnowledgeMigrationPackage.Verified(
+                new File("unused"), original, 15, KnowledgeMigrationPackage.WORKSPACE_FORMAT)));
+        try {
+            verified.entries.add(note);
+            fail("Manifest became mutable");
+        } catch (UnsupportedOperationException expected) { }
+    }
+
     @Test public void duplicatePathsRejected() throws Exception {
         final KnowledgeMigrationPackage.Entry note = entry("notebook/a.md", "open", 7, 'a');
         try { binding(note, note); fail("Duplicate accepted"); } catch (IOException expected) { }

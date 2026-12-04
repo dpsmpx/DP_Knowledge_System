@@ -22,3 +22,20 @@ class PortableReadCancellationTests(unittest.TestCase):
                      "KnowledgePortableWorkspacePlan", "KnowledgePortableSourceReport"):
             self.assertIn("KnowledgeWorkspaceOperations.requireReadAccess(access)",
                           (JAVA / (name + ".java")).read_text())
+
+    def test_only_immutable_metadata_cached_and_journal_still_hashed(self):
+        package = (JAVA / "KnowledgeMigrationPackage.java").read_text()
+        self.assertIn("entries = Collections.unmodifiableList(new ArrayList<>(checked))", package)
+        self.assertIn("private volatile String portableBinding;", package)
+        self.assertIn("KnowledgePortablePackageBinding.compute(this, access)", package)
+        binding = (JAVA / "KnowledgePortablePackageBinding.java").read_text()
+        self.assertIn("return verified.portableBinding(access)", binding)
+        journal = (JAVA / "KnowledgePortableJournalText.java").read_text()
+        self.assertIn("final byte[] bytes = new byte[(int) expectedBytes]", journal)
+        self.assertIn("digest.update(bytes, offset, count)", journal)
+        self.assertIn("if (input.read() != -1)", journal)
+        self.assertIn("!expectedHash.equals(hash.toString())", journal)
+        self.assertIn("ByteBuffer.wrap(bytes)", journal)
+        self.assertNotIn("new ByteArrayOutputStream", journal)
+        for name in ("KnowledgePortableNotebookPlan", "KnowledgePortablePrivatePlan"):
+            self.assertIn("matches(verified.stagedFile(entry), entry, access)", (JAVA / (name + ".java")).read_text())
