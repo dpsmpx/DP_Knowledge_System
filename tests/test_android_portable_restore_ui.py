@@ -9,7 +9,7 @@ class PortableRestoreUiTests(unittest.TestCase):
         code = (JAVA / "KnowledgeMigrationActivity.java").read_text()
         self.assertIn("if (!ownerForeground || pendingPortableRestoreUri == null || busy) return;", code)
         self.assertIn("route.status == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING", code)
-        self.assertIn("KnowledgePortableRestoreResume.inspect(this, stage, destination, rootKey, expectedEpoch)", code)
+        self.assertIn("KnowledgePortableRestoreResume.inspect(this, stage, destination, rootKey, expectedEpoch,", code)
         self.assertIn("verified == stage && portableRestoreSession && ownerCurrent(request, epoch)", code)
         pause = code.split("protected void onPause()", 1)[1].split("private boolean ownerCurrent", 1)[0]
         self.assertLess(pause.index("ownerRequest.incrementAndGet()"), pause.index("releaseStage()"))

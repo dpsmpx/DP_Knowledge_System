@@ -26,14 +26,14 @@ final class KnowledgePortableRestorePrepare {
         }
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             requireRoot(context, destination, preview, access);
-            if (!confirmedPackageSha.equals(KnowledgePortablePackageBinding.digest(verified))) {
+            if (!confirmedPackageSha.equals(KnowledgePortablePackageBinding.digest(verified, access))) {
                 throw new IOException("Confirmed package changed");
             }
-            preview.recheck(context, verified, destination);
+            preview.recheck(context, verified, destination, access);
             if (preview.notebook.conflicts != 0 || preview.privateData.conflicts != 0) {
                 throw new IOException("Restore conflicts require resolution");
             }
-            final String text = KnowledgePortableJournalText.read(verified, preview.journalSha256);
+            final String text = KnowledgePortableJournalText.read(verified, preview.journalSha256, access);
             final File root = requireRoot(context, destination, preview, access);
             final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(
                     context.getNoBackupFilesDir(), root);

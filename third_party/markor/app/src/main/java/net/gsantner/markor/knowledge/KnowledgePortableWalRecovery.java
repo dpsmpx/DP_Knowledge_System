@@ -24,13 +24,13 @@ final class KnowledgePortableWalRecovery {
             Uri destination, KnowledgePortableRestorePreview preview, String familyBase,
             KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
         if (preview == null || !preview.pending || preview.missingJournal
-                || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified))) {
+                || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified, access))) {
             throw new IOException("Completed pending restore required");
         }
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
-            preview.recheck(context, verified, destination);
+            preview.recheck(context, verified, destination, access);
             final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
             if (!preview.workspace.equals(workspace.getAbsolutePath())) throw new IOException("Restore route changed");

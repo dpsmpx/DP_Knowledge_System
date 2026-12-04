@@ -21,6 +21,14 @@ final class KnowledgePortableRestoreResume {
                 confirmedRootKey, expectedEpoch);
     }
 
+    static KnowledgePortableRestorePreview inspect(final Context context,
+            final KnowledgeMigrationPackage.Verified verified, final Uri destination,
+            final String confirmedRootKey, final long expectedEpoch,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
+        return KnowledgePortableRestorePreview.inspectPending(context, verified, destination,
+                confirmedRootKey, expectedEpoch, access);
+    }
+
     static KnowledgePortableRestoreFiles.Result resume(final Context context,
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
             final KnowledgePortableRestorePreview preview, final String confirmedPackageSha,
@@ -32,13 +40,13 @@ final class KnowledgePortableRestoreResume {
         }
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
-            preview.recheck(context, verified, destination);
+            preview.recheck(context, verified, destination, access);
             if (preview.notebook.conflicts != 0 || preview.privateData.conflicts != 0) {
                 throw new IOException("Restore conflicts require resolution");
             }
             KnowledgePortableRestorePreview ready = preview;
             if (preview.missingJournal) {
-                final String text = KnowledgePortableJournalText.read(verified, preview.journalSha256);
+                final String text = KnowledgePortableJournalText.read(verified, preview.journalSha256, access);
                 final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
                 if (!preview.workspace.equals(KnowledgeWorkspaceRoute.pendingRecoveryPath(
                         context.getNoBackupFilesDir(), root).getAbsolutePath())) {
@@ -55,7 +63,7 @@ final class KnowledgePortableRestoreResume {
                         || !confirmedPackageSha.equals(result.getString("package_sha256"))) {
                     throw new IOException("Repaired journal outcome requires inspection");
                 }
-                ready = inspect(context, verified, destination, preview.rootKey, preview.selectionEpoch);
+                ready = inspect(context, verified, destination, preview.rootKey, preview.selectionEpoch, access);
                 preview.requireAfterRepair(ready);
             }
             return KnowledgePortableRestoreFiles.install(context, verified, destination, ready,

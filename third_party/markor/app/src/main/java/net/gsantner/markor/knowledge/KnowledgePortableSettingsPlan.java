@@ -85,20 +85,20 @@ final class KnowledgePortableSettingsPlan {
             KnowledgeWorkspaceOperations.Access access)
             throws IOException, GeneralSecurityException, org.json.JSONException {
         if (preview == null || !preview.pending || preview.missingJournal || password == null
-                || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified))) {
+                || !preview.packageSha.equals(KnowledgePortablePackageBinding.digest(verified, access))) {
             throw new IOException("Completed authenticated pending restore required");
         }
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             KnowledgePortableRestoreFinish.requireComplete(preview.notebook, preview.privateData, true);
-            preview.recheck(context, verified, destination);
+            preview.recheck(context, verified, destination, access);
             final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
             if (!preview.workspace.equals(workspace.getAbsolutePath())) throw new IOException("Restore route changed");
             final File marker = new File(workspace.getParentFile(), workspace.getName()
                     + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX);
             KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
-            final KnowledgeMigrationPreferences.Preview settings = read(verified, password);
+            final KnowledgeMigrationPreferences.Preview settings = read(verified, password, access);
             final KnowledgePortableSettingsPlan result = compare(settings,
                     context.getSharedPreferences("app", Context.MODE_PRIVATE).getAll(), preview.packageSha);
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
@@ -108,9 +108,11 @@ final class KnowledgePortableSettingsPlan {
     }
 
     private static KnowledgeMigrationPreferences.Preview read(KnowledgeMigrationPackage.Verified verified,
-            char[] password) throws IOException, GeneralSecurityException {
+            char[] password, KnowledgeWorkspaceOperations.Access access) throws IOException, GeneralSecurityException {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
         KnowledgeMigrationPackage.Entry prefs = null;
         for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             if (KnowledgeMigrationPackage.PREFS.equals(entry.path)) {
                 if (prefs != null || !"encrypted".equals(entry.kind)) throw new IOException("Invalid settings entry");
                 prefs = entry;
@@ -122,6 +124,7 @@ final class KnowledgePortableSettingsPlan {
             envelope = KnowledgePrivateNotesStore.readBounded(in, KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES + 64);
         }
         try {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             final byte[] hash = MessageDigest.getInstance("SHA-256").digest(envelope);
             final StringBuilder hex = new StringBuilder(64);
             for (byte value : hash) {
@@ -131,13 +134,16 @@ final class KnowledgePortableSettingsPlan {
             if (envelope.length != prefs.bytes || !prefs.sha256.equals(hex.toString())) {
                 throw new IOException("Staged settings changed");
             }
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
             final byte[] clear = KnowledgeNotesCrypto.decrypt(envelope, password);
             try {
+                KnowledgeWorkspaceOperations.requireReadAccess(access);
                 final KnowledgeMigrationPreferences.Preview settings = KnowledgeMigrationPreferences.validatePortable(clear);
                 if (settings.entries != verified.settingsEntries || settings.groups != verified.settingsGroups
                         || settings.portableEntries != verified.portableSettingsEntries) {
                     throw new IOException("Authenticated settings counts changed");
                 }
+                KnowledgeWorkspaceOperations.requireReadAccess(access);
                 return settings;
             } finally { Arrays.fill(clear, (byte) 0); }
         } finally { Arrays.fill(envelope, (byte) 0); }

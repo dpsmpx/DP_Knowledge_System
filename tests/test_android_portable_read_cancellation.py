@@ -39,3 +39,27 @@ class PortableReadCancellationTests(unittest.TestCase):
         self.assertNotIn("new ByteArrayOutputStream", journal)
         for name in ("KnowledgePortableNotebookPlan", "KnowledgePortablePrivatePlan"):
             self.assertIn("matches(verified.stagedFile(entry), entry, access)", (JAVA / (name + ".java")).read_text())
+
+    def test_foreground_restore_routes_propagate_cancellation(self):
+        ui = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        for route in ("KnowledgePortableRestoreResume", "KnowledgePortableRestorePreview"):
+            self.assertIn(route + ".inspect(this, stage, destination, rootKey, expectedEpoch,\n                                () -> ownerCurrent(request, expectedEpoch))", ui)
+        self.assertIn("KnowledgePortableRestoreResume.inspect(this, stage, destination, preview.rootKey, epoch, access)", ui)
+        for name in ("KnowledgePortableRestorePrepare", "KnowledgePortableRestoreResume",
+                     "KnowledgePortableSettingsPlan", "KnowledgePortableDatabaseOffline", "KnowledgePortableWalRecovery"):
+            code = (JAVA / (name + ".java")).read_text()
+            self.assertIn("preview.recheck(context, verified, destination, access)", code)
+        finish = (JAVA / "KnowledgePortableRestoreFinish.java").read_text()
+        self.assertIn("preview.recheck(context, verified, destination, live)", finish)
+        preview = (JAVA / "KnowledgePortableRestorePreview.java").read_text()
+        for mode in ("true", "false"):
+            self.assertIn("inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, " + mode + ", access)", preview)
+        resume = (JAVA / "KnowledgePortableRestoreResume.java").read_text()
+        self.assertIn("preview.rootKey, preview.selectionEpoch, access)", resume)
+        for name in ("KnowledgePortableRestorePrepare", "KnowledgePortableRestoreResume"):
+            self.assertIn("KnowledgePortableJournalText.read(verified, preview.journalSha256, access)",
+                          (JAVA / (name + ".java")).read_text())
+        settings = (JAVA / "KnowledgePortableSettingsPlan.java").read_text()
+        self.assertIn("read(verified, password, access)", settings)
+        self.assertIn("finally { Arrays.fill(clear, (byte) 0); }", settings)
+        self.assertIn("finally { Arrays.fill(envelope, (byte) 0); }", settings)

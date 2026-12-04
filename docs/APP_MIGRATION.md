@@ -501,3 +501,14 @@ cancellation сохранены. JVM cold/warm/cancel/mutation/length/hash/UTF-8
 static guards. Нет persistent cache или изменения archive format/restore
 policy. Реальное ускорение и peak heap требуют device benchmark; global
 monitor и полный disk recheck остаются.
+
+Срез 6c.3b.2b.4c.6c.11: распространение live cancellation на initial
+fresh/pending UI preview, post-install pending preview, prepare/repair,
+settings preview/apply, finish и внутренние single-family diagnostics.
+Read-only overloads с исходным root/epoch/mode и access, без изменения
+границ workspace monitor и write/confirmation gates. Settings reauth
+проверяет access до/после hash/decrypt/parse, очистка clear/envelope в
+finally сохранена. Отмена не откатывает уже опубликованный journal,
+файлы, preferences или удалённый pending marker; повторное подтверждение
+и диагностика остаются обязательными. I/O, crypto и Python вызов не hard
+interruptible. Static route regressions; native lifecycle/device QA open.

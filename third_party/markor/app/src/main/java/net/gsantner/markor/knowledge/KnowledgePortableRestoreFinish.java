@@ -22,7 +22,7 @@ final class KnowledgePortableRestoreFinish {
             throws IOException, JSONException {
         if (!confirmed || preview == null || !preview.pending || preview.missingJournal
                 || confirmedPackageSha == null || !confirmedPackageSha.equals(preview.packageSha)
-                || !confirmedPackageSha.equals(KnowledgePortablePackageBinding.digest(verified))) {
+                || !confirmedPackageSha.equals(KnowledgePortablePackageBinding.digest(verified, access))) {
             throw new IOException("Explicit completed restore confirmation required");
         }
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
@@ -32,7 +32,7 @@ final class KnowledgePortableRestoreFinish {
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
             requireComplete(preview.notebook, preview.privateData, confirmedDeferred);
             // Full package/source/chain and destination digest recheck, not a cached file-phase result.
-            preview.recheck(context, verified, destination);
+            preview.recheck(context, verified, destination, live);
             final File root = KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, live);
             final File workspace = KnowledgeWorkspaceRoute.pendingRecoveryPath(context.getNoBackupFilesDir(), root);
             if (!preview.workspace.equals(workspace.getAbsolutePath())) {

@@ -1174,7 +1174,7 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("pendingPortableRestoreUri = data.getData();", activity)
         self.assertIn("previewPortableRestore(destination);", activity)
         self.assertIn("!KnowledgeMigrationPackage.FORMAT.equals(stage.format)", activity)
-        self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch)", activity)
+        self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch,", activity)
         self.assertIn("KnowledgePendingRestore.inspect(this, key, expectedEpoch)", activity)
         for forbidden in ("portableJournalInstall(", "KnowledgePendingRestore.finish(",
                           "setNotebookDirectory("):

@@ -539,8 +539,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 final KnowledgeWorkspaceRoute.Selection route = KnowledgeWorkspaceRoute.inspect(
                         getNoBackupFilesDir(), root);
                 return route.status == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING
-                        ? KnowledgePortableRestoreResume.inspect(this, stage, destination, rootKey, expectedEpoch)
-                        : KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch);
+                        ? KnowledgePortableRestoreResume.inspect(this, stage, destination, rootKey, expectedEpoch,
+                                () -> ownerCurrent(request, expectedEpoch))
+                        : KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch,
+                                () -> ownerCurrent(request, expectedEpoch));
             }
         }, result -> {
             if (portableCurrent(stage, request, expectedEpoch)) {
@@ -633,7 +635,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                             preview.packageSha, true, access);
                 }
                 if (!access.allowed()) throw new IOException("Restore approval expired");
-                return KnowledgePortableRestoreResume.inspect(this, stage, destination, preview.rootKey, epoch);
+                return KnowledgePortableRestoreResume.inspect(this, stage, destination, preview.rootKey, epoch, access);
             }
         }, completed -> {
             if (portableCurrent(stage, request, epoch)) {

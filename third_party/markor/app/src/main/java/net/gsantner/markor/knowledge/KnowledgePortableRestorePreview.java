@@ -57,11 +57,29 @@ final class KnowledgePortableRestorePreview {
         }
     }
 
+    static KnowledgePortableRestorePreview inspect(final Context context,
+            final KnowledgeMigrationPackage.Verified verified, final Uri destination,
+            final String confirmedRootKey, final long expectedEpoch,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, false, access);
+        }
+    }
+
     static KnowledgePortableRestorePreview inspectPending(final Context context,
             final KnowledgeMigrationPackage.Verified verified, final Uri destination,
             final String confirmedRootKey, final long expectedEpoch) throws IOException, JSONException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, true, () -> true);
+        }
+    }
+
+    static KnowledgePortableRestorePreview inspectPending(final Context context,
+            final KnowledgeMigrationPackage.Verified verified, final Uri destination,
+            final String confirmedRootKey, final long expectedEpoch,
+            final KnowledgeWorkspaceOperations.Access access) throws IOException, JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return inspectLocked(context, verified, destination, confirmedRootKey, expectedEpoch, true, access);
         }
     }
 
