@@ -266,3 +266,12 @@ snapshot, последнего access guard, commit и readback; полная а
 getDefaultPreferences/raw editor, прямые Context writers и другие процессы
 пока не покрыты; UI подключения restore всё ещё нет. JVM guard regression и
 static writer audit. Power-loss/глобальная атомарность не заявляются.
+
+Срез 6c.3b.2b.4c.5c.2: AndroidX PreferenceDataStore установлен перед XML
+inflation в общем GsPreferenceFragmentBase. Все шесть штатных типов сохраняются
+в исходный SharedPreferences group через короткий publication barrier с apply;
+чтение и listener исходной группы сохраняются. JVM proxy-тест всех типов и
+static integration. AndroidX меняет режим default-value initialization при
+DataStore; физическая проверка первого открытия, custom/ColorPreference,
+слушателей и refresh UI ещё необходима. Прямые raw Context writers и editor
+из getDefaultPreferences пока вне барьера; restore UI остаётся отключён.
