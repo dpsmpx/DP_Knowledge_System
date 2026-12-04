@@ -1016,3 +1016,17 @@ Stage 17 / аналитика / поиск / UI / модели / backup — в
 сквозные маршруты Library/Decisions/Processes/Settings, onboarding,
 проверяемый context/evidence/relations, общая review shell, доступность
 и наблюдаемый прогресс. Не считать статические маршруты физической QA.
+
+
+## R4 — Onboarding and direct Settings data routes (2026-12-04)
+
+First-run and Hub privacy share the existing privacy controls and credential
+save flow but omit unrelated settings transfer, full migration and update
+buttons. The existing Hub Settings data/journal menu now offers those three
+routes directly alongside journal export/import/recovery. The app-lock guard
+precedes all menu dispatch. EN/RU heading and warning distinguish journal-only
+backup from full migration; updates remain explicit. No additional Hub
+buttons, no new Activity, no changes to migration formats or update transport.
+Regular legacy/private-notebook setup callers keep their data shortcuts for
+reachability. Added structural checks for mode selection and direct routes.
+This is not device or accessibility acceptance; no main merge or release.

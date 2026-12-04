@@ -184,8 +184,8 @@
     <string name="knowledge_process_qa">Device tests and diagnostics</string>
     <string name="knowledge_process_jump_qa">Go to device tests ↓</string>
     <string name="knowledge_manage_decisions">Knowledge decisions and audit</string>
-    <string name="knowledge_manage_backup">Journal backup</string>
-    <string name="knowledge_manage_backup_warning">This is an encrypted backup of the decisions journal only, not a complete backup of all notes or application settings.</string>
+    <string name="knowledge_manage_backup">Data exchange, recovery and updates</string>
+    <string name="knowledge_manage_backup_warning">Choose settings transfer, full migration, or a journal operation. The encrypted journal backup covers the decisions journal only, not all notes or application settings. Updates require a separate explicit action.</string>
     <string name="knowledge_embedding_idle">Embedding processing is idle.</string>
     <string name="knowledge_hub_title">Knowledge Library</string>
     <string name="knowledge_menu">Knowledge Library</string>
@@ -1062,7 +1062,7 @@
     <string name="knowledge_editor_tools">Knowledge tools</string>
     <string name="knowledge_editor_force_save">Force save (including empty note)</string>
     <string name="knowledge_automation_settings">Automation</string>
-    <string name="knowledge_journal_tools">Journal operations</string>
+    <string name="knowledge_journal_tools">Data and update tools</string>
     <string name="dpks_private_heading">Private encrypted notes</string>
     <string name="dpks_private_closed">Notebook locked. The shared Obsidian folder is unchanged.</string>
     <string name="dpks_private_new_note">New note</string>

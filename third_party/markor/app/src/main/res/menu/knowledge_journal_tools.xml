@@ -4,4 +4,7 @@
     <item android:id="@+id/knowledge_backup_export" android:title="@string/knowledge_backup_export" />
     <item android:id="@+id/knowledge_backup_import" android:title="@string/knowledge_backup_import" />
     <item android:id="@+id/knowledge_backup_recovery" android:title="@string/knowledge_backup_recovery" />
+    <item android:id="@+id/knowledge_data_settings_transfer" android:title="@string/private_settings_transfer_title" />
+    <item android:id="@+id/knowledge_data_full_migration" android:title="@string/knowledge_migration_title" />
+    <item android:id="@+id/knowledge_data_updates" android:title="@string/knowledge_update_title" />
 </menu>

@@ -1693,6 +1693,28 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         for name in required:
             self.assertEqual(1, observed.count("@+id/" + name), name)
 
+    def test_data_and_update_routes_are_direct_and_guarded(self):
+        hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        menu = ET.parse(ROOT / "res/menu/knowledge_journal_tools.xml").getroot()
+        routes = {
+            "knowledge_data_settings_transfer": "KnowledgeSettingsTransferActivity",
+            "knowledge_data_full_migration": "KnowledgeMigrationActivity",
+            "knowledge_data_updates": "KnowledgeAppUpdateActivity",
+        }
+        items = [item.get(ANDROID + "id") for item in menu.iter("item")]
+        handler = hub.split("private void showJournalTools(", 1)[1].split(
+            "private void showWorkspacePage(", 1)[0]
+        self.assertLess(handler.index("if (isAppAccessLocked()) return true;"),
+                        handler.index("final int id"))
+        for key, target in routes.items():
+            self.assertEqual(1, items.count("@+id/" + key))
+            self.assertIn("id == R.id." + key, handler)
+            self.assertIn("new Intent(this, " + target + ".class)", handler)
+        for action in ("requestJournalExport()", "requestJournalImport()",
+                       "requestJournalRecovery()"):
+            self.assertIn(action, handler)
+        self.assertEqual(6, len(items))
+
     def test_navigation_separates_library_decisions_processes_and_settings(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
         menu = ET.parse(ROOT / "res/menu/knowledge_navigation.xml").getroot()

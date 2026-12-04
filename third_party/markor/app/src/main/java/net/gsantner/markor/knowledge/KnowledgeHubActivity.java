@@ -492,7 +492,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         findViewById(R.id.knowledge_journal_tools).setOnClickListener(this::showJournalTools);
         findViewById(R.id.knowledge_open_guide).setOnClickListener(view -> showKnowledgeGuide());
         findViewById(R.id.knowledge_open_privacy_setup).setOnClickListener(view ->
-                AppSetupDialog.show(this, false));
+                AppSetupDialog.showPrivacyOnly(this));
         findViewById(R.id.knowledge_open_editor_preferences).setOnClickListener(view -> {
             if (!isAppAccessLocked()) SettingsActivity.openEditorSettings(this);
         });
@@ -2021,6 +2021,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (id == R.id.knowledge_backup_export) requestJournalExport();
             else if (id == R.id.knowledge_backup_import) requestJournalImport();
             else if (id == R.id.knowledge_backup_recovery) requestJournalRecovery();
+            else if (id == R.id.knowledge_data_settings_transfer) {
+                startActivity(new Intent(this, KnowledgeSettingsTransferActivity.class));
+            } else if (id == R.id.knowledge_data_full_migration) {
+                startActivity(new Intent(this, KnowledgeMigrationActivity.class));
+            } else if (id == R.id.knowledge_data_updates) {
+                startActivity(new Intent(this, KnowledgeAppUpdateActivity.class));
+            }
             else return false;
             return true;
         });

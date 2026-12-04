@@ -23,7 +23,7 @@ import net.gsantner.markor.model.AppSettings;
 
 /**
  * Reusable setup surface. Keep new initial/regular app preferences together;
- * the first-run entry and Settings both invoke this exact same dialog.
+ * first-run and regular Settings share the privacy controls and save logic.
  */
 public final class AppSetupDialog {
     private AppSetupDialog() { }
@@ -34,8 +34,18 @@ public final class AppSetupDialog {
 
     public static void show(final MarkorBaseActivity activity, final boolean firstRun,
                             final Runnable onSaved) {
+        showInternal(activity, firstRun, onSaved, !firstRun);
+    }
+
+    /** The DPKS Hub owns data exchange and update navigation separately. */
+    public static void showPrivacyOnly(final MarkorBaseActivity activity) {
+        showInternal(activity, false, null, false);
+    }
+
+    private static void showInternal(final MarkorBaseActivity activity, final boolean firstRun,
+                                     final Runnable onSaved, final boolean includeDataTools) {
         if (!AppLockManager.isDpks(activity) || activity.isFinishing()
-                || activity.isDestroyed()) return;
+                || activity.isDestroyed() || activity.isAppAccessLocked()) return;
 
         final int pad = (int) (20 * activity.getResources().getDisplayMetrics().density);
         final LinearLayout contents = new LinearLayout(activity);
@@ -73,23 +83,26 @@ public final class AppSetupDialog {
         screenshotExplanation.setText(R.string.app_setup_screenshots_detail);
         contents.addView(screenshotExplanation);
 
-        final Button transfer = new Button(activity);
-        transfer.setText(R.string.private_settings_transfer_title);
-        transfer.setOnClickListener(view -> activity.startActivity(new Intent(activity,
-                KnowledgeSettingsTransferActivity.class)));
-        contents.addView(transfer);
+        // Legacy settings/private notebook callers retain their data routes.
+        if (includeDataTools) {
+            final Button transfer = new Button(activity);
+            transfer.setText(R.string.private_settings_transfer_title);
+            transfer.setOnClickListener(view -> activity.startActivity(new Intent(activity,
+                    KnowledgeSettingsTransferActivity.class)));
+            contents.addView(transfer);
 
-        final Button migration = new Button(activity);
-        migration.setText(R.string.knowledge_migration_title);
-        migration.setOnClickListener(view -> activity.startActivity(new Intent(activity,
-                KnowledgeMigrationActivity.class)));
-        contents.addView(migration);
+            final Button migration = new Button(activity);
+            migration.setText(R.string.knowledge_migration_title);
+            migration.setOnClickListener(view -> activity.startActivity(new Intent(activity,
+                    KnowledgeMigrationActivity.class)));
+            contents.addView(migration);
 
-        final Button updates = new Button(activity);
-        updates.setText(R.string.knowledge_update_title);
-        updates.setOnClickListener(view -> activity.startActivity(new Intent(activity,
-                KnowledgeAppUpdateActivity.class)));
-        contents.addView(updates);
+            final Button updates = new Button(activity);
+            updates.setText(R.string.knowledge_update_title);
+            updates.setOnClickListener(view -> activity.startActivity(new Intent(activity,
+                    KnowledgeAppUpdateActivity.class)));
+            contents.addView(updates);
+        }
 
         final ScrollView scroll = new ScrollView(activity);
         scroll.addView(contents);

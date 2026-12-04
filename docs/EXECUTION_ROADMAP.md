@@ -169,3 +169,19 @@ execution in this connector-only session. Actual model inference, device
 latency/PSS/thermal, citation coverage and broader real relevance evaluation
 remain separate QA. On green CI, proceed R4; return to R3 for measured defects
 or device acceptance, not speculative optimization. No main merge or release.
+
+
+### R4 settings/onboarding checkpoint — 04.12.2026
+
+R3 corrected HEAD 1a6c172: [Python](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47349924247)
+and [Android](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47349924320)
+SUCCESS; device NOT RUN. R4 reuses prior horizontal redesign and separates
+onboarding/Hub privacy from data and updates. Settings → data and update tools
+now exposes settings transfer, full migration and updates next to all three
+existing journal operations, without increasing the Hub button count.
+First-run and Hub privacy keep three opt-in controls and the same credential
+and save logic. Legacy regular setup callers keep their existing shortcuts.
+EN/RU labels, two static route/lifecycle regressions; no migration or network
+trigger on opening the menu. CI pending; device NOT RUN. Existing context,
+review, books, models and Processes routes preserved; physical navigation,
+accessibility and context-pane acceptance remain open. No main merge/release.
