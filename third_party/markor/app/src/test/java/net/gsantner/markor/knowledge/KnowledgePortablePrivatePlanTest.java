@@ -172,18 +172,43 @@ public class KnowledgePortablePrivatePlanTest {
         add("files/orphan-shm", "open", "shm");
         addBytes("databases/wal.db", "open", sqliteHeader(2));
         add("databases/invalid.db", "open", "not sqlite");
-        add("nobackup/knowledge_index_v1.sqlite-journal", "open", "journal");
         add("files/plain.md", "open", "text");
         final KnowledgePortablePrivatePlan plan = inspect();
-        assertEquals(7, plan.databaseFiles);
-        assertEquals(6, plan.databasePlan.families.size());
+        assertEquals(6, plan.databaseFiles);
+        assertEquals(5, plan.databasePlan.families.size());
         assertEquals(1, plan.databasePlan.offlineCheck);
         assertEquals(2, plan.databasePlan.recovery);
         assertEquals(1, plan.databasePlan.orphan);
         assertEquals(1, plan.databasePlan.unknown);
-        assertEquals(1, plan.databasePlan.derived);
+        assertEquals(0, plan.databasePlan.derived);
         assertFalse(roots.get("databases").exists());
         plan.requireUnchanged(inspect());
+    }
+
+    @Test public void derivedIndexFamilyIsExcludedFromPackagesAndDefensivelyClassified() throws Exception {
+        setup();
+        roots.put("nobackup", new File(temp.getRoot().getCanonicalFile(), "private"));
+        final String base = "nobackup/knowledge_index_v1.sqlite";
+        for (String suffix : new String[]{"", "-wal", "-shm", "-journal"}) {
+            assertFalse(KnowledgeMigrationPackage.validPath(base + suffix));
+        }
+        // Synthetic family tests the defensive classifier independently of the
+        // authenticated package path policy, which must reject this payload.
+        final String path = base + "-journal";
+        add(path, "open", "journal");
+        rejects(() -> inspect());
+        final KnowledgeMigrationPackage.Entry entry = entries.get(entries.size() - 1);
+        final KnowledgePortablePrivatePlan.Item item = new KnowledgePortablePrivatePlan.Item(
+                entry, new File(roots.get("nobackup"), "knowledge_index_v1.sqlite-journal"),
+                KnowledgePortableNotebookPlan.Status.MISSING,
+                KnowledgePortableDatabasePlan.Header.OTHER, false);
+        final KnowledgePortableDatabasePlan plan = KnowledgePortableDatabasePlan.inspect(
+                java.util.Collections.singletonList(item));
+        assertTrue(item.databaseDeferred);
+        assertEquals(1, plan.derived);
+        assertEquals(0, plan.orphan);
+        assertEquals(0, plan.offlineCheck);
+        assertFalse(roots.get("nobackup").exists());
     }
 
     @Test public void malformedSqliteMagicIsDeferredEvenWithoutExtension() throws Exception {

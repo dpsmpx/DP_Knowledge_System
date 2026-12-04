@@ -329,3 +329,11 @@ recovery required, unknown/malformed и offline check required. Ни одна г
 DB, no install, no snapshot guarantee; raw exported DB/WAL may be inconsistent.
 Не детектируются все форматы embedded/шифрованных DB и произвольные sidecars.
 JVM fixtures; следующий шаг — изолированный offline snapshot/validation.
+
+Срез 6c.3b.2b.4c.6a.1 (CI regression): authenticated package fixture
+больше не содержит запрещённый derived FTS journal. Отдельный synthetic
+classifier test проверяет DERIVED без обхода validPath в production;
+все четыре имени index/main/WAL/SHM/journal запрещены на входе, прямой
+private plan их отвергает. Production path policy не ослабляется, DB
+restore/activation не подключаются. Проверка 909b6eb: Android JVM test
+failed на inspect fixture, Python green.
