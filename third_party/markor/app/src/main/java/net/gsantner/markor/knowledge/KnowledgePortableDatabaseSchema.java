@@ -4,6 +4,7 @@ package net.gsantner.markor.knowledge;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
+import android.os.OperationCanceledException;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -53,7 +54,8 @@ final class KnowledgePortableDatabaseSchema {
     }
 
     /** Call only on a verified disposable, standalone diagnostic copy. */
-    static Fingerprint inspect(File copy) throws IOException {
+    static Fingerprint inspect(File copy, KnowledgeSqliteDiagnosticCancellation scope) throws IOException {
+        scope.check();
         if (copy == null || !copy.isFile() || !copy.equals(copy.getCanonicalFile())
                 || !"snapshot.sqlite".equals(copy.getName())
                 || copy.length() > KnowledgePortableDatabaseOffline.MAX_BYTES
@@ -69,31 +71,35 @@ final class KnowledgePortableDatabaseSchema {
         }
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,
                 SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS, corrupt -> {})) {
-            final long appId = scalar(db, "PRAGMA application_id");
-            final long version = scalar(db, "PRAGMA user_version");
+            final long appId = scalar(db, "PRAGMA application_id", scope);
+            final long version = scalar(db, "PRAGMA user_version", scope);
             final Accumulator acc = new Accumulator(appId, version);
             // No SQL from the archive is executed. Do not query user tables,
             // sqlite_sequence or schema-defined views/triggers.
             try (Cursor cursor = db.rawQuery("SELECT type,name,tbl_name,sql FROM sqlite_master "
-                    + "ORDER BY type COLLATE BINARY,name COLLATE BINARY,tbl_name COLLATE BINARY,sql COLLATE BINARY", null)) {
+                    + "ORDER BY type COLLATE BINARY,name COLLATE BINARY,tbl_name COLLATE BINARY,sql COLLATE BINARY", null, scope.signal())) {
                 while (cursor.moveToNext()) {
-                    if (Thread.currentThread().isInterrupted()) throw new IOException("Schema diagnostic cancelled");
+                    scope.check();
                     acc.add(cursor.getString(0), cursor.getString(1), cursor.getString(2),
                             cursor.isNull(3) ? null : cursor.getString(3));
                 }
             }
+            scope.check();
             return acc.finish();
+        } catch (OperationCanceledException cancelled) {
+            throw new IOException("Schema diagnostic cancelled");
         } catch (SQLiteException failure) {
             // Do not leak archived schema text or raw SQLite error messages.
             throw new IOException("Schema diagnostic failed");
         }
     }
 
-    private static long scalar(SQLiteDatabase db, String sql) throws IOException {
-        try (Cursor c = db.rawQuery(sql, null)) {
+    private static long scalar(SQLiteDatabase db, String sql, KnowledgeSqliteDiagnosticCancellation scope) throws IOException {
+        try (Cursor c = db.rawQuery(sql, null, scope.signal())) {
             if (!c.moveToFirst() || c.isNull(0)) throw new IOException("Missing schema metadata");
             final long value = c.getLong(0);
             if (c.moveToNext()) throw new IOException("Unexpected schema metadata");
+            scope.check();
             return value;
         }
     }

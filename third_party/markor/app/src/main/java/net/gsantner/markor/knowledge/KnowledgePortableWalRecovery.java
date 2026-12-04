@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.net.Uri;
+import android.os.OperationCanceledException;
 import java.io.File;
 import java.io.IOException;
 import java.util.UUID;
@@ -42,7 +43,7 @@ final class KnowledgePortableWalRecovery {
                 if (family.base.equals(familyBase)) chosen = family;
             }
             final boolean ok = check(verified, chosen, context.getCacheDir().getCanonicalFile(), access,
-                    KnowledgePortableWalRecovery::recoverNative, null);
+                    (copy, expected) -> recoverNative(copy, expected, access), null);
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
             return ok;
@@ -117,35 +118,50 @@ final class KnowledgePortableWalRecovery {
         if (!created) throw new IOException("WAL diagnostic copy already exists");
     }
 
-    static boolean recoverNative(File copy, KnowledgePortableWalPlan.Result expected) throws IOException {
+    static boolean recoverNative(File copy, KnowledgePortableWalPlan.Result expected,
+            KnowledgeWorkspaceOperations.Access access) throws IOException {
+        try (KnowledgeSqliteDiagnosticCancellation scope = new KnowledgeSqliteDiagnosticCancellation(access)) {
+            final boolean ok = recoverNative(copy, expected, scope);
+            scope.check();
+            return ok;
+        }
+    }
+
+    private static boolean recoverNative(File copy, KnowledgePortableWalPlan.Result expected,
+            KnowledgeSqliteDiagnosticCancellation scope) throws IOException {
+        scope.check();
         // Explicit WAL mode, no automatic corruption deletion. If Android has
         // checkpointed or ignored frames before our query, fail closed.
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,
                 SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS
                         | SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING, corrupt -> {})) {
-            try (Cursor cursor = db.rawQuery("PRAGMA journal_mode", null)) {
+            try (Cursor cursor = db.rawQuery("PRAGMA journal_mode", null, scope.signal())) {
                 if (!cursor.moveToFirst() || !"wal".equalsIgnoreCase(cursor.getString(0))
                         || cursor.moveToNext()) return false;
             }
-            try (Cursor cursor = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null)) {
+            try (Cursor cursor = db.rawQuery("PRAGMA wal_checkpoint(FULL)", null, scope.signal())) {
                 if (!cursor.moveToFirst() || cursor.getColumnCount() != 3 || cursor.getInt(0) != 0
                         || cursor.getLong(1) != expected.frames || cursor.getLong(2) != expected.frames
                         || cursor.moveToNext()) return false;
             }
-            try (Cursor cursor = db.rawQuery("PRAGMA page_count", null)) {
+            try (Cursor cursor = db.rawQuery("PRAGMA page_count", null, scope.signal())) {
                 if (!cursor.moveToFirst() || cursor.getLong(0) != expected.committedPages
                         || cursor.moveToNext()) return false;
             }
+            scope.check();
             db.disableWriteAheadLogging();
-            try (Cursor cursor = db.rawQuery("PRAGMA journal_mode=DELETE", null)) {
+            try (Cursor cursor = db.rawQuery("PRAGMA journal_mode=DELETE", null, scope.signal())) {
                 if (!cursor.moveToFirst() || !"delete".equalsIgnoreCase(cursor.getString(0))
                         || cursor.moveToNext()) return false;
             }
+        } catch (OperationCanceledException cancelled) {
+            throw new IOException("WAL diagnostic cancelled");
         } catch (SQLiteException | IllegalStateException failure) {
+            scope.check();
             return false;
         }
         // Reopen the closed standalone copy read-only. No schema or row data escapes.
-        return KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy);
+        return KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy, scope);
     }
 
     private static void guard(KnowledgeWorkspaceOperations.Access access) throws IOException {

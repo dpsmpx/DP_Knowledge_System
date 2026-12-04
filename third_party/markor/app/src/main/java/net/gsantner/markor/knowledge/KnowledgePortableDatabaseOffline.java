@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 import android.net.Uri;
+import android.os.OperationCanceledException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
@@ -51,7 +52,7 @@ final class KnowledgePortableDatabaseOffline {
                 if (family.base.equals(familyBase)) chosen = family;
             }
             final boolean ok = check(verified, chosen, context.getCacheDir().getCanonicalFile(), access,
-                    KnowledgePortableDatabaseOffline::integrityAndSchemaOk, null);
+                    copy -> integrityAndSchemaOk(copy, access), null);
             KnowledgePortableRestorePrepare.requireRoot(context, destination, preview, access);
             KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
             return ok;
@@ -128,20 +129,33 @@ final class KnowledgePortableDatabaseOffline {
         }
     }
 
-    static boolean integrityAndSchemaOk(File copy) throws IOException {
-        if (!integrityOk(copy)) return false;
-        KnowledgePortableDatabaseSchema.inspect(copy);
+    static boolean integrityAndSchemaOk(File copy, KnowledgeWorkspaceOperations.Access access) throws IOException {
+        try (KnowledgeSqliteDiagnosticCancellation scope = new KnowledgeSqliteDiagnosticCancellation(access)) {
+            return integrityAndSchemaOk(copy, scope);
+        }
+    }
+
+    static boolean integrityAndSchemaOk(File copy, KnowledgeSqliteDiagnosticCancellation scope) throws IOException {
+        if (!integrityOk(copy, scope)) return false;
+        KnowledgePortableDatabaseSchema.inspect(copy, scope);
+        scope.check();
         return true;
     }
 
-    static boolean integrityOk(File copy) throws IOException {
+    private static boolean integrityOk(File copy, KnowledgeSqliteDiagnosticCancellation scope) throws IOException {
+        scope.check();
         // Override Android's default corruption handler, which may delete a DB.
         // Never return or log raw SQLite error rows, schema names or user data.
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(copy.getPath(), null,
                 SQLiteDatabase.OPEN_READONLY | SQLiteDatabase.NO_LOCALIZED_COLLATORS, corrupt -> {});
-             Cursor cursor = db.rawQuery("PRAGMA integrity_check(1)", null)) {
-            return cursor.moveToFirst() && "ok".equals(cursor.getString(0)) && !cursor.moveToNext();
+             Cursor cursor = db.rawQuery("PRAGMA integrity_check(1)", null, scope.signal())) {
+            final boolean ok = cursor.moveToFirst() && "ok".equals(cursor.getString(0)) && !cursor.moveToNext();
+            scope.check();
+            return ok;
+        } catch (OperationCanceledException cancelled) {
+            throw new IOException("SQLite diagnostic cancelled");
         } catch (SQLiteException failure) {
+            scope.check();
             return false;
         }
     }

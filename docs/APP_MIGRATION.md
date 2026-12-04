@@ -446,3 +446,15 @@ snapshot.sqlite/WAL/SHM/journal regular files. Весь каталог пров�
 regression. Нет recursive traversal, live writes или DB install. Не является
 атомарным удалением или защитой от произвольных concurrent external writers;
 аномальные приватные scratch directories могут остаться до ручной проверки.
+
+Срез 6c.3b.2b.4c.6c.7: best-effort native SQLite cancellation. Один
+CancellationSignal на семейство, standalone integrity/schema или WAL
+checkpoint + standalone validation; daemon watchdog опрашивает owner thread,
+live access и monotonic 45s budget каждые 100ms. Все rawQuery используют
+signal; checks до/после операций, timeout считается failed diagnostic,
+отозванный access прерывает весь report. Scope закрывает watchdog; DB/cursor
+и scratch закрывает только worker после возврата native operation. Не hard
+wall-clock timeout: SQLite open/close, disableWriteAheadLogging и native
+операции без поддержки interrupt могут задержать worker и workspace lock.
+Нет cross-thread database close, публикации или активации. JVM stop-condition
+regressions, static wiring checks; Android native cancellation QA остаётся.

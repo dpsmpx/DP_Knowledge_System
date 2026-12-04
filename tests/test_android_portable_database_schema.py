@@ -14,7 +14,7 @@ class PortableDatabaseSchemaTests(unittest.TestCase):
             self.assertIn(fragment, code)
         for forbidden in ("OPEN_READWRITE", "execSQL(", "CREATE_IF_NECESSARY", "portableRestoreCoordinatedFinish("):
             self.assertNotIn(forbidden, code)
-        self.assertIn("KnowledgePortableDatabaseSchema.inspect(copy)",
+        self.assertIn("KnowledgePortableDatabaseSchema.inspect(copy, scope)",
                       (JAVA / "KnowledgePortableDatabaseOffline.java").read_text())
-        self.assertIn("KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy)",
+        self.assertIn("KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy, scope)",
                       (JAVA / "KnowledgePortableWalRecovery.java").read_text())

@@ -61,10 +61,10 @@ final class KnowledgePortableDatabaseReport {
                         KnowledgePortableRestoreFiles.requireMarker(marker, preview.journalSha256, preview.packageSha);
                         if (family.status == KnowledgePortableDatabasePlan.Status.OFFLINE_CHECK_REQUIRED) {
                             return KnowledgePortableDatabaseOffline.check(verified, family, cache, live,
-                                    KnowledgePortableDatabaseOffline::integrityAndSchemaOk, null);
+                                    copy -> KnowledgePortableDatabaseOffline.integrityAndSchemaOk(copy, live), null);
                         }
                         return KnowledgePortableWalRecovery.check(verified, family, cache, live,
-                                KnowledgePortableWalRecovery::recoverNative, null);
+                                (copy, expected) -> KnowledgePortableWalRecovery.recoverNative(copy, expected, live), null);
                     });
             // A refused diagnostic may reflect changed staging, not just unsupported SQLite.
             // Revalidate the complete pending preview before exposing any report.
