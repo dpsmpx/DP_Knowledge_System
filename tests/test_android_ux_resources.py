@@ -533,7 +533,15 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         # Two retrieval paths, remote embedding upload, local E5 indexing,
         # and the same post-consent send gate. Neither path trusts stale files.
         self.assertEqual(4, hub.count("index.matchesIndexedEvidenceSource("))
-        self.assertEqual(4, hub.count("final SelectedSource source = readSelectedSource("))
+        # Registered policy review also reads raw bytes, but does not use
+        # the indexed-evidence retrieval path. Check its independent seal
+        # separately rather than conflating the two contracts.
+        policy = hub.split("JSONObject policyBatchSelection(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("final SelectedSource source = readSelectedSource(path)", policy)
+        self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, path, source.text)", policy)
+        self.assertIn('put("sha256", sha256Hex(source.bytes))', policy)
+        self.assertEqual(4, hub.replace(policy, "", 1).count(
+            "final SelectedSource source = readSelectedSource("))
         self.assertIn("embeddingSourceUnchanged(note,", hub)
         self.assertIn("currentBytes.length != size", index)
         self.assertIn("KnowledgeLlmEvidence.matchesIndexedBytes(c.getBlob(0), currentBytes)", index)

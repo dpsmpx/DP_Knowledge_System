@@ -124,3 +124,13 @@ revocation/revision and provenance; Android route/resources regression.
 New CI pending; device NOT RUN. If green, proceed R2 rather than polishing
 R1 indefinitely; remaining richer refusal reasons and physical UX in
 existing QA/REVIEW backlog. No migration changes or release.
+
+### R1 CI correction — 04.12.2026
+
+HEAD 2534252: Android 47335770181 SUCCESS; Python 47335770193
+809 tests / 1 failure, an exact source-read count assertion in
+LLM evidence regression. The new policy route legitimately adds one
+raw-byte read. Preserve the four prior indexed evidence read sites and
+independently require the policy source SHA-256 and book guard. No
+production code changes, no test disabled. New CI pending; R2 remains
+next after green CI. Device NOT RUN.
