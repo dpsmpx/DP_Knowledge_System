@@ -5,7 +5,10 @@ import json
 import re
 import unicodedata
 
-VERDICTS = {"hold", "reject", "keep_local", "adopt_label", "adopt_statement", "adopt_retract"}
+ADOPTIONS = {"adopt_label": "label", "adopt_statement": "accept", "adopt_retract": "retract",
+             "adopt_revise": "revise", "adopt_split": "split", "adopt_merge": "merge",
+             "adopt_batch": "batch_accept"}
+VERDICTS = {"hold", "reject", "keep_local"} | set(ADOPTIONS)
 FIELDS = {"peer_fingerprint", "remote_event_commitment", "remote_branch_commitment",
           "local_commitment", "common_commitment", "local_sha256", "remote_sha256",
           "remote_seq", "verdict"}
@@ -38,14 +41,14 @@ def _receipts(events, actor, fingerprint):
         if e["actor"] != actor:
             continue
         data = e["data"]
-        receipt = data if e["op"] == "peer_review" else data.get("peer_review") if e["op"] in ("label", "accept", "retract") else None
+        receipt = data if e["op"] == "peer_review" else data.get("peer_review") if e["op"] in ADOPTIONS.values() else None
         if receipt is None:
             continue
         try:
             validate_receipt(receipt)
         except (ValueError, TypeError, KeyError):
             continue
-        expected_op = {"adopt_label": "label", "adopt_statement": "accept", "adopt_retract": "retract"}.get(receipt["verdict"], "peer_review")
+        expected_op = ADOPTIONS.get(receipt["verdict"], "peer_review")
         if receipt["peer_fingerprint"] != fingerprint or e["op"] != expected_op:
             continue
         key = receipt["remote_event_commitment"]
@@ -82,6 +85,12 @@ def annotate_review(result, local_text, remote_text, remote_commits, fingerprint
         raise ValueError("Invalid authenticated peer")
     local, remote = _events(local_text), _events(remote_text)
     receipts = _receipts(local, actor, fingerprint)
+    remaining = remote_commits[result["common_events"]:]
+    counts = {"unreviewed": 0, "hold": 0, "terminal": 0}
+    for commitment in remaining:
+        verdict = receipts.get(commitment, ("", ""))[0]
+        counts["hold" if verdict == "hold" else "terminal" if verdict else "unreviewed"] += 1
+    result["review_counts"] = counts
     for row in result["events"]:
         row["review_state"] = receipts.get(remote_commits[row["seq"] - 1], ("", ""))[0]
     if seq >= 0:
@@ -131,6 +140,6 @@ def prepare_review(local_text, remote_text, local_commits, remote_commits,
         # The Android bridge must independently reconstruct and validate the
         # source-bound payload before appending. Never replay foreign data.
         return "accept", receipt, None
-    if verdict == "adopt_retract":
-        return "retract", receipt, None
+    if verdict in ADOPTIONS:
+        return ADOPTIONS[verdict], receipt, None
     return "peer_review", receipt, None

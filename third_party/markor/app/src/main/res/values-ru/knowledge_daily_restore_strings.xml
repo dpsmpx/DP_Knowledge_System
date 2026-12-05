@@ -81,4 +81,15 @@
     <string name="knowledge_peer_retract_values">Совпадающая локальная запись: %1$s\nУтверждение: %2$s</string>
     <string name="knowledge_peer_retract_blocked">Отзыв недоступен: отсутствует идентичная активная локальная версия из общей истории.</string>
     <string name="knowledge_peer_retract_warning">Отозвать показанное локальное утверждение? Будет добавлено новое локальное решение. Исходная история и заметка сохраняются; производные знания могут измениться.</string>
+    <string name="knowledge_peer_adopt_revise">Принять пересмотр</string>
+    <string name="knowledge_peer_adopt_split">Принять разделение</string>
+    <string name="knowledge_peer_adopt_merge">Принять объединение</string>
+    <string name="knowledge_peer_adopt_batch">Принять проверенный пакет</string>
+    <string name="knowledge_peer_group_values">Локальные записи до:\n%1$s\n\nПредлагаемые записи после:\n%2$s</string>
+    <string name="knowledge_peer_group_empty">Нет</string>
+    <string name="knowledge_peer_group_blocked">Групповая операция недоступна: не пройдена проверка источников, общей версии, текущего состояния или семантики.</string>
+    <string name="knowledge_peer_batch_warning">Принять все показанные утверждения одним локальным событием? Все локальные заметки проверяются повторно. Чужие уверенность и политики не переносятся.</string>
+    <string name="knowledge_peer_structure_warning">Подтвердить показанные формальные утверждения и отзыв старых записей? Это новое решение человека, а не проверка исходных чужих формулировок. Производные знания могут измениться.</string>
+    <string name="knowledge_peer_review_counts">Не рассмотрено: %1$d · Отложено: %2$d · Завершено: %3$d</string>
+    <string name="knowledge_peer_detail_truncated">Исходное событие показано частично; принять можно только полностью проверенное предложение.</string>
 </resources>

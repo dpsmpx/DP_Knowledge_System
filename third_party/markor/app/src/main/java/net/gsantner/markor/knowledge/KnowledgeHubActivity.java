@@ -2595,8 +2595,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     ? "\n\n" + getString(R.string.knowledge_peer_retract_values,
                         event.optString("retract_target"), event.optString("retract_ksf"))
                     : event.optBoolean("retract_blocked") ? "\n\n" + getString(R.string.knowledge_peer_retract_blocked) : "";
+            final String groupSummary = event.optBoolean("can_adopt_group")
+                    ? "\n\n" + getString(R.string.knowledge_peer_group_values,
+                        peerGroupText(event.getJSONArray("group_before")),
+                        peerGroupText(event.getJSONArray("group_after")))
+                    : event.optBoolean("group_blocked") ? "\n\n" + getString(R.string.knowledge_peer_group_blocked) : "";
             message.setText(getString(R.string.knowledge_peer_detail_warning) + "\n\n"
-                    + event.getString("event_json") + labelSummary + statementSummary + retractSummary + "\n\n"
+                    + (event.optBoolean("truncated") ? getString(R.string.knowledge_peer_detail_truncated) + "\n" : "")
+                    + event.getString("event_json") + labelSummary + statementSummary + retractSummary + groupSummary + "\n\n"
                     + getString(peerReviewStateLabel(reviewed)));
             final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
             scroll.addView(message);
@@ -2610,7 +2616,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                     result.optString("peer_grant"), offset, detailSeq, event, access)));
             return;
         }
-        final String summary = getString(R.string.knowledge_peer_comparison_summary,
+        final JSONObject counts = result.getJSONObject("review_counts");
+        final String summary = getString(R.string.knowledge_peer_review_counts,
+                counts.getInt("unreviewed"), counts.getInt("hold"), counts.getInt("terminal")) + "\n\n"
+                + getString(R.string.knowledge_peer_comparison_summary,
                 getString(peerRelationLabel(result.getString("relation"))),
                 result.getInt("common_events"), result.getInt("local_only"), result.getInt("remote_only"),
                 result.getInt("possible_conflict_events"))
@@ -2648,6 +2657,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         showDailyBackupDialog(dialog);
     }
 
+    private String peerGroupText(final JSONArray values) throws JSONException {
+        if (values.length() == 0) return getString(R.string.knowledge_peer_group_empty);
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < values.length(); i++) {
+            if (i > 0) text.append("\n\n");
+            text.append(i + 1).append(". ").append(values.getString(i));
+        }
+        return text.toString();
+    }
+
     private int peerReviewStateLabel(final String verdict) {
         switch (verdict) {
             case "hold": return R.string.knowledge_peer_hold;
@@ -2656,6 +2675,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             case "adopt_label": return R.string.knowledge_peer_adopt_label;
             case "adopt_statement": return R.string.knowledge_peer_adopt_statement;
             case "adopt_retract": return R.string.knowledge_peer_adopt_retract;
+            case "adopt_revise": return R.string.knowledge_peer_adopt_revise;
+            case "adopt_split": return R.string.knowledge_peer_adopt_split;
+            case "adopt_merge": return R.string.knowledge_peer_adopt_merge;
+            case "adopt_batch": return R.string.knowledge_peer_adopt_batch;
             default: return R.string.knowledge_peer_unreviewed;
         }
     }
@@ -2678,6 +2701,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 ? new String[]{"hold", "reject", "keep_local", "adopt_statement"}
                 : event.optBoolean("can_adopt_retract")
                 ? new String[]{"hold", "reject", "keep_local", "adopt_retract"}
+                : event.optBoolean("can_adopt_group")
+                ? new String[]{"hold", "reject", "keep_local", event.optString("group_verdict")}
                 : new String[]{"hold", "reject", "keep_local"};
         final String[] labels = new String[choices.length];
         for (int i = 0; i < choices.length; i++) labels[i] = getString(peerReviewStateLabel(choices[i]));
@@ -2688,7 +2713,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     final String warning = getString("adopt_label".equals(verdict)
                             ? R.string.knowledge_peer_adopt_warning : "adopt_statement".equals(verdict)
                             ? R.string.knowledge_peer_statement_warning : "adopt_retract".equals(verdict)
-                            ? R.string.knowledge_peer_retract_warning : R.string.knowledge_peer_receipt_warning);
+                            ? R.string.knowledge_peer_retract_warning : verdict.equals(event.optString("group_verdict"))
+                            ? ("adopt_batch".equals(verdict) ? R.string.knowledge_peer_batch_warning
+                                    : R.string.knowledge_peer_structure_warning) : R.string.knowledge_peer_receipt_warning);
                     showDailyBackupDialog(new AlertDialog.Builder(this)
                             .setTitle(labels[which]).setMessage(warning)
                             .setNegativeButton(android.R.string.cancel, null)
@@ -2701,7 +2728,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                             result = KnowledgeScopedPeerInbox.review(this, root, scope, record,
                                                     localSha, remoteSha, grant, seq, verdict,
                                                     event.optString("adopt_retract".equals(verdict)
-                                                            ? "retract_token" : "statement_token"), access);
+                                                            ? "retract_token" : verdict.equals(event.optString("group_verdict"))
+                                                            ? "group_token" : "statement_token"), access);
                                         }
                                         runOnUiThread(() -> {
                                             if (!access.allowed()) return;

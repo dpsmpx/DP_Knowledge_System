@@ -81,4 +81,15 @@
     <string name="knowledge_peer_retract_values">Matching local target: %1$s\nStatement: %2$s</string>
     <string name="knowledge_peer_retract_blocked">Retraction unavailable: no identical active local revision from shared history.</string>
     <string name="knowledge_peer_retract_warning">Withdraw the displayed local statement? A new local retraction will be appended. The original history and source note are preserved; derived knowledge may change.</string>
+    <string name="knowledge_peer_adopt_revise">Adopt revision</string>
+    <string name="knowledge_peer_adopt_split">Adopt split</string>
+    <string name="knowledge_peer_adopt_merge">Adopt merge</string>
+    <string name="knowledge_peer_adopt_batch">Adopt verified batch</string>
+    <string name="knowledge_peer_group_values">Local records before:\n%1$s\n\nProposed records after:\n%2$s</string>
+    <string name="knowledge_peer_group_empty">None</string>
+    <string name="knowledge_peer_group_blocked">Group operation unavailable: source, shared revision, current state or semantic validation failed.</string>
+    <string name="knowledge_peer_batch_warning">Accept every displayed statement in one local journal event? All local source notes are checked again. Foreign confidence and policies are not imported.</string>
+    <string name="knowledge_peer_structure_warning">Approve the displayed complete formal statements and retirement of the old records? This is a new human decision, not verification of the original foreign wording. Derived knowledge may change.</string>
+    <string name="knowledge_peer_review_counts">Not reviewed: %1$d · Deferred: %2$d · Completed: %3$d</string>
+    <string name="knowledge_peer_detail_truncated">Raw event preview is truncated; only complete validated proposals can be adopted.</string>
 </resources>

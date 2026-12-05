@@ -584,3 +584,20 @@ retract carries causal receipt and preserves original history/notes.
 Synthetic tests for shared revision, divergence, stale token.
 CI pending, physical device NOT RUN. Revision/split/merge/batch and
 physical integration acceptance remain. No main merge or release.
+
+### BACKUP-SCOPE-01d grouped implementation — 05.12.2026
+HEAD 4c5a434: Python 47549544963 / Android 47549545008 SUCCESS.
+One grouped delivery: (1) revision, (2) split, (3) merge, (4) atomic
+source-verified 2–8-item batch, (5) common source validation for single
+and batch, (6) exact shared revision checks, (7) remote successor
+freshness, (8) role and duplicate guards, (9) collective inference/schema
+preflight, (10) reconstructed local provenance, (11) full before/after
+preview with plan token, (12) RU/EN confirmation, (13) whole-branch review
+counters, (14) raw detail truncation warning, (15) synthetic regression
+matrix and (16) documentation. Structural adoption is explicit local KSF
+review, not verified foreign manual wording; conservative rejection of
+opposing support even if retirement might resolve it. Batch source
+verification does not transfer confidence or registered policy.
+Only one ref update and one normal CI pair. CI pending, device NOT RUN.
+Next: integration acceptance, unsupported-operation inventory and
+scope/device migration verification. No main merge or release.

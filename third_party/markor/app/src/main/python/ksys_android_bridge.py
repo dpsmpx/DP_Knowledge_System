@@ -3230,6 +3230,19 @@ def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
                                   retract_ksf=plan["ksf"], retract_token=_peer_statement_token(plan))
                 except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
                     detail["retract_blocked"] = True
+        if detail_seq >= 0:
+            detail = result["detail"]
+            operation = detail["operation"]
+            detail["can_adopt_group"] = False
+            if detail["review_state"] in ("", "hold") and operation in ("revise", "split", "merge", "batch_accept"):
+                try:
+                    plan = _peer_group_plan(Workspace(workspace), vault_dir, local, remote,
+                                            local_info["commitments"], remote_info["commitments"], detail_seq)
+                    detail.update(can_adopt_group=True, group_verdict=plan["verdict"],
+                                  group_before=plan["before"], group_after=plan["after"],
+                                  group_token=_peer_statement_token(plan))
+                except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
+                    detail["group_blocked"] = True
     # No payloads appear in summary pages. Detail is bounded, explicit and local.
     return json.dumps(dict(result, protocol="dpksys.backup.v1",
                            local_sha256=local_digest, remote_sha256=remote_sha,
@@ -3266,6 +3279,40 @@ def _peer_statement_plan(workspace: Workspace, vault_dir: str, local: str,
         raise _PeerStatementBlocked("unsupported_operation")
     if set(data) - {"node", "role", "provenance", "confidence", "candidates"} or data.get("candidates"):
         raise _PeerStatementBlocked("unsupported_metadata")
+    kb = _kb(str(workspace.root))
+    local_raw = _snapshot(workspace.journal_path, MAX_JOURNAL_BYTES)
+    if (local_raw or b"") != local.encode("utf-8"):
+        raise _PeerStatementBlocked("stale_journal")
+    item = _peer_source_item(kb, vault_dir, data)
+    node = node_from_dict(item["node"])
+    remote_state = KnowledgeState.replay([Entry(e["seq"], e["id"], e["prev"], e["ts"],
+                              e["actor"], e["op"], e["data"], e.get("note")) for e in events])
+    record = remote_state.records.get(node.id)
+    if not remote_state.active(node.id) or record is None or record.journal[-1] != event["id"]:
+        raise _PeerStatementBlocked("superseded_foreign_event")
+    kb._preflight_transition([], [node])
+    _peer_check_source_bytes(vault_dir, item["provenance"])
+    return item
+
+
+def _peer_check_source_bytes(vault_dir: str, provenance: dict) -> None:
+    from ksys.store.journal_recovery import _snapshot
+    target = Path(vault_dir) / provenance["document"]
+    if target.resolve() != target or not target.is_file():
+        raise _PeerStatementBlocked("source_unavailable")
+    raw = _snapshot(target, MAX_IMPORT_BYTES)
+    if raw is None or hashlib.sha256(raw).hexdigest() != provenance["document_sha"]:
+        raise _PeerStatementBlocked("source_changed")
+
+
+def _peer_source_item(kb: KnowledgeBase, vault_dir: str, data: dict) -> dict:
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.ir.validate import check_node
+    from ksys.core.errors import Severity
+    if (data.get("role") not in ("claim", "hypothesis", "fact")
+            or set(data) - {"node", "role", "provenance", "confidence", "candidates"}
+            or data.get("candidates")):
+        raise _PeerStatementBlocked("unsupported_metadata")
     source = data["provenance"]
     if (source.get("source_type") != "vault_note" or source.get("extraction", {}).get("method") != "cnl"
             or source.get("review_policy") is not None or source.get("human_statement") is not None):
@@ -3290,10 +3337,6 @@ def _peer_statement_plan(workspace: Workspace, vault_dir: str, local: str,
             or len(fragment.text.encode("utf-8")) > 8192):
         raise _PeerStatementBlocked("fragment_mismatch")
     reading = source["extraction"]["reading_id"]
-    kb = _kb(str(workspace.root))
-    local_raw = _snapshot(workspace.journal_path, MAX_JOURNAL_BYTES)
-    if (local_raw or b"") != local.encode("utf-8"):
-        raise _PeerStatementBlocked("stale_journal")
     preview = kb.preview(fragment.plain, origin=fragment.id, mode="import")
     option = next((o for o in preview.options if o["reading_id"] == reading), None)
     if (preview.formalization.status in ("NO_PARSE", "UNRESOLVED", "AMBIGUOUS")
@@ -3311,12 +3354,6 @@ def _peer_statement_plan(workspace: Workspace, vault_dir: str, local: str,
         raise _PeerStatementBlocked("local_conflict")
     if any(d.severity == Severity.ERROR for d in check_node(node)):
         raise _PeerStatementBlocked("node_validation_error")
-    remote_state = KnowledgeState.replay([Entry(e["seq"], e["id"], e["prev"], e["ts"],
-                              e["actor"], e["op"], e["data"], e.get("note")) for e in events])
-    record = remote_state.records.get(node.id)
-    if not remote_state.active(node.id) or record is None or record.journal[-1] != event["id"]:
-        raise _PeerStatementBlocked("superseded_foreign_event")
-    kb._preflight_transition([], [node])
     if _snapshot(target, MAX_IMPORT_BYTES) != raw:
         raise _PeerStatementBlocked("source_changed")
     provenance = {"source_type": "vault_note", "document": relative,
@@ -3373,6 +3410,129 @@ def _peer_retract_plan(workspace: Workspace, local: str, remote: str,
             "target_commitment": local_commits[local_ids[0] - 1]}
 
 
+def _peer_group_plan(workspace: Workspace, vault_dir: str, local: str, remote: str,
+                     local_commits: list, remote_commits: list, seq: int) -> dict:
+    """Atomic structural or source-bound batch proposal; no foreign replay."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.state import KnowledgeState
+    from ksys.ir.validate import check_node
+    from ksys.core.errors import Severity
+
+    def entries(text):
+        return [Entry(e["seq"], e["id"], e["prev"], e["ts"], e["actor"],
+                      e["op"], e["data"], e.get("note"))
+                for e in (json.loads(line) for line in text.split("\n") if line.strip())]
+
+    foreign = entries(remote)
+    event = foreign[seq - 1]
+    op, data = event.op, event.data
+    kb = _kb(str(workspace.root))
+    if (_snapshot(workspace.journal_path, MAX_JOURNAL_BYTES) or b"") != local.encode("utf-8"):
+        raise ValueError("Stale local snapshot")
+    final = KnowledgeState.replay(foreign)
+
+    def current_successor(node):
+        record = final.records.get(node.id)
+        return (record is not None and final.active(node.id) and record.journal[-1] == event.id
+                and canonical_json(record.node.to_dict()) == canonical_json(node.to_dict()))
+
+    if op == "batch_accept":
+        if (set(data) not in ({"items"}, {"version", "items"})
+                or data.get("version", 1) not in (1, 2)
+                or not isinstance(data["items"], list) or not 2 <= len(data["items"]) <= 8
+                or not vault_dir):
+            raise ValueError("Unsupported foreign batch")
+        items = [_peer_source_item(kb, vault_dir, item) for item in data["items"]]
+        nodes = [node_from_dict(item["node"]) for item in items]
+        if not all(current_successor(node) for node in nodes):
+            raise ValueError("Foreign batch no longer current")
+        origins = {(item["provenance"]["document"], item["provenance"]["fragment_id"]) for item in items}
+        if len(origins) != len(items):
+            raise ValueError("Repeated batch source fragment")
+        kb.state.validate_reviewed_batch(items)
+        kb._check_reviewed_batch_inference(nodes)
+        for item in items:
+            _peer_check_source_bytes(vault_dir, item["provenance"])
+        after = [item["role"] + ": " + node.ksf() + "\n" + item["provenance"]["document"]
+                 + "\n" + item["provenance"]["text"] for item, node in zip(items, nodes)]
+        payload = {"version": 2, "items": items}
+        verdict, before = "adopt_batch", []
+    else:
+        permitted = {"revise": {"target", "node", "reason", "provenance", "confidence"},
+                     "split": {"target", "nodes", "reason", "provenance"},
+                     "merge": {"targets", "node", "reason", "provenance"}}
+        if op not in permitted or set(data) - permitted[op]:
+            raise ValueError("Unsupported structural operation")
+        targets = data["targets"] if op == "merge" else [data["target"]]
+        if (not isinstance(targets, list) or len(targets) != (2 if op == "merge" else 1)
+                or any(not isinstance(t, str) or not t for t in targets) or len(set(targets)) != len(targets)):
+            raise ValueError("Invalid structural targets")
+        raw_nodes = data["nodes"] if op == "split" else [data["node"]]
+        if not isinstance(raw_nodes, list) or len(raw_nodes) != (2 if op == "split" else 1):
+            raise ValueError("Invalid structural successors")
+        nodes = [node_from_dict(raw) for raw in raw_nodes]
+        prior = KnowledgeState.replay(foreign[:seq - 1])
+        local_entries = kb.journal.entries()
+        before, target_commitments = [], []
+        roles = set()
+        for target in targets:
+            old, current, withdrawn = prior.records.get(target), kb.state.records.get(target), final.records.get(target)
+            if (old is None or current is None or withdrawn is None
+                    or not prior.active(target) or not kb.state.active(target) or final.active(target)
+                    or withdrawn.obsoleted_by != event.id or withdrawn.journal[-1] != event.id
+                    or canonical_json(old.to_dict()) != canonical_json(current.to_dict())):
+                raise ValueError("Structural target changed")
+            prior_ids = [e.seq for e in foreign[:seq - 1] if e.id == old.journal[-1]]
+            local_ids = [e.seq for e in local_entries if e.id == current.journal[-1]]
+            if (len(prior_ids) != 1 or prior_ids != local_ids
+                    or remote_commits[prior_ids[0] - 1] != local_commits[local_ids[0] - 1]):
+                raise ValueError("No matching shared target revision")
+            roles.add(current.role)
+            before.append(current.node.ksf())
+            target_commitments.append(local_commits[local_ids[0] - 1])
+        if (len(roles) != 1 or not roles <= {"claim", "fact", "hypothesis"}
+                or len({n.id for n in nodes}) != len(nodes)):
+            raise ValueError("Incompatible structural roles or successors")
+        for raw, node in zip(raw_nodes, nodes):
+            if (node.TYPE not in roles or canonical_json(node.to_dict()) != canonical_json(raw)
+                    or node.id in kb.state.records or node.id in kb.state.rejected
+                    or not current_successor(node)
+                    or any(d.severity == Severity.ERROR for d in check_node(node))
+                    or any(d.severity == Severity.ERROR for d in kb.check_candidate_nodes([node]))):
+                raise ValueError("Structural successor invalid or no longer current")
+        # Deliberately conservative: block opposing support even if the
+        # withdrawal could remove it. Complex conflict resolution stays local.
+        if kb.conflicts_for(nodes):
+            raise ValueError("Structural successor conflicts with local knowledge")
+        if len(nodes) == 2:
+            kb.state.validate_reviewed_batch([{"node": n.to_dict(), "role": n.TYPE,
+                "provenance": {"source_type": "human_input"}, "confidence": None,
+                "candidates": []} for n in nodes])
+        kb._check_reviewed_batch_inference(nodes)
+        kb._preflight_transition(targets, nodes)
+        # Reconstruct provenance: KSF reviewed by local owner, not a verified
+        # remote note or the original unavailable manual reformulation.
+        payload = {"reason": "Explicit local peer structural review",
+                   "provenance": {"source_type": "human_input", "method": "peer_structural_review",
+                                  "target_commitments": target_commitments}}
+        if op == "merge":
+            payload["targets"] = targets
+        else:
+            payload["target"] = targets[0]
+        if op == "split":
+            payload["nodes"] = [node.to_dict() for node in nodes]
+        else:
+            payload["node"] = nodes[0].to_dict()
+        if op == "revise":
+            payload["confidence"] = None
+        after = [node.ksf() for node in nodes]
+        verdict = "adopt_" + op
+    # Never authorize an operation whose complete semantic summary cannot fit.
+    if sum(len(s.encode("utf-8")) for s in before + after) > 32768:
+        raise ValueError("Group review summary too large")
+    return {"verdict": verdict, "before": before, "after": after, "payload": payload}
+
+
 def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
                        local_sha: str, fingerprint: str, seq: int, verdict: str,
                        vault_dir: str = "", expected_plan: str = "") -> str:
@@ -3414,6 +3574,14 @@ def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
             raise ValueError("Retraction target changed after confirmation")
         payload = {"target": plan["target"], "reason": "Explicit local peer review",
                    "peer_review": payload}
+    if verdict in ("adopt_revise", "adopt_split", "adopt_merge", "adopt_batch"):
+        plan = _peer_group_plan(workspace, vault_dir, local, remote,
+                                local_info["commitments"], remote_info["commitments"], seq)
+        if plan["verdict"] != verdict or not expected_plan or _peer_statement_token(plan) != expected_plan:
+            raise ValueError("Group decision changed after confirmation")
+        data = plan["payload"]
+        data["peer_review"] = payload
+        payload = data
     # Journal.append checks its captured stamp under the cross-process writer lock.
     # Keep bounded journal export/review viable even after adding a receipt.
     if len(entries) >= 100_000 or len(local.encode()) + len(canonical_json(payload).encode()) + 2048 > MAX_JOURNAL_BYTES:

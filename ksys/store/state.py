@@ -277,7 +277,7 @@ class KnowledgeState:
             from .peer_review import validate_receipt
             try:
                 validate_receipt(d)
-                if d["verdict"] in ("adopt_label", "adopt_statement", "adopt_retract"):
+                if d["verdict"].startswith("adopt_"):
                     raise ValueError("Adoption requires an explicit local knowledge event")
             except (TypeError, ValueError, KeyError):
                 self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,

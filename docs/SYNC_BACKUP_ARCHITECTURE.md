@@ -328,3 +328,16 @@ being the current remote withdrawal. Dry-run removal, display local
 target and KSF, pin plan token and both snapshots; append new local
 retract with causal receipt. No arbitrary retraction of unrelated
 records or foreign reason text, no Markdown modifications.
+
+### Group review
+Revision/split/merge require identical shared active target versions,
+current remote successors and compatible local roles; formal KSF is
+displayed for explicit human approval. Original foreign manual text
+is unavailable; provenance is reconstructed as local human_input.
+Batches of 2–8 ordinary CNL statements require independently matched
+local notes and collective inference/schema preflight; one v2 event
+contains all items. All group plans are SHA-256 pinned and revalidated.
+No imported policies, confidence or arbitrary structural metadata.
+Conservative conflict handling may reject a correction that would
+otherwise remove an opposing support. Review counters describe the
+whole foreign-only branch; raw detail truncation is disclosed.
