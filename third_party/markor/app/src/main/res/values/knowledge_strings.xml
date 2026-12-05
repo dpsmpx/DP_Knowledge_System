@@ -1296,8 +1296,8 @@
     <string name="knowledge_book_progress_pages">Pages…</string>
     <string name="knowledge_book_progress_open">Open book</string>
     <string name="knowledge_book_progress_continue">Continue after manual checkpoint</string>
-    <string name="knowledge_book_recall_title">Recall from bookmarks</string>
-    <string name="knowledge_book_recall_checking">Verifying the original and selected bookmarks…</string>
+    <string name="knowledge_book_recall_title">Active recall</string>
+    <string name="knowledge_book_recall_checking">Verifying the original and selected fragments…</string>
     <string name="knowledge_book_recall_empty">No verified bookmarks available for recall.</string>
     <string name="knowledge_book_recall_select">Select 1–8 fragments to recall</string>
     <string name="knowledge_book_recall_start">Start</string>
@@ -1310,4 +1310,8 @@
     <string name="knowledge_book_recall_ok">Recalled</string>
     <string name="knowledge_book_recall_summary">Session complete</string>
     <string name="knowledge_book_recall_counts">Recalled: %1$d · Review again: %2$d · Skipped: %3$d · Total: %4$d\n\nTemporary self-assessment only. No mastery, reading checkpoint or journal changes. Results are not saved.</string>
+    <string name="knowledge_book_recall_bookmarks">From bookmarks</string>
+    <string name="knowledge_book_recall_page">From the current reading page</string>
+    <string name="knowledge_book_recall_page_empty">No eligible fragments on this reading page.</string>
+    <string name="knowledge_book_recall_retry">Repeat remaining</string>
 </resources>

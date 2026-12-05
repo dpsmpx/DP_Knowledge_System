@@ -62,9 +62,17 @@ class SequentialReaderTests(unittest.TestCase):
             self.assertNotIn(forbidden, block)
         self.assertIn("KnowledgeBookNoteLink.findVerifiedPassage", helper)
         self.assertIn("MAX_CARDS = 8", helper)
+        self.assertIn("KnowledgeBookRecall.pageCandidates", block)
+        self.assertIn("card.requiresBookmark", block)
+        self.assertIn("run.canRetry()", block)
+        self.assertIn("run.retry()", block)
+        self.assertIn("!activePassageQuery.isEmpty()", block)
+        self.assertIn("size > 40", helper)
         self.assertNotIn("Context", helper)
         for folder in ("values", "values-ru"):
             names = {node.get("name") for node in ET.parse(
                 ROOT / "res" / folder / "knowledge_strings.xml").getroot()}
             self.assertTrue({"knowledge_book_recall_title", "knowledge_book_recall_prompt",
-                             "knowledge_book_recall_counts"} <= names)
+                             "knowledge_book_recall_counts", "knowledge_book_recall_page",
+                             "knowledge_book_recall_bookmarks", "knowledge_book_recall_page_empty",
+                             "knowledge_book_recall_retry"} <= names)

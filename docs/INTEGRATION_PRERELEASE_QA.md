@@ -164,3 +164,14 @@ self-assessment totals, changed original/removed bookmark refusal,
 Back/background/lock invalidation, no changes to manual progress,
 bookmarks, notes or authoritative journal. No persisted grades and no
 DPLearn integration. Test RU/EN and accessibility on physical device.
+
+### B-003 reading window and focused retry acceptance (NOT RUN)
+From a sequential page choose recall without bookmarks; test first,
+middle and partial last pages, repeated identical fragments, selection
+limit 1–8, stale original, oversized fragments and exact position.
+Search/question results must not be interpreted as sequential positions.
+Complete mixed recalled/review-again/skipped outcomes; retry only the
+latter two in original order, reset counts, repeat until all recalled.
+Remove a bookmark before revealing a bookmark-backed card; page-backed
+cards must not require bookmarks. Check Back/background/lock, RU/EN,
+TalkBack, no persistent changes. Manual native matrix unaffected.

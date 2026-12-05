@@ -1296,8 +1296,8 @@
     <string name="knowledge_book_progress_pages">Страницы…</string>
     <string name="knowledge_book_progress_open">Открыть книгу</string>
     <string name="knowledge_book_progress_continue">Продолжить после ручной отметки</string>
-    <string name="knowledge_book_recall_title">Самопроверка по закладкам</string>
-    <string name="knowledge_book_recall_checking">Проверяю оригинал и выбранные закладки…</string>
+    <string name="knowledge_book_recall_title">Самопроверка</string>
+    <string name="knowledge_book_recall_checking">Проверяю оригинал и выбранные фрагменты…</string>
     <string name="knowledge_book_recall_empty">Нет проверенных закладок для самопроверки.</string>
     <string name="knowledge_book_recall_select">Выберите 1–8 фрагментов для самопроверки</string>
     <string name="knowledge_book_recall_start">Начать</string>
@@ -1310,4 +1310,8 @@
     <string name="knowledge_book_recall_ok">Вспомнил</string>
     <string name="knowledge_book_recall_summary">Самопроверка завершена</string>
     <string name="knowledge_book_recall_counts">Вспомнил: %1$d · Повторить: %2$d · Пропущено: %3$d · Всего: %4$d\n\nВременная самооценка. Освоение, отметки чтения и журнал не меняются. Результаты не сохраняются.</string>
+    <string name="knowledge_book_recall_bookmarks">По закладкам</string>
+    <string name="knowledge_book_recall_page">По текущей странице чтения</string>
+    <string name="knowledge_book_recall_page_empty">На текущей странице нет подходящих фрагментов.</string>
+    <string name="knowledge_book_recall_retry">Повторить оставшиеся</string>
 </resources>

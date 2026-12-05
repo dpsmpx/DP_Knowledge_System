@@ -1534,22 +1534,51 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         });
     }
 
-    /** A disposable recall session uses only user-selected, verified bookmarks. */
+    /** A disposable recall session uses user-selected, verified source fragments. */
     private void startBookRecall() {
         if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null) return;
+        if (questionMode || !activePassageQuery.isEmpty()) {
+            startBookRecall(false);
+            return;
+        }
         final KnowledgeBookStore.Book book = selected;
         final int session = readerSession;
+        showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_recall_title)
+                .setItems(new String[]{getString(R.string.knowledge_book_recall_bookmarks),
+                        getString(R.string.knowledge_book_recall_page)}, (d, w) -> {
+                    if (recallCurrent(book, session)) startBookRecall(w == 1);
+                }).setNegativeButton(android.R.string.cancel, null).create());
+    }
+
+    private void startBookRecall(final boolean fromPage) {
+        if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null
+                || (fromPage && (questionMode || !activePassageQuery.isEmpty()))) return;
+        final KnowledgeBookStore.Book book = selected;
+        final int session = readerSession;
+        final KnowledgeBookText.Result shown = extracted;
+        final int page = passagePageIndex;
+        final int start = page * PASSAGE_PAGE_SIZE;
         execute(getString(R.string.knowledge_book_recall_checking), () -> {
             store.verify(book);
             final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
-            final KnowledgeBookBookmarks.Checked checked =
-                    KnowledgeBookBookmarks.resolve(book.file.getName(), fresh, savedBookmarks(book));
+            final List<KnowledgeBookRecall.Card> cards;
+            if (fromPage) {
+                cards = KnowledgeBookRecall.pageCandidates(book.file.getName(), shown, fresh,
+                        start, PASSAGE_PAGE_SIZE);
+            } else {
+                final KnowledgeBookBookmarks.Checked checked =
+                        KnowledgeBookBookmarks.resolve(book.file.getName(), fresh, savedBookmarks(book));
+                cards = KnowledgeBookRecall.candidates(book.file.getName(), fresh, checked);
+            }
             store.verify(book);
-            return KnowledgeBookRecall.candidates(book.file.getName(), fresh, checked);
+            return cards;
         }, candidates -> {
-            if (!recallCurrent(book, session)) return;
+            if (!recallCurrent(book, session) || (fromPage && (questionMode
+                    || !activePassageQuery.isEmpty() || page != passagePageIndex))) return;
             if (candidates.isEmpty()) {
-                visibleResultStatus(getString(R.string.knowledge_book_recall_empty));
+                visibleResultStatus(getString(fromPage ? R.string.knowledge_book_recall_page_empty
+                        : R.string.knowledge_book_recall_empty));
                 return;
             }
             final String[] labels = new String[candidates.size()];
@@ -1564,7 +1593,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     .setMultiChoiceItems(labels, chosen, (d, w, checked) -> chosen[w] = checked)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.knowledge_book_recall_start, (d, w) -> {
-                        if (!recallCurrent(book, session)) return;
+                        if (!recallCurrent(book, session) || (fromPage && (questionMode
+                                || !activePassageQuery.isEmpty() || page != passagePageIndex))) return;
                         final List<Integer> positions = new ArrayList<>();
                         for (int i = 0; i < chosen.length; i++) if (chosen[i]) positions.add(i);
                         try {
@@ -1587,11 +1617,16 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             final KnowledgeBookRecall run) {
         if (!recallCurrent(book, session)) return;
         if (run.finished()) {
-            showLibraryQuestionDialog(new AlertDialog.Builder(this)
+            final AlertDialog.Builder summary = new AlertDialog.Builder(this)
                     .setTitle(R.string.knowledge_book_recall_summary)
                     .setMessage(getString(R.string.knowledge_book_recall_counts,
                             run.recalled(), run.reviewAgain(), run.skipped(), run.total()))
-                    .setPositiveButton(android.R.string.ok, null).create());
+                    .setPositiveButton(android.R.string.ok, null);
+            if (run.canRetry()) summary.setNeutralButton(R.string.knowledge_book_recall_retry,
+                    (d, w) -> {
+                        if (recallCurrent(book, session)) showRecallPrompt(book, session, run.retry());
+                    });
+            showLibraryQuestionDialog(summary.create());
             return;
         }
         final KnowledgeBookRecall.Card card = run.current();
@@ -1616,10 +1651,12 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(book);
             final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
             final KnowledgeBookRecall.Card card = run.current();
-            final KnowledgeBookBookmarks.Checked checked = KnowledgeBookBookmarks.resolve(
-                    book.file.getName(), fresh, savedBookmarks(book));
-            if (!checked.passageIndices.contains(card.index))
-                throw new IOException("Recall bookmark no longer available");
+            if (card.requiresBookmark) {
+                final KnowledgeBookBookmarks.Checked checked = KnowledgeBookBookmarks.resolve(
+                        book.file.getName(), fresh, savedBookmarks(book));
+                if (!checked.passageIndices.contains(card.index))
+                    throw new IOException("Recall bookmark no longer available");
+            }
             final KnowledgeBookText.Passage quote = card.resolve(book.file.getName(), fresh);
             store.verify(book);
             return quote.text;

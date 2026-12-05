@@ -708,3 +708,15 @@ reading checkpoint, journal, DPLearn state, model or network access.
 Dialogs reuse existing lifecycle dismissal and session guard. RU/EN,
 pure JVM transition/source tests and static privacy contract. CI pending,
 physical device NOT RUN. R8 emulator dispatch still manual. B-004 unchanged.
+
+### B-003 study from reading window and focused retry — 05.12.2026
+HEAD 65a444c: Python and Android PR CI SUCCESS. One grouped delivery:
+existing recall tool chooses verified bookmarks or current sequential
+40-fragment reading window; search/question modes retain bookmark-only
+route. Fresh source verification and exact indexed citations, explicit
+selection 1–8, no truncation of long answers, recheck bookmark membership
+only for bookmark-backed cards. Finished sessions can repeat only skipped
+or review-again cards in original order with fresh per-card verification
+and fresh round totals. RU/EN, JVM/static regressions and acceptance
+matrix. No persistence, grades, learning algorithm, DPLearn state or
+journal changes. CI pending, device NOT RUN. R8 native matrix manual.

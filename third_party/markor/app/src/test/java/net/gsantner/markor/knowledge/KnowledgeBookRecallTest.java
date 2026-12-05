@@ -50,6 +50,52 @@ public class KnowledgeBookRecallTest {
         } catch (IllegalStateException expected) { }
     }
 
+    @Test public void currentPageCandidatesAreExactAndIndependentOfBookmarks() throws Exception {
+        final List<KnowledgeBookRecall.Card> page = KnowledgeBookRecall.pageCandidates(FILE, text, text, 1, 40);
+        assertEquals(2, page.size());
+        assertFalse(page.get(0).requiresBookmark);
+        assertTrue(cards().get(0).requiresBookmark);
+        assertSame(SECOND, page.get(0).resolve(FILE, text));
+        assertEquals(1, page.get(0).index);
+        assertEquals(2, page.get(1).index);
+        final KnowledgeBookText.Result changed = new KnowledgeBookText.Result(Arrays.asList(FIRST, THIRD, SECOND));
+        try {
+            KnowledgeBookRecall.pageCandidates(FILE, text, changed, 1, 40);
+            fail("Stale page accepted");
+        } catch (IOException expected) { }
+        for (int[] range : new int[][]{{-1, 1}, {3, 1}, {0, 0}, {0, 41}}) {
+            try {
+                KnowledgeBookRecall.pageCandidates(FILE, text, text, range[0], range[1]);
+                fail("Invalid window accepted");
+            } catch (IOException expected) { }
+        }
+        final KnowledgeBookText.Result longPage = new KnowledgeBookText.Result(Arrays.asList(
+                FIRST, new KnowledgeBookText.Passage("Chapter", 2, "x".repeat(20001)), THIRD));
+        final List<KnowledgeBookRecall.Card> bounded = KnowledgeBookRecall.pageCandidates(FILE, longPage, longPage, 0, 40);
+        assertEquals(2, bounded.size());
+        assertEquals(2, bounded.get(1).index);
+    }
+
+    @Test public void retryOnlyUnrecalledOrSkippedInOriginalOrder() throws Exception {
+        final KnowledgeBookRecall initial = KnowledgeBookRecall.start(cards(), Arrays.asList(2, 0, 1));
+        assertFalse(initial.canRetry());
+        try { initial.retry(); fail("Unfinished retry accepted"); } catch (IllegalStateException expected) { }
+        final KnowledgeBookRecall complete = initial.assess(false).assess(true).skip();
+        assertTrue(complete.canRetry());
+        final KnowledgeBookRecall retry = complete.retry();
+        assertEquals(2, retry.total());
+        assertEquals(0, retry.completed());
+        assertEquals(2, retry.current().index);
+        final KnowledgeBookRecall second = retry.assess(true);
+        assertEquals(1, second.current().index);
+        final KnowledgeBookRecall third = second.assess(false).retry();
+        assertEquals(1, third.total());
+        assertEquals(1, third.current().index);
+        assertFalse(third.assess(true).canRetry());
+        assertEquals(3, complete.completed());
+        assertEquals(0, initial.completed());
+    }
+
     @Test public void wrongOrChangedSourceAndInvalidSelectionRefused() throws Exception {
         final List<KnowledgeBookRecall.Card> cards = cards();
         final KnowledgeBookText.Result changed = new KnowledgeBookText.Result(Arrays.asList(
