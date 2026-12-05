@@ -269,3 +269,17 @@ No foreign journal installed, no trust inferred from password. Full
 peer backups containing notes or other metadata remain outside this
 narrow route. Inbound branch persistence, high-water, comparison and
 manual causal resolution remain open.
+
+### BACKUP-SCOPE-01d incoming branches / rollback guard
+
+Separate opt-in receive vs inspect. Store authenticated journal and
+proof in private no-backup scope using device-only AES-GCM; scope and
+record name are AAD. Reopening checks current scoped trust, proof and
+complete replay. Scope+signer high-water stores proper ancestor event
+IDs (rather than exact JSONL bytes); rollback checks survive inbox
+deletion/re-pair, equivalent-head delivery is idempotent and forks are
+retained. Capacity exhaustion, missing ledger/key, corrupted ciphertext
+fail closed. Ledger updated before inbox publication, so failure after
+ledger commit may reject older snapshots even if newer record was not
+retained. No rollback resistance against restoring the entire old local
+ledger and key state is claimed. No portable recovery or merge yet.

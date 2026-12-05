@@ -32,6 +32,7 @@ final class KnowledgeWorkspaceMigrationGuard {
         if (inTree(relative, KnowledgeWorkspaceRoute.NAMESPACES)
                 || inTree(relative, KnowledgeWorkspaceRoute.OWNER)
                 || inTree(relative, KnowledgeDailyBackupFiles.DIRECTORY)
+                || inTree(relative, KnowledgeScopedPeerInbox.DIRECTORY)
                 || isOwnerStagingName(first) || isJournalStagingName(first)) {
             throw new IOException("Workspace identity requires explicit migration mapping");
         }

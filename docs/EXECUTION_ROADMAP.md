@@ -473,3 +473,22 @@ by this narrow exchange route; sender identity does not prove which
 remote notebook was chosen. Persistent encrypted inbox, high-water and
 divergent branch comparison/review remain next; no automatic merge,
 no network, no release or main merge.
+
+### BACKUP-SCOPE-01d encrypted incoming branches and high-water — 05.12.2026
+
+Signed transport HEAD 4af72a4: Python 47540870543 / Android 47540870548
+SUCCESS. Explicit receive mode (separate from read-only inspection)
+validates scoped peer trust, signature and full replay before saving.
+Port #74 inbox and high-water design to scoped no-backup directory,
+separate device-only AES-GCM keys, AAD binds record to local scope/name.
+Ledger keys hash scope and signer; proper ancestor event IDs instead of
+raw byte prefixes resist equivalent JSON serialization. Observe before
+publishing; reject known ancestor even after inbox deletion, permit
+divergent branches, deduplicate equivalent heads. Missing key/ledger
+fails closed. Scoped listing, reauthenticated preview and explicit
+delete (does not clear ledger); revoked peers cannot reopen payload.
+Device-local ciphertext/ledger excluded from migration export/restore.
+Bounded records per scope and global ancestor commitments; no portable
+ledger recovery yet; no event replay, merge or remote polling. New CI
+pending; device NOT RUN. Next causal comparison and manual review.
+No main merge or release.

@@ -30,6 +30,7 @@ final class KnowledgePeerTransport {
     static final class Preview {
         final String fingerprint, head, sha;
         final int count;
+        int retention;
         Preview(String fingerprint, String head, String sha, int count) {
             this.fingerprint = fingerprint; this.head = head; this.sha = sha; this.count = count;
         }
@@ -58,7 +59,7 @@ final class KnowledgePeerTransport {
         return verifier.verify(proof);
     }
 
-    private static String text(byte[] bytes) throws IOException {
+    static String text(byte[] bytes) throws IOException {
         return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();
     }
@@ -121,8 +122,27 @@ final class KnowledgePeerTransport {
         return KnowledgeScopedPeerIdentity.decodeKey(Base64.decode(parts[0], Base64.NO_WRAP | Base64.URL_SAFE));
     }
 
+    static Preview validatePayload(Context context, File root, String scope,
+            KnowledgePortableArchive.PeerPayload payload, KnowledgeWorkspaceOperations.Access access) throws Exception {
+        JSONObject proof = new JSONObject(text(payload.proof));
+        if (!SCHEMA.equals(proof.getString("schema"))) throw new SecurityException("Unknown peer proof");
+        String sha = KnowledgeScopedPeerIdentity.hex(hash(payload.journal));
+        PublicKey key = proofKey(proof.getString("invitation"));
+        if (!sha.equals(proof.getString("journal_sha256")) || !verifySignature(key, payload.journal,
+                proof.getLong("issued_ms"), Base64.decode(proof.getString("signature"), Base64.NO_WRAP)))
+            throw new SecurityException("Invalid peer signature");
+        String grant = KnowledgeScopedPeerIdentity.requireTrusted(context, root, scope, key, access);
+        JSONObject info = KnowledgePythonBridge.portableJournalValidate(context, text(payload.journal), sha);
+        if (!"dpksys.backup.v1".equals(info.getString("protocol")) || info.getInt("count") < 1
+                || !sha.equals(info.getString("sha256"))
+                || !grant.equals(KnowledgeScopedPeerIdentity.requireTrusted(context, root, scope, key, access)))
+            throw new IOException("Peer validation changed");
+        return new Preview(KnowledgeScopedPeerIdentity.fingerprint(key), info.getString("head"),
+                sha, info.getInt("count"));
+    }
+
     static Preview inspect(Context context, File root, String scope, InputStream input, char[] password,
-            KnowledgeWorkspaceOperations.Access access) throws Exception {
+            KnowledgeWorkspaceOperations.Access access, boolean retain) throws Exception {
         KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
         byte[] ciphertext = read(input, MAX_PACKET, access);
         File plain = null;
@@ -131,21 +151,8 @@ final class KnowledgePeerTransport {
                     context.getCacheDir(), password, () -> !access.allowed());
             try (KnowledgePortableArchive.PeerPayload payload = KnowledgePortableArchive.readPeerJournal(
                     plain, () -> !access.allowed())) {
-                JSONObject proof = new JSONObject(text(payload.proof));
-                if (!SCHEMA.equals(proof.getString("schema"))) throw new SecurityException("Unknown peer proof");
-                String sha = KnowledgeScopedPeerIdentity.hex(hash(payload.journal));
-                PublicKey key = proofKey(proof.getString("invitation"));
-                if (!sha.equals(proof.getString("journal_sha256")) || !verifySignature(key, payload.journal,
-                        proof.getLong("issued_ms"), Base64.decode(proof.getString("signature"), Base64.NO_WRAP)))
-                    throw new SecurityException("Invalid peer signature");
-                String grant = KnowledgeScopedPeerIdentity.requireTrusted(context, root, scope, key, access);
-                JSONObject info = KnowledgePythonBridge.portableJournalValidate(context, text(payload.journal), sha);
-                if (!"dpksys.backup.v1".equals(info.getString("protocol")) || info.getInt("count") < 1
-                        || !sha.equals(info.getString("sha256"))
-                        || !grant.equals(KnowledgeScopedPeerIdentity.requireTrusted(context, root, scope, key, access)))
-                    throw new IOException("Peer validation changed");
-                return new Preview(KnowledgeScopedPeerIdentity.fingerprint(key), info.getString("head"),
-                        sha, info.getInt("count"));
+                return retain ? KnowledgeScopedPeerInbox.save(context, root, scope, payload, access)
+                        : validatePayload(context, root, scope, payload, access);
             }
         } finally {
             Arrays.fill(ciphertext, (byte) 0);

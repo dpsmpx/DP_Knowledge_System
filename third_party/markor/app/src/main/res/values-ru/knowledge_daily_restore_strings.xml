@@ -33,7 +33,16 @@
     <string name="knowledge_peer_export_warning">Экспорт журнала выбранного блокнота в зашифрованный файл. После ввода пароля получателю доступны основания решений и цитаты. Передавайте пароль отдельно. Файлы блокнота и настройки не включаются.</string>
     <string name="knowledge_peer_import_warning">Выберите зашифрованный архив только с журналом. Отправитель должен быть доверенным для этого блокнота. Это только проверка, решения не применяются.</string>
     <string name="knowledge_peer_preview_title">Проверенный журнал устройства</string>
-    <string name="knowledge_peer_preview">Доверенный отправитель: %1$s\nСобытий: %2$d\nВершина: %3$s\nSHA-256: %4$s\n\nТолько проверка. Локальные решения не изменены, ветвь не сохранена.</string>
+    <string name="knowledge_peer_preview">Доверенный отправитель: %1$s\nСобытий: %2$d\nВершина: %3$s\nSHA-256: %4$s\n\nЛокальные решения не изменены.</string>
     <string name="knowledge_peer_exported">Подписанный журнал экспортирован и проверен</string>
     <string name="knowledge_peer_transfer_failed">Обмен отклонён: неверный архив или пароль, недоверенный отправитель, смена рабочего пространства либо ошибка хранилища.</string>
+    <string name="knowledge_peer_receive">Получить и сохранить ветвь</string>
+    <string name="knowledge_peer_receive_warning">Сохранение только после проверки подписи, доверия и журнала. Зашифрованная ветвь остаётся локальной и неактивной. Ранее наблюдавшиеся предки отклоняются.</string>
+    <string name="knowledge_peer_inbox">Входящие ветви</string>
+    <string name="knowledge_peer_inbox_empty">Нет сохранённых ветвей для этого блокнота.</string>
+    <string name="knowledge_peer_saved">Зашифрованная ветвь сохранена локально.</string>
+    <string name="knowledge_peer_duplicate">Эквивалентная ветвь уже сохранена.</string>
+    <string name="knowledge_peer_not_saved">Ветвь не сохранена.</string>
+    <string name="knowledge_peer_delete_branch">Удалить сохранённую ветвь</string>
+    <string name="knowledge_peer_delete_warning">Удалить эту локальную копию безвозвратно? Защита от отката и авторитетный журнал не изменятся.\n\n%1$s</string>
 </resources>

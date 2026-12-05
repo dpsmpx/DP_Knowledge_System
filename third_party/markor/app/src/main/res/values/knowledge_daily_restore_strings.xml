@@ -33,7 +33,16 @@
     <string name="knowledge_peer_export_warning">Export the selected journal to an encrypted file. The recipient may see decision provenance and excerpts after entering the password. Share the password separately. No notebook files or settings are included.</string>
     <string name="knowledge_peer_import_warning">Select a journal-only encrypted peer archive. The sender must be trusted for this notebook. This is inspection only; no decisions will be applied.</string>
     <string name="knowledge_peer_preview_title">Verified peer journal</string>
-    <string name="knowledge_peer_preview">Trusted sender: %1$s\nEvents: %2$d\nHead: %3$s\nSHA-256: %4$s\n\nRead-only inspection. No local decisions changed or saved.</string>
+    <string name="knowledge_peer_preview">Trusted sender: %1$s\nEvents: %2$d\nHead: %3$s\nSHA-256: %4$s\n\nNo local decisions changed.</string>
     <string name="knowledge_peer_exported">Signed journal exported and verified</string>
     <string name="knowledge_peer_transfer_failed">Peer transfer refused: invalid archive/password, untrusted sender, changed workspace or storage error.</string>
+    <string name="knowledge_peer_receive">Receive and save branch</string>
+    <string name="knowledge_peer_receive_warning">Save only after full signature, trust and journal verification. The encrypted branch remains local and inactive. Previously observed ancestors are refused.</string>
+    <string name="knowledge_peer_inbox">Incoming branches</string>
+    <string name="knowledge_peer_inbox_empty">No retained branches for this notebook.</string>
+    <string name="knowledge_peer_saved">Encrypted branch saved locally.</string>
+    <string name="knowledge_peer_duplicate">Equivalent branch already retained.</string>
+    <string name="knowledge_peer_not_saved">Branch not saved.</string>
+    <string name="knowledge_peer_delete_branch">Delete retained branch</string>
+    <string name="knowledge_peer_delete_warning">Permanently remove this local copy? Rollback protection and the authoritative journal remain unchanged.\n\n%1$s</string>
 </resources>
