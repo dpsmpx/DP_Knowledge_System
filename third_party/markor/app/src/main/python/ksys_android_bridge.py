@@ -3176,7 +3176,8 @@ def peer_journal_commitments(content: str, expected_sha256: str) -> str:
 
 
 def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
-                         local_sha: str = "", offset: int = 0, detail_seq: int = -1) -> str:
+                         local_sha: str = "", offset: int = 0, detail_seq: int = -1,
+                         fingerprint: str = "") -> str:
     """Read-only scoped comparison. Android authenticates sender and pins route."""
     from ksys.store.journal_recovery import _snapshot
     from ksys.store.peer_comparison import compare_histories
@@ -3196,11 +3197,54 @@ def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
                   if local else {"commitments": [], "head": None, "count": 0})
     result = compare_histories(local, remote, local_info["commitments"],
                                remote_info["commitments"], offset, detail_seq)
+    if fingerprint:
+        from ksys.store.peer_review import annotate_review
+        annotate_review(result, local, remote, remote_info["commitments"],
+                        fingerprint, Workspace(workspace).config().get("actor", "human:me"),
+                        detail_seq)
     # No payloads appear in summary pages. Detail is bounded, explicit and local.
     return json.dumps(dict(result, protocol="dpksys.backup.v1",
                            local_sha256=local_digest, remote_sha256=remote_sha,
                            local_head=local_info["head"], remote_head=remote_info["head"]),
                       ensure_ascii=False, sort_keys=True)
+
+
+def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
+                       local_sha: str, fingerprint: str, seq: int, verdict: str) -> str:
+    """Explicit local append. Android must reauthenticate scoped signer and grant."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.peer_review import prepare_review
+    workspace = Workspace(Path(workspace_dir))
+    path = workspace.journal_path
+    if not workspace.root.is_absolute() or path.resolve() != path or not local_sha:
+        raise ValueError("Invalid local journal route or approval")
+    # Capture Journal's writer stamp BEFORE reading the exact reviewed bytes.
+    journal = Journal(path, SystemClock(), actor=workspace.config().get("actor", "human:me"))
+    entries = journal.entries()
+    raw = _snapshot(path, MAX_JOURNAL_BYTES)
+    local = "" if raw is None else raw.decode("utf-8", errors="strict")
+    if journal._file_stamp() != journal._stamp or hashlib.sha256(local.encode()).hexdigest() != local_sha:
+        raise ValueError("Local journal changed after review")
+    local_info = (json.loads(peer_journal_commitments(local, local_sha))
+                  if local else {"commitments": [], "head": None})
+    remote_info = json.loads(peer_journal_commitments(remote, remote_sha))
+    if journal.head != local_info["head"]:
+        raise ValueError("Local journal head changed")
+    op, payload, prior = prepare_review(local, remote, local_info["commitments"],
+                                         remote_info["commitments"], local_sha, remote_sha,
+                                         fingerprint, seq, verdict, journal.actor)
+    if prior is not None:
+        return json.dumps({"protocol": "dpksys.backup.v1", "journal_id": prior,
+                           "duplicate": True, "verdict": verdict})
+    # Journal.append checks its captured stamp under the cross-process writer lock.
+    # Keep bounded journal export/review viable even after adding a receipt.
+    if len(entries) >= 100_000 or len(local.encode()) + len(canonical_json(payload).encode()) + 2048 > MAX_JOURNAL_BYTES:
+        raise ValueError("Journal review capacity reached")
+    event = journal.append(op, payload)
+    if journal.verify():
+        raise ValueError("Journal review verification failed")
+    return json.dumps({"protocol": "dpksys.backup.v1", "journal_id": event.id,
+                       "duplicate": False, "verdict": verdict})
 
 
 def portable_journal_source_preflight(content: str, expected_sha256: str,

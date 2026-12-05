@@ -505,8 +505,14 @@ public final class KnowledgePythonBridge {
 
     static JSONObject peerJournalCompare(final Context context, final String workspace,
             final String text, final String remoteSha, final String localSha,
-            final int offset, final int detailSeq) throws JSONException {
-        return invoke(context, "peer_journal_compare", workspace, text, remoteSha, localSha, offset, detailSeq);
+            final int offset, final int detailSeq, final String fingerprint) throws JSONException {
+        return invoke(context, "peer_journal_compare", workspace, text, remoteSha, localSha, offset, detailSeq, fingerprint);
+    }
+
+    static JSONObject recordPeerReview(final Context context, final String workspace,
+            final String text, final String remoteSha, final String localSha,
+            final String fingerprint, final int seq, final String verdict) throws JSONException {
+        return invoke(context, "record_peer_review", workspace, text, remoteSha, localSha, fingerprint, seq, verdict);
     }
 
     static JSONObject peerJournalCommitments(final Context context, final String text,

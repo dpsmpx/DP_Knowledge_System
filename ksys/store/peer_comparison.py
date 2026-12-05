@@ -42,6 +42,8 @@ def _targets(event):
         add("node", value.get("id"))
 
     try:
+        if op == "peer_review":
+            return targets, True  # Audit receipt, no knowledge effects.
         if op == "retract":
             add("node", data.get("target"))
         elif op == "reject":

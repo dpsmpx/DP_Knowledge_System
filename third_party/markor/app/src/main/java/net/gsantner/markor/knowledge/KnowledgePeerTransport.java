@@ -28,11 +28,12 @@ final class KnowledgePeerTransport {
     private KnowledgePeerTransport() { }
 
     static final class Preview {
-        final String fingerprint, head, sha;
+        final String fingerprint, head, sha, grant;
         final int count;
         int retention;
-        Preview(String fingerprint, String head, String sha, int count) {
+        Preview(String fingerprint, String head, String sha, int count, String grant) {
             this.fingerprint = fingerprint; this.head = head; this.sha = sha; this.count = count;
+            this.grant = grant;
         }
     }
 
@@ -138,7 +139,7 @@ final class KnowledgePeerTransport {
                 || !grant.equals(KnowledgeScopedPeerIdentity.requireTrusted(context, root, scope, key, access)))
             throw new IOException("Peer validation changed");
         return new Preview(KnowledgeScopedPeerIdentity.fingerprint(key), info.getString("head"),
-                sha, info.getInt("count"));
+                sha, info.getInt("count"), grant);
     }
 
     static Preview inspect(Context context, File root, String scope, InputStream input, char[] password,

@@ -2581,15 +2581,24 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             final TextView message = new TextView(this);
             message.setPadding(24, 16, 24, 16);
             message.setTextIsSelectable(true);
+            final String reviewed = event.optString("review_state", "");
+            final String labelSummary = event.optBoolean("can_adopt_label")
+                    ? "\n\n" + getString(R.string.knowledge_peer_label_values,
+                        event.optString("label_key"), event.isNull("local_label") ? getString(R.string.knowledge_peer_no_label")
+                                : event.getString("local_label"), event.getString("incoming_label")) : "";
             message.setText(getString(R.string.knowledge_peer_detail_warning) + "\n\n"
-                    + event.toString(2));
+                    + event.getString("event_json") + labelSummary + "\n\n"
+                    + getString(peerReviewStateLabel(reviewed)));
             final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
             scroll.addView(message);
             showDailyBackupDialog(new AlertDialog.Builder(this)
                     .setTitle(R.string.knowledge_peer_event_detail).setView(scroll)
                     .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.knowledge_peer_back_page, (d, w) ->
-                            reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, -1, access)));
+                    .setNeutralButton(R.string.knowledge_peer_back_page, (d, w) ->
+                            reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, -1, access))
+                    .setPositiveButton(R.string.knowledge_peer_decide, (d, w) ->
+                            choosePeerReview(root, scope, record, localSha, remoteSha,
+                                    result.optString("peer_grant"), offset, detailSeq, event, access)));
             return;
         }
         final String summary = getString(R.string.knowledge_peer_comparison_summary,
@@ -2613,7 +2622,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             row.setAllCaps(false);
             row.setText(getString(R.string.knowledge_peer_event_row, seq, event.getString("operation"),
                     getString(event.getBoolean("possible_conflict")
-                            ? R.string.knowledge_peer_possible_conflict : R.string.knowledge_peer_review_required)));
+                            ? R.string.knowledge_peer_possible_conflict : R.string.knowledge_peer_review_required))
+                    + "\n" + getString(peerReviewStateLabel(event.optString("review_state", ""))));
             row.setOnClickListener(v -> reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, seq, access));
             content.addView(row);
         }
@@ -2627,6 +2637,62 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (result.getBoolean("has_more")) dialog.setPositiveButton(R.string.knowledge_peer_next_page, (d, w) ->
                 reviewPeerBranch(root, scope, record, localSha, remoteSha, offset + 40, -1, access));
         showDailyBackupDialog(dialog);
+    }
+
+    private int peerReviewStateLabel(final String verdict) {
+        switch (verdict) {
+            case "hold": return R.string.knowledge_peer_hold;
+            case "reject": return R.string.knowledge_peer_reject;
+            case "keep_local": return R.string.knowledge_peer_keep_local;
+            case "adopt_label": return R.string.knowledge_peer_adopt_label;
+            default: return R.string.knowledge_peer_unreviewed;
+        }
+    }
+
+    private void choosePeerReview(final File root, final String scope, final String record,
+            final String localSha, final String remoteSha, final String grant, final int offset,
+            final int seq, final JSONObject event, final KnowledgeWorkspaceOperations.Access access) {
+        if (!access.allowed()) return;
+        final String state = event.optString("review_state", "");
+        if (!state.isEmpty() && !"hold".equals(state)) {
+            showDailyBackupDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_peer_decide)
+                    .setMessage(peerReviewStateLabel(state))
+                    .setPositiveButton(android.R.string.ok, null));
+            return;
+        }
+        final String[] choices = event.optBoolean("can_adopt_label")
+                ? new String[]{"hold", "reject", "keep_local", "adopt_label"}
+                : new String[]{"hold", "reject", "keep_local"};
+        final String[] labels = new String[choices.length];
+        for (int i = 0; i < choices.length; i++) labels[i] = getString(peerReviewStateLabel(choices[i]));
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_decide).setItems(labels, (d, which) -> {
+                    if (!access.allowed()) return;
+                    final String verdict = choices[which];
+                    final String warning = getString("adopt_label".equals(verdict)
+                            ? R.string.knowledge_peer_adopt_warning : R.string.knowledge_peer_receipt_warning);
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(labels[which]).setMessage(warning)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_decide, (confirm, w) -> {
+                                if (!access.allowed()) return;
+                                worker.submit(() -> {
+                                    try {
+                                        final JSONObject result;
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            result = KnowledgeScopedPeerInbox.review(this, root, scope, record,
+                                                    localSha, remoteSha, grant, seq, verdict, access);
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (!access.allowed()) return;
+                                            Toast.makeText(this, R.string.knowledge_peer_review_saved, Toast.LENGTH_LONG).show();
+                                            reviewPeerBranch(root, scope, record, "", "", offset, -1, access);
+                                        });
+                                    } catch (Exception denied) { peerTransferFailure(access); }
+                                });
+                            }));
+                }).setNegativeButton(android.R.string.cancel, null));
     }
 
     private void peerTransferFailure(final KnowledgeWorkspaceOperations.Access access) {

@@ -516,3 +516,24 @@ New synthetic Python comparison/bridge/static regressions. CI pending,
 device NOT RUN. Next manual review receipts and conflict resolution
 adaptation; general automatic DAG replay remains separate. No main merge
 or release.
+
+### BACKUP-SCOPE-01d manual causal review and bounded label resolution — 05.12.2026
+
+Comparison HEAD 7ec7daf: Python 47544404832 / Android 47544404843
+SUCCESS. Introduce audit-only peer_review operation (no active state
+change), explicit defer/reject/keep-local receipts, full canonical event
+and both history commitments plus exact byte SHA, selected foreign seq
+and paired fingerprint. Reopen signed inbox, revalidate scope and same
+trust grant, exact local/remote SHA and foreign-only event before append;
+Journal writer stamp CAS prevents cooperating concurrent writes.
+Receipt identity survives equivalent serialization and remote extensions;
+repeat is idempotent, defer can be superseded, terminal verdict cannot.
+First actual resolution: explicit bounded label adoption, preview exact
+current vs incoming label; new local label event with causal provenance,
+never copy foreign hash-chain entry. Only latest foreign label per key,
+no broad schema/policy/claim/Markdown activation. Show review status on
+pages, secure confirmation, RU/EN, synthetic replay/concurrency tests.
+New journal op requires an updated core to read such receipts; older
+clients may reject them. Source-verified acceptance of assertions and
+other operation translations remain open; no automatic DAG replay.
+CI pending, physical device NOT RUN, no main merge or release.

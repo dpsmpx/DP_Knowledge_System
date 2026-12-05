@@ -175,10 +175,31 @@ final class KnowledgeScopedPeerInbox {
             if (!journal.equals(journal.getCanonicalFile()) || (journal.exists() && !journal.isFile()))
                 throw new IOException("Local journal path unavailable");
             JSONObject result = KnowledgePythonBridge.peerJournalCompare(context, workspace.getAbsolutePath(),
-                    KnowledgePeerTransport.text(payload.journal), preview.sha, localSha, offset, detailSeq);
+                    KnowledgePeerTransport.text(payload.journal), preview.sha, localSha, offset, detailSeq, preview.fingerprint);
             if (!preview.sha.equals(result.getString("remote_sha256")) || !result.getBoolean("read_only"))
                 throw new IOException("Unexpected peer comparison");
             KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
+            result.put("peer_grant", preview.grant);
+            return result;
+        });
+    }
+
+    static JSONObject review(Context context, File root, String scope, String name,
+            String localSha, String remoteSha, String grant, int seq, String verdict,
+            KnowledgeWorkspaceOperations.Access access) throws Exception {
+        return readAuthenticated(context, root, scope, name, access, (payload, preview) -> {
+            if (!preview.sha.equals(remoteSha) || !preview.grant.equals(grant))
+                throw new IOException("Foreign branch or pairing changed after confirmation");
+            KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
+            File workspace = KnowledgeWorkspaceRoute.inspect(context.getNoBackupFilesDir(), root).workspace;
+            File journal = new File(workspace, "data/formal/journal.jsonl");
+            if (!journal.equals(journal.getCanonicalFile()) || (journal.exists() && !journal.isFile()))
+                throw new IOException("Local journal path unavailable");
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            JSONObject result = KnowledgePythonBridge.recordPeerReview(context, workspace.getAbsolutePath(),
+                    KnowledgePeerTransport.text(payload.journal), remoteSha, localSha,
+                    preview.fingerprint, seq, verdict);
+            if (!verdict.equals(result.getString("verdict"))) throw new IOException("Unexpected review result");
             return result;
         });
     }

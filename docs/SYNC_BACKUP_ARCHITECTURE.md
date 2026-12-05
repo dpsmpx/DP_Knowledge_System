@@ -294,3 +294,18 @@ explicit bounded event detail. Any local mutation or changed foreign
 bytes invalidates a prior preview. Unknown operations and source
 provenance effects are never declared commutative. Nothing is adopted,
 no local review receipts yet, no merge or automatic replay.
+
+### BACKUP-SCOPE-01d manual review receipts
+
+Defer, reject and keep-local append audit-only peer_review events.
+Full canonical selected-event commitment, remote branch commitment,
+local/common commitments and exact byte hashes bind both histories.
+A repeat on the same canonical remote event is idempotent after fresh
+preview, even across a longer signed branch. Revocation/re-pair or local
+journal changes invalidate queued approval. Label-only explicit adoption
+is a new local label event with nested receipt; compare the exact local
+and incoming labels before confirmation. No other incoming operation is
+activated. Terminal decisions require a separate future reconsideration
+protocol; not implemented. Older clients without peer_review support
+will reject the new journal operation. General causal replay and
+source-verified assertion adoption still open.

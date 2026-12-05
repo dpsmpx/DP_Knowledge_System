@@ -62,4 +62,15 @@
     <string name="knowledge_peer_detail_warning">Private provenance may be present. Local read-only preview; long details are truncated.</string>
     <string name="knowledge_peer_back_page">Previous page</string>
     <string name="knowledge_peer_next_page">Next page</string>
+    <string name="knowledge_peer_decide">Record decision</string>
+    <string name="knowledge_peer_unreviewed">Not reviewed</string>
+    <string name="knowledge_peer_hold">Defer review</string>
+    <string name="knowledge_peer_reject">Reject incoming event</string>
+    <string name="knowledge_peer_keep_local">Keep local decision</string>
+    <string name="knowledge_peer_adopt_label">Adopt incoming label</string>
+    <string name="knowledge_peer_no_label">Not set</string>
+    <string name="knowledge_peer_label_values">Key: %1$s\nLocal: %2$s\nIncoming: %3$s</string>
+    <string name="knowledge_peer_adopt_warning">Explicitly replace or set the displayed local label? A new local label event will retain references to both histories. No facts, claims or source files are imported.</string>
+    <string name="knowledge_peer_receipt_warning">Append a local review receipt referencing both histories? This does not apply the incoming event. Reject and keep-local are final for this event; defer may be reconsidered.</string>
+    <string name="knowledge_peer_review_saved">Review recorded in local history</string>
 </resources>

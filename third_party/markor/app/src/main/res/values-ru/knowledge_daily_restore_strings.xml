@@ -62,4 +62,15 @@
     <string name="knowledge_peer_detail_warning">Возможны личные сведения об источниках. Локальный просмотр без записи; длинные детали сокращаются.</string>
     <string name="knowledge_peer_back_page">Предыдущая страница</string>
     <string name="knowledge_peer_next_page">Следующая страница</string>
+    <string name="knowledge_peer_decide">Записать решение</string>
+    <string name="knowledge_peer_unreviewed">Не рассмотрено</string>
+    <string name="knowledge_peer_hold">Отложить рассмотрение</string>
+    <string name="knowledge_peer_reject">Отклонить входящее событие</string>
+    <string name="knowledge_peer_keep_local">Сохранить локальное решение</string>
+    <string name="knowledge_peer_adopt_label">Принять входящую метку</string>
+    <string name="knowledge_peer_no_label">Не задана</string>
+    <string name="knowledge_peer_label_values">Ключ: %1$s\nЛокальная: %2$s\nВходящая: %3$s</string>
+    <string name="knowledge_peer_adopt_warning">Явно заменить или задать показанную локальную метку? Новое локальное событие сохранит ссылки на обе истории. Факты, утверждения и исходные файлы не импортируются.</string>
+    <string name="knowledge_peer_receipt_warning">Добавить локальную запись рассмотрения со ссылками на обе истории? Входящее событие не применяется. Отклонение и сохранение локального решения окончательны для этого события; отложенное можно пересмотреть.</string>
+    <string name="knowledge_peer_review_saved">Решение записано в локальную историю</string>
 </resources>

@@ -272,6 +272,16 @@ class KnowledgeState:
             # A separate human provenance annotation. Never change claims,
             # alias identity, authoritative facts or inference engines.
             pass
+        elif e.op == "peer_review":
+            # A causal review receipt is history, not knowledge or a policy grant.
+            from .peer_review import validate_receipt
+            try:
+                validate_receipt(d)
+                if d["verdict"] == "adopt_label":
+                    raise ValueError("Label adoption must be an explicit label event")
+            except (TypeError, ValueError, KeyError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid peer review receipt", location=e.id))
         elif e.op in ("policy_grant", "policy_revoke"):
             try:
                 replacement = transition(self.review_policies, e.op, d, e.actor, e.id)
