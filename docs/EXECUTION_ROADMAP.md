@@ -765,3 +765,23 @@ automatic workflow. Native compilation/device/real weights NOT RUN:
 normal CI tests Java/contracts only. M4 remains partial, next separately
 verify native candidate and then real source-grounded inference. No main
 merge, signed APK or release.
+
+### M5 experimental local neural reranking and graded comparison — 05.12.2026
+HEAD a4dfcab: Python 47565033823 / Android 47565033825 SUCCESS; M4
+native/device still NOT RUN. Independent M5 first implementation reuses
+the opt-in debug-only arm64 CPU worker and pinned llama.cpp build. Separate
+request code, role and two existing Qwen3 Reranker 0.6B GGUF digests.
+Verify same read-only FD before native load; one model/context per run,
+clear memory between 16 synthetic query/document pairs, last-token
+yes/no logit difference, strict frame and timings. Four RU/EN/cross-language
+queries, graded relevance, same four candidates per query for lexical
+overlap and neural scores, stable baseline ties, nDCG@3/Recall@2/MRR@4/
+top-1 and latency, SHA of prompts/labels, explicit regression warning.
+Manual model-details action and existing foreground cancellation, RU/EN,
+JVM/static regressions. No production search activation or model fallback,
+no real notes, network, automatic workflow or dependency change.
+The lexical overlap comparator is not FTS or hybrid; actual FTS/hybrid
+top-K and native model parity/physical measurements remain required.
+M5 partial, no real inference PASS. Next: M6 explicit manual label
+collection while native gates remain pending; no training on unverified
+labels. No main merge or release.

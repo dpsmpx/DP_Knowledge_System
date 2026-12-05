@@ -5,6 +5,8 @@
 #include <cstdio>
 #include <cstdint>
 #include <chrono>
+#include <cmath>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -107,6 +109,97 @@ Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_generate(
         put32(frame, 0x44504731); put32(frame, n); put32(frame, generated); put32(frame, eos ? 0 : 1);
         put64(frame, load_ms); put64(frame, first_ms); put64(frame, total_ms);
         frame.insert(frame.end(), answer.begin(), answer.end());
+        jbyteArray result = env->NewByteArray(static_cast<jsize>(frame.size()));
+        if (!result) return nullptr;
+        env->SetByteArrayRegion(result, 0, static_cast<jsize>(frame.size()),
+                reinterpret_cast<const jbyte*>(frame.data()));
+        return env->ExceptionCheck() ? nullptr : result;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+// M5: use the last-token yes/no logit difference, not generated text or
+// embedding similarity. Model weights stay loaded once; clear context per pair.
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_scorePairs(
+        JNIEnv* env, jclass, jint descriptor, jobjectArray prompt_arrays) {
+    constexpr int kPairs = 16;
+    try {
+        if (descriptor < 0 || !prompt_arrays || env->GetArrayLength(prompt_arrays) != kPairs)
+            return nullptr;
+        const int duplicate = dup(descriptor);
+        if (duplicate < 0) return nullptr;
+        FILE* file = fdopen(duplicate, "rb");
+        if (!file) { close(duplicate); return nullptr; }
+        std::unique_ptr<FILE, decltype(&fclose)> input(file, &fclose);
+        if (fseeko(input.get(), 0, SEEK_SET) != 0) return nullptr;
+        llama_log_set([](enum ggml_log_level, const char*, void*) {}, nullptr);
+        llama_backend_init();
+
+        const auto started = Clock::now();
+        auto mp = llama_model_default_params();
+        mp.n_gpu_layers = 0;
+        mp.check_tensors = true;
+        std::unique_ptr<llama_model, decltype(&llama_model_free)> model(
+                llama_model_load_from_file_ptr(input.get(), mp), &llama_model_free);
+        if (!model || llama_model_has_encoder(model.get()) || !llama_model_has_decoder(model.get()))
+            return nullptr;
+        const auto* vocab = llama_model_get_vocab(model.get());
+        if (!vocab) return nullptr;
+        llama_token yes = 0, no = 0;
+        if (llama_tokenize(vocab, "yes", 3, &yes, 1, false, false) != 1
+                || llama_tokenize(vocab, "no", 2, &no, 1, false, false) != 1
+                || yes == no || yes < 0 || no < 0
+                || yes >= llama_vocab_n_tokens(vocab) || no >= llama_vocab_n_tokens(vocab))
+            return nullptr;
+        char piece[32];
+        if (llama_token_to_piece(vocab, yes, piece, sizeof(piece), 0, false) != 3
+                || std::memcmp(piece, "yes", 3) != 0
+                || llama_token_to_piece(vocab, no, piece, sizeof(piece), 0, false) != 2
+                || std::memcmp(piece, "no", 2) != 0) return nullptr;
+
+        auto cp = llama_context_default_params();
+        cp.n_ctx = 512;
+        cp.n_batch = kPromptTokens;
+        cp.n_ubatch = 128;
+        cp.n_threads = 2;
+        cp.n_threads_batch = 2;
+        cp.embeddings = false;
+        cp.pooling_type = LLAMA_POOLING_TYPE_NONE;
+        std::unique_ptr<llama_context, decltype(&llama_free)> context(
+                llama_init_from_model(model.get(), cp), &llama_free);
+        if (!context || !llama_get_memory(context.get())) return nullptr;
+        const uint64_t load_ms = millis(started);
+        std::vector<uint8_t> frame;
+        frame.reserve(16 + kPairs * 16);
+        put32(frame, 0x44505231); put32(frame, kPairs); put64(frame, load_ms);
+        for (int pair = 0; pair < kPairs; ++pair) {
+            const auto pair_start = Clock::now();
+            auto bytes = static_cast<jbyteArray>(env->GetObjectArrayElement(prompt_arrays, pair));
+            if (env->ExceptionCheck() || !bytes) return nullptr;
+            const jsize length = env->GetArrayLength(bytes);
+            if (length < 1 || length > 16000) { env->DeleteLocalRef(bytes); return nullptr; }
+            std::string prompt(static_cast<size_t>(length), '\0');
+            env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte*>(prompt.data()));
+            env->DeleteLocalRef(bytes);
+            if (env->ExceptionCheck() || prompt.find('\0') != std::string::npos) return nullptr;
+            std::vector<llama_token> tokens(kPromptTokens);
+            const int n = llama_tokenize(vocab, prompt.c_str(), static_cast<int32_t>(prompt.size()),
+                    tokens.data(), kPromptTokens, false, true);
+            if (n < 1 || n > kPromptTokens) return nullptr;
+            llama_memory_clear(llama_get_memory(context.get()), true);
+            if (llama_decode(context.get(), llama_batch_get_one(tokens.data(), n)) != 0)
+                return nullptr;
+            const float* logits = llama_get_logits_ith(context.get(), -1);
+            if (!logits || !std::isfinite(logits[yes]) || !std::isfinite(logits[no])) return nullptr;
+            const double score = static_cast<double>(logits[yes]) - static_cast<double>(logits[no]);
+            if (!std::isfinite(score)) return nullptr;
+            uint64_t bits = 0;
+            static_assert(sizeof(bits) == sizeof(score), "Unexpected double representation");
+            std::memcpy(&bits, &score, sizeof(bits));
+            put64(frame, bits); put64(frame, millis(pair_start));
+        }
         jbyteArray result = env->NewByteArray(static_cast<jsize>(frame.size()));
         if (!result) return nullptr;
         env->SetByteArrayRegion(result, 0, static_cast<jsize>(frame.size()),

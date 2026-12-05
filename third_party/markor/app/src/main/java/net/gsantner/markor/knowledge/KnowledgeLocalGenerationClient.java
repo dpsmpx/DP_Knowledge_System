@@ -33,10 +33,28 @@ final class KnowledgeLocalGenerationClient {
 
     static KnowledgeLocalGenerationContract.Report run(final Context owner, final KnowledgeModelFiles files,
             final KnowledgeModelFiles.Entry entry, final int fixture) throws Exception {
-        if (!available() || Looper.myLooper() == Looper.getMainLooper()
-                || !KnowledgeLocalGenerationContract.approved(entry)
+        if (!KnowledgeLocalGenerationContract.approved(entry)
                 || !KnowledgeLocalGenerationContract.validFixture(fixture))
             throw new IOException("Experimental generation unavailable");
+        return exchange(owner, files, entry, fixture, false,
+                frame -> KnowledgeLocalGenerationContract.decode(frame, fixture));
+    }
+
+    static KnowledgeLocalRerankBenchmark.Report runRerank(final Context owner,
+            final KnowledgeModelFiles files, final KnowledgeModelFiles.Entry entry) throws Exception {
+        if (!KnowledgeLocalRerankBenchmark.approved(entry))
+            throw new IOException("Experimental reranker unavailable");
+        return exchange(owner, files, entry, KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE, true,
+                KnowledgeLocalRerankBenchmark::decode);
+    }
+
+    private interface Decoder<T> { T decode(byte[] frame) throws IOException; }
+
+    private static <T> T exchange(final Context owner, final KnowledgeModelFiles files,
+            final KnowledgeModelFiles.Entry entry, final int fixture, final boolean rerank,
+            final Decoder<T> decoder) throws Exception {
+        if (!available() || Looper.myLooper() == Looper.getMainLooper())
+            throw new IOException("Experimental local inference unavailable");
         final Context context = owner.getApplicationContext();
         final CountDownLatch connected = new CountDownLatch(1), done = new CountDownLatch(1);
         final AtomicReference<IBinder> binder = new AtomicReference<>();
@@ -65,7 +83,8 @@ final class KnowledgeLocalGenerationClient {
         boolean bound = false;
         IBinder service = null;
         Messenger worker = null;
-        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(files.generationWeight(entry),
+        try (ParcelFileDescriptor fd = ParcelFileDescriptor.open(rerank ? files.rerankingWeight(entry)
+                : files.generationWeight(entry),
                 ParcelFileDescriptor.MODE_READ_ONLY)) {
             final Intent intent = new Intent().setClassName(context,
                     "net.gsantner.markor.knowledge.KnowledgeLocalGenerationService");
@@ -74,7 +93,8 @@ final class KnowledgeLocalGenerationClient {
                 throw new IOException("Generation worker unavailable");
             service.linkToDeath(died, 0);
             worker = new Messenger(service);
-            final Message request = Message.obtain(null, KnowledgeLocalGenerationContract.RUN, 1, fixture);
+            final Message request = Message.obtain(null, rerank ? KnowledgeLocalGenerationContract.RUN_RERANK
+                    : KnowledgeLocalGenerationContract.RUN, 1, fixture);
             final Bundle data = new Bundle();
             data.putParcelable(KnowledgeLocalGenerationContract.FD, fd);
             data.putString(KnowledgeLocalGenerationContract.SHA, entry.sha256);
@@ -87,8 +107,8 @@ final class KnowledgeLocalGenerationClient {
                 throw new IOException("Generation timed out");
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             // The currently registered model may have been deleted during the operation.
-            files.generationWeight(entry);
-            return KnowledgeLocalGenerationContract.decode(frame.get(), fixture);
+            if (rerank) files.rerankingWeight(entry); else files.generationWeight(entry);
+            return decoder.decode(frame.get());
         } finally {
             if (worker != null) {
                 try { worker.send(Message.obtain(null, KnowledgeLocalGenerationContract.CANCEL)); }

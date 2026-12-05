@@ -757,3 +757,11 @@ First opt-in llama.cpp implementation for two existing SHA-pinned Qwen3
 Native build is manual and separately gated, default APK remains
 unchanged. Fixed synthetic prompts only. This is not a production chat
 backend, real-weight PASS or M4 completion. M5/M6 remain independent.
+
+## 05.12.2026 — M5 experimental neural scorer
+Separate fixed-pair CPU reranker path on the M4 experimental debug-only
+native candidate. See [MODEL_M5_EXPERIMENTAL.md](MODEL_M5_EXPERIMENTAL.md).
+Native source implements actual yes/no logit scoring, not a string or
+embedding approximation; device, weights and native compiler remain
+NOT RUN. Small graded lexical comparison is not FTS/hybrid acceptance.
+No production selection enabled and no M5 completion claim.

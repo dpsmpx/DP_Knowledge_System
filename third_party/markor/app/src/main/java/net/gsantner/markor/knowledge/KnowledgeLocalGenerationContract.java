@@ -11,7 +11,7 @@ import java.util.Locale;
 
 /** Experimental M4 protocol: fixed synthetic cases, no arbitrary prompts or paths. */
 final class KnowledgeLocalGenerationContract {
-    static final int RUN = 1, CANCEL = 2, RESULT = 3, FAILED = 4;
+    static final int RUN = 1, CANCEL = 2, RESULT = 3, FAILED = 4, RUN_RERANK = 5;
     static final String FD = "fd", SHA = "sha", SIZE = "size", FRAME = "frame";
     static final int MAX_PROMPT_TOKENS = 512, MAX_NEW_TOKENS = 128;
     static final int MAX_ANSWER_BYTES = 12_000;

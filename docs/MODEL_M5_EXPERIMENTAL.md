@@ -1,0 +1,47 @@
+# M5 — experimental neural reranking (not yet accepted)
+
+This is the first actual native scoring implementation, not a production
+search provider. It shares the manual debug-only ARM64 CPU build from
+[MODEL_M4_EXPERIMENTAL.md](MODEL_M4_EXPERIMENTAL.md). The normal APK
+contains no llama.cpp binary and neither experiment is enabled in it.
+
+Two exact existing catalog weights: Qwen3 Reranker 0.6B GGUF Q4_K_M
+and Q8_0. The official [Qwen model card](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B)
+describes last-token yes/no logits and the chat pair format. The
+[ggml Q8 conversion](https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF)
+is a candidate, not an accepted model. A GGUF conversion without a
+compatible full vocabulary output must fail; no silent substitute with
+embedding similarity or generated text. Reference scores must be
+compared on the same exact prompt and model revision before acceptance.
+
+Model manager → installed eligible reranker → package actions →
+experimental neural reranking benchmark → confirm. Separate IPC
+request, role and digest allowlist; worker sees only FD, size, hash and
+fixed fixture selector. The shared worker watchdog and foreground
+cancellation remain unchanged. Single CPU model/context; clear KV state
+for each pair. The native result is a fixed 272-byte frame: version
+magic, pair count, load milliseconds, then 16 finite double logit
+differences with elapsed milliseconds. Raw differences preserve ranking
+without sigmoid saturation. No arbitrary prompts or personal notes.
+
+Four fixed queries, four candidates each, Russian, English and
+cross-language relevance, two relevant candidates per query and
+graded gold. Same candidate sets on both sides: distinct word overlap
+(not FTS) versus model score; stable ties retain the baseline order.
+Report aggregate nDCG@3, Recall@2, MRR@4, top-1, pair p50/p95 and
+model load time; corpus hash includes every exact prompt and grade.
+Any decreased aggregate metric produces an explicit warning. A match
+or improvement on this tiny corpus is not approval for production.
+
+## Acceptance — NOT RUN
+- Compile the exact pinned native adapter. Inspect the two weight
+  conversions for correct causal vocabulary output; compare against
+  original Qwen reference yes/no logits and desktop same-GGUF scores.
+- Test both variants on ARM64, verify timings, isolation and cancellation,
+  model corruption, wrong role, out-of-memory and process termination.
+- Check candidate identity, real FTS/hybrid top-K comparison, larger
+  graded multilingual hard-negative corpus, ties and per-query errors.
+  Establish acceptable quality and latency thresholds before applying.
+- Later expose explicit enable/OFF and verified source selection; no
+  automatic re-ranking, user-label use or modification of journal now.
+M4 and M5 remain partial; no real inference or hardware PASS.

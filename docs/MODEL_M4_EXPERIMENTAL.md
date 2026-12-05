@@ -56,3 +56,10 @@ expected-string check; no factuality or prompt-injection guarantee.
 - Only after native/device acceptance design source-selection, consent,
   fresh source rechecks, prompt escaping and user-facing local chat.
 No claim of arbitrary GGUF compatibility, real model results, or M4 completion.
+
+## Independent M5 extension
+The same opt-in native binary and isolated process also implement a
+distinct fixed-pair reranking operation for pinned Qwen3 Reranker
+weights. See [MODEL_M5_EXPERIMENTAL.md](MODEL_M5_EXPERIMENTAL.md).
+Generation and ranking requests have separate role/digest checks and
+result formats. The default APK still excludes the native binary.

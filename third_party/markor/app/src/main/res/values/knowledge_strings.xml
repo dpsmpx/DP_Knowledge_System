@@ -1334,4 +1334,12 @@
     <string name="knowledge_models_generation_done">Generation experiment completed; inspect results.</string>
     <string name="knowledge_models_generation_failed">Local generation failed, timed out or was refused. No network fallback.</string>
     <string name="knowledge_models_generation_report">Prompt tokens: %1$d · generated: %2$d\nLoad: %3$d ms · first token: %4$d ms · generation: %5$d ms\nInvalid citations: %6$d · references: %7$d\nFixture check: %8$s · stop: %9$s\nA match is a narrow synthetic check, not factual accuracy. Token limit means incomplete.</string>
+    <string name="knowledge_models_rerank_experimental">Experimental neural reranking benchmark</string>
+    <string name="knowledge_models_rerank_warning">Run selected pinned Qwen3 Reranker weights on CPU against 16 built-in pairs. Compare with a lexical overlap baseline on the same candidates. No personal notes, network or change to search ranking. This is not a full FTS or hybrid benchmark.</string>
+    <string name="knowledge_models_rerank_running">Experimental CPU reranking…</string>
+    <string name="knowledge_models_rerank_done">Reranking experiment completed; inspect metrics.</string>
+    <string name="knowledge_models_rerank_failed">Local reranking failed, timed out or was refused. Search unchanged.</string>
+    <string name="knowledge_models_rerank_report">Queries: %1$d · pairs: %2$d\nLexical → neural rerank\nnDCG@3: %3$.3f → %4$.3f\nRecall@2: %5$.3f → %6$.3f\nMRR@4: %7$.3f → %8$.3f\nTop-1: %9$.3f → %10$.3f\nLoad: %11$d ms · pair p50/p95: %12$d / %13$d ms</string>
+    <string name="knowledge_models_rerank_regressed">Warning: at least one aggregate metric decreased. No provider activated.</string>
+    <string name="knowledge_models_rerank_not_regressed">No aggregate metric decreased on this small fixture. This does not authorize enabling reranking.</string>
 </resources>

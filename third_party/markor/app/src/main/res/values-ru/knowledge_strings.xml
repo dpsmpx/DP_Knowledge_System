@@ -1334,4 +1334,12 @@
     <string name="knowledge_models_generation_done">Эксперимент завершён; изучите результаты.</string>
     <string name="knowledge_models_generation_failed">Генерация не удалась, превысила лимит времени или отклонена. Без перехода к сети.</string>
     <string name="knowledge_models_generation_report">Токены запроса: %1$d · сгенерировано: %2$d\nЗагрузка: %3$d мс · первый токен: %4$d мс · генерация: %5$d мс\nНеверные ссылки: %6$d · ссылки: %7$d\nПроверка сценария: %8$s · остановка: %9$s\nСовпадение не доказывает истинность. Лимит токенов означает неполный ответ.</string>
+    <string name="knowledge_models_rerank_experimental">Экспериментальный тест нейросетевого реранкера</string>
+    <string name="knowledge_models_rerank_warning">Запустить выбранные проверяемые веса Qwen3 Reranker на CPU для 16 встроенных пар. Сравнение с буквальным совпадением слов на тех же кандидатах. Без личных заметок, сети и изменения поисковой выдачи. Это не полный тест FTS или гибридного поиска.</string>
+    <string name="knowledge_models_rerank_running">Экспериментальное CPU-ранжирование…</string>
+    <string name="knowledge_models_rerank_done">Эксперимент ранжирования завершён; изучите метрики.</string>
+    <string name="knowledge_models_rerank_failed">Реранкер не сработал, превысил лимит времени или отклонён. Поиск не изменён.</string>
+    <string name="knowledge_models_rerank_report">Запросы: %1$d · пары: %2$d\nБуквальный порядок → нейросетевой\nnDCG@3: %3$.3f → %4$.3f\nRecall@2: %5$.3f → %6$.3f\nMRR@4: %7$.3f → %8$.3f\nTop-1: %9$.3f → %10$.3f\nЗагрузка: %11$d мс · пара p50/p95: %12$d / %13$d мс</string>
+    <string name="knowledge_models_rerank_regressed">Предупреждение: хотя бы одна итоговая метрика ухудшилась. Провайдер не активирован.</string>
+    <string name="knowledge_models_rerank_not_regressed">На этом малом наборе итоговые метрики не ухудшились. Это не разрешение на включение реранкера.</string>
 </resources>

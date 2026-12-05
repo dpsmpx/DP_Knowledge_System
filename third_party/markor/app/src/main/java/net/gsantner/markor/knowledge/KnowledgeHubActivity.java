@@ -1080,6 +1080,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     /** Explicit real-weight retrieval quality test, separate from the four-vector smoke. */
     /** Experimental real-weight generation; only built-in synthetic sources. */
     private void runLocalGenerationFixture(final KnowledgeModelFiles.Entry entry, final int fixture) {
+        if (fixture == KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE) {
+            runLocalRerankBenchmark(entry);
+            return;
+        }
         if (modelImportActive || embeddingActive || localE5Client.get() != null
                 || !modelManagerForeground || isAppAccessLocked()
                 || !KnowledgeLocalGenerationClient.available()
@@ -1118,6 +1122,54 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     modelImportActive = false;
                     restoreModelButton();
                     modelStatus.setText(R.string.knowledge_models_generation_failed);
+                });
+            }
+        });
+    }
+
+    /** Separate opt-in M5 experiment; never changes the active search provider. */
+    private void runLocalRerankBenchmark(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeLocalGenerationClient.available()
+                || !KnowledgeLocalRerankBenchmark.approved(entry)) return;
+        modelImportActive = true;
+        localGenerationActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_rerank_running);
+        runningModelImport = modelWorker.submit(() -> {
+            try {
+                final KnowledgeLocalRerankBenchmark.Report report =
+                        KnowledgeLocalGenerationClient.runRerank(this, modelFiles, entry);
+                final String summary = getString(R.string.knowledge_models_rerank_report,
+                        report.queries, report.pairs, report.baseline.ndcg3, report.reranked.ndcg3,
+                        report.baseline.recall2, report.reranked.recall2,
+                        report.baseline.mrr4, report.reranked.mrr4,
+                        report.baseline.top1, report.reranked.top1,
+                        report.loadMillis, report.p50Millis, report.p95Millis)
+                        + "\n\n" + getString(report.regressed
+                            ? R.string.knowledge_models_rerank_regressed
+                            : R.string.knowledge_models_rerank_not_regressed)
+                        + "\nSHA-256: " + entry.sha256
+                        + "\nCorpus SHA-256: " + report.corpusSha256;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_rerank_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_rerank_experimental)
+                            .setMessage(summary).setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_rerank_failed);
                 });
             }
         });

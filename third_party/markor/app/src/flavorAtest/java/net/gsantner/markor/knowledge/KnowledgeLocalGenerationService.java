@@ -49,7 +49,8 @@ public final class KnowledgeLocalGenerationService extends Service {
     private boolean handle(final Message request) {
         if (!isolated()) return true;
         if (request.what == KnowledgeLocalGenerationContract.CANCEL) { exit(); return true; }
-        if (request.what != KnowledgeLocalGenerationContract.RUN) return true;
+        final boolean rerank = request.what == KnowledgeLocalGenerationContract.RUN_RERANK;
+        if (!rerank && request.what != KnowledgeLocalGenerationContract.RUN) return true;
         final Messenger recipient = request.replyTo;
         final int id = request.arg1, fixture = request.arg2;
         ParcelFileDescriptor received = null;
@@ -59,8 +60,10 @@ public final class KnowledgeLocalGenerationService extends Service {
             final String sha = data.getString(KnowledgeLocalGenerationContract.SHA);
             final long size = data.getLong(KnowledgeLocalGenerationContract.SIZE, -1L);
             if (recipient == null || id != 1 || received == null
-                    || !KnowledgeLocalGenerationContract.approved(sha, size)
-                    || !KnowledgeLocalGenerationContract.validFixture(fixture)
+                    || (rerank ? !KnowledgeLocalRerankBenchmark.approved(sha, size)
+                        || fixture != KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE
+                        : !KnowledgeLocalGenerationContract.approved(sha, size)
+                        || !KnowledgeLocalGenerationContract.validFixture(fixture))
                     || !started.compareAndSet(false, true)) throw new IOException("Invalid request");
             final ParcelFileDescriptor fd = received;
             handler.postDelayed(deadline, KnowledgeLocalGenerationContract.WATCHDOG_MS);
@@ -75,8 +78,13 @@ public final class KnowledgeLocalGenerationService extends Service {
                     if (memory.lowMemory || memory.availMem < size + KnowledgeLocalGenerationContract.RAM_RESERVE)
                         throw new IOException("Insufficient memory");
                     System.loadLibrary("dpks_llama");
-                    result = generate(input.getFd(), KnowledgeLocalGenerationContract.prompt(fixture));
-                    KnowledgeLocalGenerationContract.decode(result, fixture);
+                    if (rerank) {
+                        result = scorePairs(input.getFd(), KnowledgeLocalRerankBenchmark.prompts());
+                        KnowledgeLocalRerankBenchmark.decode(result);
+                    } else {
+                        result = generate(input.getFd(), KnowledgeLocalGenerationContract.prompt(fixture));
+                        KnowledgeLocalGenerationContract.decode(result, fixture);
+                    }
                     send(recipient, id, result);
                 } catch (OutOfMemoryError fatal) {
                     exit();
@@ -144,4 +152,5 @@ public final class KnowledgeLocalGenerationService extends Service {
     }
 
     private static native byte[] generate(int descriptor, byte[] prompt);
+    private static native byte[] scorePairs(int descriptor, byte[][] prompts);
 }

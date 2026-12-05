@@ -902,6 +902,10 @@ final class KnowledgeModelSettingsDialog {
             addDetailAction(body, page, entry, R.string.knowledge_models_generation_experimental,
                     () -> confirmLocalGeneration(entry));
         }
+        if (KnowledgeLocalGenerationClient.available() && KnowledgeLocalRerankBenchmark.approved(entry)) {
+            addDetailAction(body, page, entry, R.string.knowledge_models_rerank_experimental,
+                    () -> confirmLocalRerank(entry));
+        }
         addDetailAction(body, page, entry, R.string.knowledge_models_package_help,
                 () -> managedBuilder().setMessage(R.string.knowledge_models_package_import_help)
                         .setPositiveButton(android.R.string.ok, (help, which) ->
@@ -926,6 +930,16 @@ final class KnowledgeModelSettingsDialog {
                                     context.getString(R.string.knowledge_models_generation_case_injection)},
                                     (choice, index) -> localGeneration.run(entry, index))
                             .setNegativeButton(android.R.string.cancel, null).show();
+                }).show();
+    }
+
+    private void confirmLocalRerank(final KnowledgeModelFiles.Entry entry) {
+        managedBuilder().setTitle(R.string.knowledge_models_rerank_experimental)
+                .setMessage(R.string.knowledge_models_rerank_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_rerank_experimental, (d, w) -> {
+                    if (stillInstalled(entry))
+                        localGeneration.run(entry, KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE);
                 }).show();
     }
 
