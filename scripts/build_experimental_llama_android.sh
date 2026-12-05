@@ -22,6 +22,8 @@ for candidate in "$ndk"/toolchains/llvm/prebuilt/*/bin/llvm-readelf; do
     if [ -x "$candidate" ]; then readelf="$candidate"; break; fi
 done
 test -n "$readelf"
+strip="$(dirname "$readelf")/llvm-strip"
+test -x "$strip"
 cmake -S "$repo/third_party/markor/app/src/flavorAtest/cpp/llama" -B "$out/native" \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
     -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static \
@@ -29,6 +31,8 @@ cmake -S "$repo/third_party/markor/app/src/flavorAtest/cpp/llama" -B "$out/nativ
     -DLLAMA_SOURCE="$src" -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$out/staging"
 cmake --build "$out/native" --target dpks_llama --parallel 2
 test -f "$out/staging/libdpks_llama.so"
+# Strip before auditing so the verified bytes can be preserved in the APK.
+"$strip" --strip-unneeded "$out/staging/libdpks_llama.so"
 python3 "$repo/scripts/ci_verify_experimental_llama.py" --elf "$out/staging/libdpks_llama.so" \
     --readelf "$readelf" > "$out/NATIVE_EVIDENCE.json"
 mkdir -p "$out/assets" "$out/jniLibs/arm64-v8a"

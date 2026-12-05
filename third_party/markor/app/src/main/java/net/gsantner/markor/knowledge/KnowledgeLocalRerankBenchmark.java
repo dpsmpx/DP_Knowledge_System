@@ -88,8 +88,13 @@ final class KnowledgeLocalRerankBenchmark {
         final String corpusSha256;
         final boolean regressed;
         final String scoreKind;
+        private final double[][] scores;
+        private final long[] pairTimes;
 
-        private Report(Metrics base, Metrics ranked, long load, long[] times, boolean rankHead) {
+        private Report(Metrics base, Metrics ranked, long load, long[] times, boolean rankHead, double[][] values) {
+            scores = new double[values.length][];
+            for (int q = 0; q < values.length; q++) scores[q] = values[q].clone();
+            pairTimes = times.clone();
             scoreKind = rankHead ? "qwen3-rank-pooling-p-yes" : "causal-yes-minus-no-logit";
             baseline = base; reranked = ranked; loadMillis = load;
             final long[] sorted = times.clone();
@@ -99,6 +104,36 @@ final class KnowledgeLocalRerankBenchmark {
             corpusSha256 = corpusSha256();
             regressed = ranked.ndcg3 + 1e-12 < base.ndcg3 || ranked.recall2 < base.recall2
                     || ranked.mrr4 + 1e-12 < base.mrr4 || ranked.top1 < base.top1;
+        }
+        /** Copyable synthetic parity evidence, locale-independent and roundtrip exact. */
+        String parityEvidence(String weightSha) {
+            if (weightSha == null || !weightSha.matches("[0-9a-f]{64}"))
+                throw new IllegalArgumentException("Invalid weight identity");
+            StringBuilder out = new StringBuilder(2048);
+            out.append("DPKS-M5-PARITY-V1\n")
+                    .append("model_sha256=").append(weightSha).append('\n')
+                    .append("corpus_sha256=").append(corpusSha256).append('\n')
+                    .append("score_kind=").append(scoreKind).append('\n')
+                    .append("load_ms=").append(loadMillis).append('\n')
+                    .append("query,document,prompt_sha256,grade,score,ms\n");
+            byte[][] fixed = prompts();
+            for (int q = 0; q < QUERIES.length; q++) for (int d = 0; d < K; d++) {
+                out.append(q).append(',').append(d).append(',').append(sha256(fixed[q*K+d]))
+                        .append(',').append(GOLD[q][d]).append(',').append(Double.toString(scores[q][d]))
+                        .append(',').append(pairTimes[q*K+d]).append('\n');
+            }
+            return out.toString();
+        }
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            StringBuilder out = new StringBuilder(64);
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes))
+                out.append(Character.forDigit((b >>> 4) & 15, 16)).append(Character.forDigit(b & 15, 16));
+            return out.toString();
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
         }
     }
 
@@ -131,7 +166,7 @@ final class KnowledgeLocalRerankBenchmark {
             // Stable tie order = baseline order; tied model scores cannot invent improvement.
             reranked[q] = order(scores[q], baseline[q]);
         }
-        return new Report(metrics(baseline, GOLD), metrics(reranked, GOLD), load, times, magic == RANK_MAGIC);
+        return new Report(metrics(baseline, GOLD), metrics(reranked, GOLD), load, times, magic == RANK_MAGIC, scores);
     }
 
     private static Set<String> terms(String text) {

@@ -90,7 +90,10 @@ def inspect_apk(path: Path, readelf: Path):
         names = [item.filename for item in infos]
         require(len(names) == len(set(names)), "Duplicate APK path")
         native = [item for item in infos if item.filename.startswith("lib/") and item.filename.endswith(".so")]
-        require({item.filename for item in native} == EXPECTED_JNI | {LIBRARY}, "Experimental JNI inventory")
+        actual = {item.filename for item in native}
+        expected = EXPECTED_JNI | {LIBRARY}
+        require(actual == expected,
+                f"Experimental JNI inventory: missing={sorted(expected - actual)}; extra={sorted(actual - expected)}")
         require(all(item.compress_type == zipfile.ZIP_DEFLATED and item.file_size > 0 for item in native),
                 "Experimental native compression")
         require(0 < archive.getinfo("assets/dpks-llama-revision.txt").file_size <= 128,
@@ -109,10 +112,18 @@ def inspect_apk(path: Path, readelf: Path):
             elf = Path(directory) / "libdpks_llama.so"
             elf.write_bytes(archive.read(LIBRARY))
             report = inspect_elf(elf, readelf)
+        require(report["sha256"] == stamp, "Packaged ELF differs from verified input bytes")
         report.update({"apk_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
                        "apk_bytes": path.stat().st_size, "native_count": len(native),
                        "input_elf_sha256": stamp})
         return report
+
+
+def verify_ordinary_exclusion(path: Path):
+    with zipfile.ZipFile(path) as archive:
+        unexpected = [name for name in archive.namelist()
+                      if name.endswith("/libdpks_llama.so") or name.startswith("assets/dpks-llama-")]
+        require(not unexpected, "Experimental payload in ordinary APK: " + repr(unexpected))
 
 
 def main():
@@ -120,8 +131,15 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--elf", type=Path)
     source.add_argument("--apk", type=Path)
-    parser.add_argument("--readelf", required=True, type=Path)
+    source.add_argument("--ordinary-apk", type=Path)
+    parser.add_argument("--readelf", type=Path)
     args = parser.parse_args()
+    if args.ordinary_apk:
+        verify_ordinary_exclusion(args.ordinary_apk)
+        print("Ordinary APK: experimental payload absent")
+        return
+    if args.readelf is None:
+        parser.error("--readelf is required for native inspection")
     result = inspect_elf(args.elf, args.readelf) if args.elf else inspect_apk(args.apk, args.readelf)
     print(json.dumps(result, indent=2, sort_keys=True))
 

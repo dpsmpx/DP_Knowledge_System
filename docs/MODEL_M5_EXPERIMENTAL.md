@@ -61,3 +61,23 @@ Probability saturation can create ties; stable baseline tie order
 still applies. Actual metadata of both catalog files and parity
 with reference output remain unverified. No real-weight inference
 claim. Native compile/packaging gate described in M4.
+
+## Copyable M5 parity evidence
+The fixed fixture report now has a copy action with a machine-readable
+DPKS-M5-PARITY-V1 suffix: model/corpus SHA, score kind, load time and
+16 rows (query/document index, SHA of exact prompt, gold grade,
+roundtrip score and pair time). No user notes or prompt content.
+Compare two reports of the same model/corpus/prompts with:
+```bash
+python3 scripts/compare_m5_parity.py android.txt reference.txt --tolerance 0.01
+```
+The tolerance is chosen explicitly by the reviewer, not a validated
+release threshold. Causal logit differences are converted by stable
+sigmoid; rank probabilities already share this scale. Report maximum/
+mean error and order disagreements outside the tolerance tie region.
+Different weight hashes are refused (original HF versus GGUF quality
+needs separate quantization-aware validation). A synthetic fixture
+match is not production acceptance. Reference report creation from
+desktop inference and actual Android measurements remain pending.
+Native compile succeeded in 47574556532, experimental APK packaging
+failed; corrected in the next candidate, not yet verified.

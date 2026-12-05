@@ -1162,7 +1162,15 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     modelStatus.setText(R.string.knowledge_models_rerank_done);
                     if (!modelManagerForeground || isAppAccessLocked()) return;
                     new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_rerank_experimental)
-                            .setMessage(summary).setPositiveButton(android.R.string.ok, null).show();
+                            .setMessage(summary)
+                            .setNeutralButton(R.string.knowledge_models_e5_retrieval_copy, (d,w)->{
+                                if (!modelManagerForeground || isAppAccessLocked()
+                                        || modelGeneration.get() != operation) return;
+                                final ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText(
+                                        "DPKS M5 parity",summary+"\n\n"+report.parityEvidence(entry.sha256)));
+                            })
+                            .setPositiveButton(android.R.string.ok, null).show();
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {

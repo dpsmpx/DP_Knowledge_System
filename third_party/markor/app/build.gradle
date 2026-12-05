@@ -95,8 +95,9 @@ android {
     sourceSets {
         main { assets.srcDirs = ['src/main/assets'] }
         if (dpksLocalGeneration) {
-            // Variant-specific sources: even an opt-in release cannot package these.
-            maybeCreate('flavorAtestDebug').with {
+            // AGP 8.13 did not consume the dynamically created variant source set.
+            // Use the known flavor source set; opt-in disables all release variants below.
+            flavorAtest {
                 jniLibs.srcDir(new File(dpksLlamaOutput, 'jniLibs'))
                 assets.srcDir(new File(dpksLlamaOutput, 'assets'))
             }
@@ -127,6 +128,8 @@ android {
         // of uncompressed ONNX/Chaquopy libraries in the download.
         jniLibs {
             useLegacyPackaging true
+            // The input is already stripped and audited by the NDK script.
+            if (dpksLocalGeneration) keepDebugSymbols += ['**/libdpks_llama.so']
         }
         resources {
             excludes += ['META-INF/LICENSE-LGPL-2.1.txt', 'META-INF/LICENSE-LGPL-3.txt', 'META-INF/LICENSE-W3C-TEST']
@@ -143,6 +146,13 @@ android {
         disable 'MissingTranslation', 'InvalidPackage', 'ObsoleteLintCustomCheck', 'DefaultLocale', 'UnusedAttribute', 'VectorRaster', 'InflateParams', 'IconLocation', 'UnusedResources', 'TypographyEllipsis'
     }
 
+}
+
+// Never generate release tasks in a configuration that includes the experimental adapter.
+androidComponents {
+    beforeVariants(selector().withBuildType('release')) { variantBuilder ->
+        if (dpksLocalGeneration) variantBuilder.enable = false
+    }
 }
 
 // Single source of truth: the Python engine stays in repository-root ksys/.

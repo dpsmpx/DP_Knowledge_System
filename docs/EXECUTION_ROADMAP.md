@@ -888,3 +888,21 @@ experimental_llama input is true; no repeat for unrelated commits.
 No new automatic workflow, no downloaded weights, no main/release.
 Actual compile and device inference remain NOT RUN at commit time;
 M4/M5/M8 partial. Check separate native artifact and real device matrix.
+
+### M4/M5 compile confirmed; packaging repair and parity evidence
+HEAD 1c857b5: Python 47574556526 880/881 (ELF test fixture omitted
+p_paddr); Android 47574556532 ordinary build/44-JNI/privacy PASS,
+native CMake arm64 target and prepackage ELF audit PASS, experimental
+APK inventory FAIL. Merge JNI/assets tasks were UP-TO-DATE after
+opt-in, strongly suggesting AGP ignored dynamic variant source set.
+Use known flavorAtest source set, disable all release variants with
+experimental property (ordinary release unaffected), strip before
+audit, keep audited library bytes unchanged in APK, exact digest check,
+missing/extra inventory diagnostics, ordinary no-payload gate. Re-run
+native gate on Gradle changes. New M5 clipboard parity evidence contains
+16 indexed prompt hashes, gold grades, exact scores/times, model and
+corpus IDs and score kind. Offline bounded comparator checks identical
+model/corpus/prompt identity and score parity on common sigmoid scale
+with explicit tolerance; no automatic acceptance. JVM/Python regression
+tests. No real reference scores/device run. Same-corpus FTS/E5/M5
+integration and M8 still pending. No main merge or release.

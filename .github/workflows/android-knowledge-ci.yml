@@ -167,6 +167,7 @@ jobs:
           cp -- "${apks[0]}" "$output/dpks-integration-debug.apk"
           (cd "$output" && sha256sum dpks-integration-debug.apk > SHA256SUMS)
           printf '%s\n' "$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"
+          python3 scripts/ci_verify_experimental_llama.py --ordinary-apk "$output/dpks-integration-debug.apk"
           python3 scripts/ci_apk_evidence_inventory.py "$output/dpks-integration-debug.apk" \
             "$(git rev-parse HEAD)" > "$output/APK_INVENTORY.json"
           python3 scripts/ci_dependency_evidence.py \
@@ -196,7 +197,8 @@ jobs:
           elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
             if ! git diff --quiet HEAD^ HEAD -- \
               third_party/markor/app/src/flavorAtest/cpp/llama \
-              scripts/build_experimental_llama_android.sh scripts/ci_verify_experimental_llama.py; then
+              scripts/build_experimental_llama_android.sh scripts/ci_verify_experimental_llama.py \
+              third_party/markor/app/build.gradle; then
               run=true
             fi
           fi
@@ -221,6 +223,8 @@ jobs:
           GRADLE_OPTS: -Xms128m -Xmx768m
         run: |
           set -euo pipefail
+          # Ordinary APK already copied/uploaded; remove it so a stale package cannot pass.
+          rm -f app/build/outputs/apk/flavorAtest/debug/*.apk
           ./gradlew :app:assembleFlavorAtestDebug -PdpksLocalGeneration=true \
             --no-daemon --no-parallel --max-workers=2 --stacktrace
           apk_dir=app/build/outputs/apk/flavorAtest/debug
@@ -238,7 +242,7 @@ jobs:
           root = pathlib.Path(sys.argv[1])
           before = json.loads((root / "NATIVE_EVIDENCE.json").read_text())
           after = json.loads((root / "APK_NATIVE_EVIDENCE.json").read_text())
-          if before["sha256"] != after["input_elf_sha256"]:
+          if before["sha256"] != after["input_elf_sha256"] or before["sha256"] != after["sha256"]:
               raise SystemExit("Packaged input stamp does not match native evidence")
           PY
           cp "$apk" "$out/dpks-experimental-arm64-debug.apk"

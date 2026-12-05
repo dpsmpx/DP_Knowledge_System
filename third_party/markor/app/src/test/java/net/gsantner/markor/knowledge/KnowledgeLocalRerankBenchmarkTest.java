@@ -81,6 +81,24 @@ public class KnowledgeLocalRerankBenchmarkTest {
         }
     }
 
+    @Test public void parityEvidenceBindsEveryPromptAndScore() throws Exception {
+        byte[] raw=frame(new double[]{-5,10,-4,9},100,25);
+        KnowledgeLocalRerankBenchmark.Report report=KnowledgeLocalRerankBenchmark.decode(raw);
+        String evidence=report.parityEvidence("a".repeat(64));
+        String[] lines=evidence.split("\\n");
+        assertEquals(22,lines.length);
+        assertEquals("DPKS-M5-PARITY-V1",lines[0]);
+        assertEquals("model_sha256="+"a".repeat(64),lines[1]);
+        assertEquals("corpus_sha256="+report.corpusSha256,lines[2]);
+        assertEquals("score_kind=causal-yes-minus-no-logit",lines[3]);
+        assertTrue(lines[6].matches("0,0,[0-9a-f]{64},0,-5.0,25"));
+        assertTrue(lines[21].matches("3,3,[0-9a-f]{64},2,9.0,25"));
+        java.util.Arrays.fill(raw,(byte)0);
+        assertEquals(evidence,report.parityEvidence("a".repeat(64)));
+        try{report.parityEvidence("not-a-hash");fail("Invalid identity");}
+        catch(IllegalArgumentException expected){}
+    }
+
     @Test public void malformedAndIncompleteResultsAreRejected() throws Exception {
         for (byte[] bytes : new byte[][]{null, new byte[16],
                 frame(new double[]{Double.NaN,0,0,0}, 0, 0),

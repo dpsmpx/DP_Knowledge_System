@@ -78,3 +78,16 @@ APK inventory/ELF/notice audit and artifact, never a release.
 No weights or inference in CI. Physical device acceptance still NOT RUN.
 Pinned source src/llama-mmap.cpp uses owns_fp(false) for FILE*, so the
 adapter retains its caller-owned FILE through model lifetime.
+
+## Compile result and packaging correction
+At 1c857b5 Android run 47574556532 compiled and linked the exact pinned
+ARM64 backend and passed the prepackage ELF gate. Ordinary APK build,
+privacy and 44 JNI libraries also passed. Experimental APK inventory
+failed; merge assets/JNI tasks stayed UP-TO-DATE. The new configuration
+uses the existing flavorAtest source set and disables release variants
+entirely when the experimental flag is on (release remains available
+with flag off). The NDK strips before auditing; AGP preserves the
+verified adapter bytes. APK verification compares exact digest and
+reports missing/extra library names. Ordinary APK additionally rejects
+experimental notices and adapter. The next CI must confirm packaging;
+device/weight execution remains NOT RUN.
