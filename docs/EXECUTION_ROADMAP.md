@@ -819,3 +819,24 @@ Restore historical snapshots, not fresh source revalidation. No cross-device
 migration, multi-version history or production rollback/application yet.
 JVM/static regressions; physical keystore/restart/SAF/device QA NOT RUN.
 M6 remains partial. No main merge or release.
+
+### M6 bounded version history and evaluated one-shot relevance preview
+HEAD a7c4451: Python 47568914836 / Android 47568914900 SUCCESS.
+Extend one explicit encrypted per-root checkpoint to at most three
+distinct full versions in one authenticated AtomicFile, same key/AAD
+and read compatibility with original single-checkpoint payload.
+No eager migration; a corrupt existing record blocks replacement
+until explicit delete. Deduplicate and move saved version to front,
+evict oldest at limit; explicit version selection/confirmation restores
+historical labels and optional model into session, no automatic save
+or activation. Save restored version to promote; clear session versus
+delete all saved history separately. Manual re-evaluation after restore
+or fit; only non-regressed F1/balanced accuracy permits one-shot preview
+on at most 12 fresh verified lexical candidates. Stable score ordering
+and old/new rank, recheck source before showing excerpt, no search
+provider change, journal write, network or background operation.
+RU/EN and JVM/static regressions. Real device and Keystore NOT RUN.
+M6 remains partial: no cross-device migration, ordinary search apply/OFF,
+larger FTS/hybrid quality benchmark, additional label types. Switch next
+to independent M7 comparative benchmark/acceptance rather than repeatedly
+expanding M6 storage. No main merge or release.

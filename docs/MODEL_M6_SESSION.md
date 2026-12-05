@@ -57,3 +57,27 @@ anti-rollback against privileged filesystem access. The model may be
 compared independently but cannot be applied to search. Multi-version
 history, portable migration, rollback/application and real device
 keystore/restart/lock tests remain open. No automatic training.
+
+## Follow-up: version history and evaluated preview
+The single-checkpoint format above is now read-compatible legacy.
+Save writes one encrypted, bounded history (three distinct versions,
+newest first) in the same AtomicFile and with the same key/root AAD.
+No eager conversion. A malformed/authentication-failed existing record
+is not treated as empty; explicit deletion is necessary. Save deduplicates
+by exact version digest, moves it to the front, and evicts the oldest
+when full. Load opens a version list and separately confirms replacement
+of the session; saved history is unchanged. Save the restored version to
+promote it. Clear session leaves stored versions; delete removes all
+stored versions and session. Revoked examples may remain in older
+historical versions until all are explicitly deleted; no secure erase.
+
+Separate comparison of the exact fitted/restored model is required before
+a preview, and F1/balanced accuracy may not decrease on its small holdout.
+Preview is a manual query, same up-to-12 fresh byte-verified indexed
+excerpts, model feature score and stable ties in lexical order. Show old
+rank, new rank and score; recheck current source before showing excerpt.
+It is not a calibrated probability or evidence that general search
+improves. Changing labels/model invalidates evaluation; restore needs
+fresh compare. No ordinary search provider, production apply/rollback,
+automatic training, cloud or journal writes. Physical Keystore, restart,
+root/lock and UI acceptance remain NOT RUN.

@@ -21,6 +21,7 @@ final class KnowledgePersonalizationDialog {
     private final KnowledgeSpecializedReviewSession session;
     private final List<KnowledgePersonalizationModel.Example> labels = new ArrayList<>();
     private KnowledgePersonalizationModel.Model model;
+    private KnowledgePersonalizationModel.Model evaluatedModel;
     private boolean busy;
 
     KnowledgePersonalizationDialog(KnowledgeHubActivity activity, File notebook, ExecutorService worker) {
@@ -53,7 +54,8 @@ final class KnowledgePersonalizationDialog {
                 s(R.string.knowledge_personalization_reset),
                 s(R.string.knowledge_personalization_checkpoint_save),
                 s(R.string.knowledge_personalization_checkpoint_load),
-                s(R.string.knowledge_personalization_checkpoint_delete)};
+                s(R.string.knowledge_personalization_checkpoint_delete),
+                s(R.string.knowledge_personalization_preview)};
         session.builder().setTitle(activity.getString(R.string.knowledge_personalization_summary,
                 labels.size(),KnowledgePersonalizationModel.MAX_LABELS,positive))
                 .setItems(items,(d,w)->{
@@ -62,17 +64,18 @@ final class KnowledgePersonalizationDialog {
                         case 0: query(); break;
                         case 1: confirmTrain(); break;
                         case 2: compare(); break;
-                        case 3: if(!labels.isEmpty()){labels.remove(labels.size()-1);model=null;} home(); break;
+                        case 3: if(!labels.isEmpty()){labels.remove(labels.size()-1);model=null;evaluatedModel=null;} home(); break;
                         case 4: session.builder(this::home).setMessage(R.string.knowledge_personalization_reset_confirm)
                                 .setNegativeButton(android.R.string.cancel,(x,y)->home())
                                 .setPositiveButton(R.string.knowledge_personalization_reset,(x,y)->{
-                                    labels.clear();model=null;home();}).show(); break;
+                                    labels.clear();model=null;evaluatedModel=null;home();}).show(); break;
                         case 5: saveCheckpoint(); break;
                         case 6: loadCheckpoint(); break;
                         case 7: deleteCheckpoint(); break;
+                        case 8: previewQuery(); break;
                     }
-                }).setNegativeButton(android.R.string.cancel,(d,w)->{labels.clear();model=null;session.close();})
-                .setOnCancelListener(d->{labels.clear();model=null;session.close();}).show();
+                }).setNegativeButton(android.R.string.cancel,(d,w)->{labels.clear();model=null;evaluatedModel=null;session.close();})
+                .setOnCancelListener(d->{labels.clear();model=null;evaluatedModel=null;session.close();}).show();
     }
 
     private void query() {
@@ -118,7 +121,7 @@ final class KnowledgePersonalizationDialog {
                     item.sourceDigest,KnowledgePersonalizationModel.features(question,item.excerpt,item.rank),relevant);
         },row->{
             if(activity.personalizationGeneration()!=generation){message(R.string.knowledge_personalization_stale);home();return;}
-            KnowledgePersonalizationModel.put(labels,row);model=null;next.run();
+            KnowledgePersonalizationModel.put(labels,row);model=null;evaluatedModel=null;next.run();
         },
                 R.string.knowledge_personalization_stale);
     }
@@ -136,7 +139,7 @@ final class KnowledgePersonalizationDialog {
                 .setNegativeButton(android.R.string.cancel,(d,w)->home())
                 .setPositiveButton(R.string.knowledge_personalization_train,(d,w)->
                         async(()->KnowledgePersonalizationModel.train(KnowledgePersonalizationModel.split(snapshot),this::live),
-                                fitted->{model=fitted;session.builder(this::home)
+                                fitted->{model=fitted;evaluatedModel=null;session.builder(this::home)
                                     .setMessage(activity.getString(R.string.knowledge_personalization_trained,
                                             fitted.trainCount,fitted.validationCount))
                                     .setPositiveButton(android.R.string.ok,(x,y)->home()).show();},
@@ -146,7 +149,9 @@ final class KnowledgePersonalizationDialog {
     private void compare() {
         final KnowledgePersonalizationModel.Model fitted=model;
         if(fitted==null){message(R.string.knowledge_personalization_no_model);home();return;}
+        evaluatedModel=null;
         async(()->KnowledgePersonalizationModel.compare(fitted,this::live),report->{
+            if(model==fitted && !report.regressed) evaluatedModel=fitted;
             final KnowledgePersonalizationModel.Metrics b=report.baseline,t=report.trained;
             final String result=activity.getString(R.string.knowledge_personalization_report,
                     fitted.validationCount,b.precision,t.precision,b.recall,t.recall,b.f1,t.f1,
@@ -177,11 +182,116 @@ final class KnowledgePersonalizationDialog {
                         async(()->session.runWorkspace(session.workspace(),path->
                                 KnowledgePersonalizationStore.load(activity,
                                         KnowledgeWorkspaceRoute.rootKey(notebook),this::live)),
-                                checkpoint->{
-                                    labels.clear();labels.addAll(checkpoint.labels);
-                                    model=checkpoint.model;
-                                    checkpointResult(R.string.knowledge_personalization_checkpoint_loaded,checkpoint.version);
-                                },R.string.knowledge_personalization_checkpoint_failed)).show();
+                                this::chooseVersion,R.string.knowledge_personalization_checkpoint_failed)).show();
+    }
+
+    private void chooseVersion(List<KnowledgePersonalizationModel.Checkpoint> history) {
+        if(!allowed()||history.isEmpty()){home();return;}
+        final String[] choices=new String[history.size()];
+        for(int i=0;i<history.size();i++){
+            final KnowledgePersonalizationModel.Checkpoint checkpoint=history.get(i);
+            choices[i]=activity.getString(R.string.knowledge_personalization_version_row,
+                    i+1,checkpoint.labels.size(),s(checkpoint.model==null
+                            ?R.string.knowledge_personalization_version_labels
+                            :R.string.knowledge_personalization_version_model),
+                    checkpoint.version.substring(0,12));
+        }
+        session.builder(this::home).setTitle(R.string.knowledge_personalization_version_choose)
+                .setItems(choices,(d,w)->{
+                    if(w<0||w>=history.size())return;
+                    final KnowledgePersonalizationModel.Checkpoint checkpoint=history.get(w);
+                    session.builder(()->chooseVersion(history))
+                            .setMessage(s(R.string.knowledge_personalization_version_restore_confirm)
+                                    +"\n\nSHA-256: "+checkpoint.version)
+                            .setNegativeButton(android.R.string.cancel,(x,y)->chooseVersion(history))
+                            .setPositiveButton(R.string.knowledge_personalization_checkpoint_load,(x,y)->{
+                                if(!allowed())return;
+                                labels.clear();labels.addAll(checkpoint.labels);
+                                model=checkpoint.model;evaluatedModel=null;
+                                checkpointResult(R.string.knowledge_personalization_checkpoint_loaded,checkpoint.version);
+                            }).show();
+                }).setNegativeButton(android.R.string.cancel,(d,w)->home()).show();
+    }
+
+    /** One explicit preview on fresh shared-vault candidates; never an active provider. */
+    private void previewQuery() {
+        final KnowledgePersonalizationModel.Model fitted=model;
+        if(fitted==null||evaluatedModel!=fitted){
+            message(R.string.knowledge_personalization_preview_gate);home();return;
+        }
+        final EditText text=new EditText(activity);
+        text.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1200)});
+        text.setSaveEnabled(false);
+        session.builder(this::home).setTitle(R.string.knowledge_personalization_preview)
+                .setMessage(R.string.knowledge_personalization_preview_info).setView(text)
+                .setNegativeButton(android.R.string.cancel,(d,w)->home())
+                .setPositiveButton(R.string.knowledge_llm_continue,(d,w)->{
+                    final String question=text.getText().toString().trim();text.setText("");
+                    if(question.isEmpty()){home();return;}
+                    final int generation=activity.personalizationGeneration();
+                    async(()->{
+                        final List<KnowledgeHubActivity.PersonalizationCandidate> rows=
+                                activity.personalizationCandidates(question,session,generation);
+                        if(rows.isEmpty())return new Preview(rows,java.util.Collections.emptyList());
+                        final List<double[]> features=new ArrayList<>();
+                        for(KnowledgeHubActivity.PersonalizationCandidate row:rows){
+                            if(!activity.personalizationCurrent(row,session,generation))
+                                throw new IOException("Stale preview candidate");
+                            features.add(KnowledgePersonalizationModel.features(question,row.excerpt,row.rank));
+                        }
+                        return new Preview(rows,KnowledgePersonalizationModel.preview(fitted,features,this::live));
+                    },result->{
+                        if(model!=fitted||evaluatedModel!=fitted
+                                ||activity.personalizationGeneration()!=generation){
+                            message(R.string.knowledge_personalization_stale);home();return;
+                        }
+                        if(result.rows.isEmpty()){message(R.string.knowledge_personalization_empty);home();return;}
+                        showPreview(question,result,generation,fitted);
+                    },R.string.knowledge_personalization_failed);
+                }).show();
+    }
+
+    private static final class Preview {
+        final List<KnowledgeHubActivity.PersonalizationCandidate> rows;
+        final List<KnowledgePersonalizationModel.Ranked> order;
+        Preview(List<KnowledgeHubActivity.PersonalizationCandidate> rows,
+                List<KnowledgePersonalizationModel.Ranked> order){this.rows=rows;this.order=order;}
+    }
+
+    private void showPreview(String question,Preview preview,int generation,
+            KnowledgePersonalizationModel.Model fitted){
+        if(!allowed())return;
+        if(model!=fitted||evaluatedModel!=fitted||activity.personalizationGeneration()!=generation){
+            message(R.string.knowledge_personalization_stale);home();return;
+        }
+        final String[] items=new String[preview.order.size()];
+        for(int i=0;i<items.length;i++){
+            final KnowledgePersonalizationModel.Ranked ranked=preview.order.get(i);
+            final KnowledgeHubActivity.PersonalizationCandidate row=preview.rows.get(ranked.index);
+            items[i]=activity.getString(R.string.knowledge_personalization_preview_row,
+                    row.rank,i+1,ranked.score,row.path);
+        }
+        session.builder(this::home).setTitle(R.string.knowledge_personalization_preview)
+                .setItems(items,(d,w)->{
+                    if(w<0||w>=preview.order.size())return;
+                    final KnowledgeHubActivity.PersonalizationCandidate row=
+                            preview.rows.get(preview.order.get(w).index);
+                    async(()->{
+                        if(!activity.personalizationCurrent(row,session,generation))
+                            throw new IOException("Stale preview");
+                        return row.excerpt;
+                    },excerpt->{
+                        if(model!=fitted||evaluatedModel!=fitted
+                                ||activity.personalizationGeneration()!=generation){
+                            message(R.string.knowledge_personalization_stale);home();return;
+                        }
+                        session.builder(()->showPreview(question,preview,generation,fitted))
+                                .setTitle(R.string.knowledge_personalization_preview)
+                                .setMessage(question+"\n\n"+row.path+"\n\n"+excerpt)
+                                .setPositiveButton(android.R.string.ok,(x,y)->showPreview(question,preview,generation,fitted)).show();
+                    },R.string.knowledge_personalization_stale);
+                }).setNegativeButton(android.R.string.cancel,(d,w)->home()).show();
     }
 
     private void deleteCheckpoint() {
@@ -193,7 +303,7 @@ final class KnowledgePersonalizationDialog {
                                     KnowledgeWorkspaceRoute.rootKey(notebook),this::live);
                             return true;
                         }),ignored->{
-                            labels.clear();model=null;
+                            labels.clear();model=null;evaluatedModel=null;
                             message(R.string.knowledge_personalization_checkpoint_deleted);home();
                         },R.string.knowledge_personalization_checkpoint_failed)).show();
     }

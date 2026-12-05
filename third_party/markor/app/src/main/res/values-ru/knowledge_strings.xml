@@ -1352,7 +1352,7 @@
     <string name="knowledge_personalization_compare">Сравнить на отложенных примерах</string>
     <string name="knowledge_personalization_undo">Удалить последнюю метку</string>
     <string name="knowledge_personalization_reset">Очистить данные сессии</string>
-    <string name="knowledge_personalization_reset_confirm">Удалить все метки сессии и временную модель? Сохранённая точка не меняется; удалите её отдельно.</string>
+    <string name="knowledge_personalization_reset_confirm">Удалить все метки сессии и временную модель? Сохранённые версии не меняются; удалите их отдельно.</string>
     <string name="knowledge_personalization_query">Введите поисковый вопрос</string>
     <string name="knowledge_personalization_candidate">Выдержка %1$d из %2$d · позиция поиска %3$d</string>
     <string name="knowledge_personalization_relevant">Релевантно</string>
@@ -1372,11 +1372,20 @@
     <string name="knowledge_personalization_checkpoint_save">Сохранить зашифрованную контрольную точку</string>
     <string name="knowledge_personalization_checkpoint_load">Загрузить сохранённую контрольную точку</string>
     <string name="knowledge_personalization_checkpoint_delete">Удалить сохранённую контрольную точку</string>
-    <string name="knowledge_personalization_checkpoint_save_confirm">Сохранить текущие метки и модель (если обучена) в зашифрованном виде на этом устройстве, заменив предыдущую точку этого блокнота? Сохраняются хэши идентификаторов, числовые признаки, метки и коэффициенты. Без исходного текста, путей, облака, бэкапа или включения в поиск. Метки отражают прошлые снимки.</string>
-    <string name="knowledge_personalization_checkpoint_load_confirm">Заменить текущие метки и модель сохранённой исторической точкой? Несохранённые данные потеряются после успешной загрузки. Поиск автоматически не изменяется.</string>
-    <string name="knowledge_personalization_checkpoint_delete_confirm">Удалить сохранённую точку этого блокнота и очистить текущие метки и модель? Отменить в приложении нельзя. Это не гарантия физического безопасного стирания.</string>
-    <string name="knowledge_personalization_checkpoint_saved">Зашифрованная точка сохранена. Замена удаляет прежнюю версию из приложения. Поиск не изменён.</string>
+    <string name="knowledge_personalization_checkpoint_save_confirm">Сохранить текущие метки и модель (если обучена) в зашифрованном виде на этом устройстве, добавив версию этого блокнота (до трёх различных версий; при заполнении удаляется старейшая)? Сохраняются хэши идентификаторов, числовые признаки, метки и коэффициенты. Без исходного текста, путей, облака, бэкапа или включения в поиск. Метки отражают прошлые снимки.</string>
+    <string name="knowledge_personalization_checkpoint_load_confirm">Открыть список сохранённых версий? Несохранённые данные потеряются только после подтверждения версии. Поиск автоматически не изменяется.</string>
+    <string name="knowledge_personalization_checkpoint_delete_confirm">Удалить все сохранённые версии этого блокнота и очистить текущие метки и модель? Отменить в приложении нельзя. Это не гарантия физического безопасного стирания.</string>
+    <string name="knowledge_personalization_checkpoint_saved">Зашифрованная версия сохранена. Хранятся до трёх различных версий. Поиск не изменён.</string>
     <string name="knowledge_personalization_checkpoint_loaded">Историческая точка загружена. Выполните отдельное сравнение; поиск не изменён.</string>
     <string name="knowledge_personalization_checkpoint_deleted">Сохранённая точка и данные сессии очищены.</string>
     <string name="knowledge_personalization_checkpoint_failed">Точка отсутствует, недоступна, повреждена или операция отменена. Без автоматического восстановления или включения в поиск.</string>
+    <string name="knowledge_personalization_version_row">Версия %1$d · меток: %2$d · %3$s\n%4$s</string>
+    <string name="knowledge_personalization_version_labels">только метки</string>
+    <string name="knowledge_personalization_version_model">с моделью</string>
+    <string name="knowledge_personalization_version_choose">Сохранённые версии (новые первыми)</string>
+    <string name="knowledge_personalization_version_restore_confirm">Восстановить эту историческую версию в сессии? История не меняется. Чтобы сделать её последней, явно сохраните её снова. Отдельно сравните восстановленную модель.</string>
+    <string name="knowledge_personalization_preview">Предпросмотр персонального ранжирования</string>
+    <string name="knowledge_personalization_preview_gate">Обучите или загрузите модель, затем отдельно сравните её. Для предпросмотра F1 и balanced accuracy на малой выборке не должны ухудшиться.</string>
+    <string name="knowledge_personalization_preview_info">Сравните до 12 тех же свежих кандидатов буквального поиска до и после модели. Баллы не являются калиброванными вероятностями. Разовый предпросмотр не изменяет обычный поиск и не доказывает качество.</string>
+    <string name="knowledge_personalization_preview_row">Буквальный поиск №%1$d → предпросмотр №%2$d · балл %3$.3f\n%4$s</string>
 </resources>

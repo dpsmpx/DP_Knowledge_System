@@ -779,3 +779,9 @@ and optional fitted model in no-backup private storage, AES-GCM with
 AndroidKeyStore and root AAD. Schema v1 and content SHA identity.
 See MODEL_M6_SESSION.md. No silent persistence, portable export, model
 activation or multi-version rollback; native/device gates remain open.
+
+## M6 bounded encrypted history and preview
+Three distinct versions in a single authenticated file; v1 checkpoint
+read compatibility, explicit restore and promotion. One-shot same-candidate
+preview only after explicit non-regressed comparison. No production search
+activation. See MODEL_M6_SESSION.md. M6 device and portable gates remain open.

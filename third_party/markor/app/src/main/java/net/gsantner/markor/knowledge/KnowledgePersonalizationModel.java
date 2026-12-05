@@ -142,7 +142,15 @@ final class KnowledgePersonalizationModel {
             trainCount = split.train.size(); validationCount = split.validation.size();
             trainMillis = millis;
         }
-        double score(Example row) { return sigmoid(linear(weights, row.x)); }
+        double score(Example row) { return scoreFeatures(row.x); }
+        double scoreFeatures(double[] features) {
+            if(features==null||features.length!=DIMENSIONS)
+                throw new IllegalArgumentException("Invalid feature vector");
+            for(double value:features)
+                if(!Double.isFinite(value)||value<0||value>1)
+                    throw new IllegalArgumentException("Invalid feature value");
+            return sigmoid(linear(weights,features));
+        }
     }
 
     /** Local checkpoint codec. Only hashes, numeric features, labels and model
@@ -315,6 +323,31 @@ final class KnowledgePersonalizationModel {
             baseline=b; trained=t;
             regressed=t.f1+1e-12<b.f1 || t.balancedAccuracy+1e-12<b.balancedAccuracy;
         }
+    }
+
+    static final class Ranked {
+        final int index;
+        final double score;
+        private Ranked(int index,double score){this.index=index;this.score=score;}
+    }
+
+    /** Reorder the same verified lexical candidates, never expand their set.
+     * Stable ties preserve input (lexical) order. Not a calibrated probability. */
+    static List<Ranked> preview(Model model, List<double[]> features, BooleanSupplier access)
+            throws IOException {
+        if(model==null||features==null||features.isEmpty()||features.size()>12)
+            throw new IOException("Invalid preview shortlist");
+        final List<Ranked> result=new ArrayList<>();
+        for(int i=0;i<features.size();i++){
+            check(access);
+            result.add(new Ranked(i,model.scoreFeatures(features.get(i))));
+        }
+        result.sort((a,b)->{
+            int order=Double.compare(b.score,a.score);
+            return order==0?Integer.compare(a.index,b.index):order;
+        });
+        check(access);
+        return Collections.unmodifiableList(result);
     }
 
     /** Separate explicit evaluation; fixed query coverage >= .5 baseline. */

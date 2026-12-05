@@ -24,7 +24,7 @@ import javax.crypto.spec.GCMParameterSpec;
 final class KnowledgePersonalizationStore {
     private static final String ALIAS = "dpks_personalization_checkpoint_v1";
     private static final int NONCE = 12, TAG = 16;
-    private static final int MAX_PACKET = KnowledgePersonalizationModel.MAX_CHECKPOINT_BYTES + NONCE + TAG;
+    private static final int MAX_PACKET = KnowledgePersonalizationHistory.MAX_BYTES + NONCE + TAG;
     private KnowledgePersonalizationStore() { }
 
     private static void require(BooleanSupplier live) throws IOException {
@@ -66,11 +66,21 @@ final class KnowledgePersonalizationStore {
             BooleanSupplier live) throws Exception {
         require(live);
         final AtomicFile file = record(context,rootKey);
-        final byte[] plain = KnowledgePersonalizationModel.encodeCheckpoint(labels,model);
+        // Read old authenticated history first. Corruption/key loss is not
+        // treated as an empty history; only an actually absent record is.
+        final List<KnowledgePersonalizationModel.Checkpoint> old;
+        if (hasRecord(file)) old = read(file,rootKey,live);
+        else old = java.util.Collections.emptyList();
+        final byte[] current = KnowledgePersonalizationModel.encodeCheckpoint(labels,model);
+        final KnowledgePersonalizationModel.Checkpoint checkpoint;
+        try { checkpoint = KnowledgePersonalizationModel.decodeCheckpoint(current); }
+        finally { Arrays.fill(current,(byte)0); }
+        final byte[] plain = KnowledgePersonalizationHistory.encode(
+                KnowledgePersonalizationHistory.prepend(old,checkpoint));
         byte[] sealed = null;
         FileOutputStream stream = null;
         try {
-            final String version = KnowledgePersonalizationModel.decodeCheckpoint(plain).version;
+            final String version = checkpoint.version;
             final Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.ENCRYPT_MODE,key(true));
             cipher.updateAAD(aad(rootKey));
@@ -91,10 +101,21 @@ final class KnowledgePersonalizationStore {
         }
     }
 
-    static synchronized KnowledgePersonalizationModel.Checkpoint load(Context context,
+    static synchronized List<KnowledgePersonalizationModel.Checkpoint> load(Context context,
             String rootKey, BooleanSupplier live) throws Exception {
         require(live);
-        final AtomicFile file = record(context,rootKey);
+        return read(record(context,rootKey),rootKey,live);
+    }
+
+    private static boolean hasRecord(AtomicFile file) {
+        final File base = file.getBaseFile();
+        return base.exists() || new File(base.getPath()+".bak").exists()
+                || new File(base.getPath()+".new").exists();
+    }
+
+    private static List<KnowledgePersonalizationModel.Checkpoint> read(AtomicFile file,
+            String rootKey, BooleanSupplier live) throws Exception {
+        require(live);
         final byte[] packet;
         try (FileInputStream in = file.openRead()) {
             final long size = in.getChannel().size();
@@ -116,7 +137,7 @@ final class KnowledgePersonalizationStore {
             cipher.updateAAD(aad(rootKey));
             plain=cipher.doFinal(packet,NONCE,packet.length-NONCE);
             require(live);
-            return KnowledgePersonalizationModel.decodeCheckpoint(plain);
+            return KnowledgePersonalizationHistory.decode(plain);
         } finally {
             Arrays.fill(packet,(byte)0);
             if(plain!=null)Arrays.fill(plain,(byte)0);

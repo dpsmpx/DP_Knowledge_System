@@ -1352,7 +1352,7 @@
     <string name="knowledge_personalization_compare">Compare held-out results</string>
     <string name="knowledge_personalization_undo">Remove last label</string>
     <string name="knowledge_personalization_reset">Clear session data</string>
-    <string name="knowledge_personalization_reset_confirm">Remove all session labels and the temporary model? The saved checkpoint is unchanged; delete it separately.</string>
+    <string name="knowledge_personalization_reset_confirm">Remove all session labels and the temporary model? The saved versions are unchanged; delete them separately.</string>
     <string name="knowledge_personalization_query">Enter a search question</string>
     <string name="knowledge_personalization_candidate">Excerpt %1$d of %2$d · lexical rank %3$d</string>
     <string name="knowledge_personalization_relevant">Relevant</string>
@@ -1372,11 +1372,20 @@
     <string name="knowledge_personalization_checkpoint_save">Save encrypted checkpoint</string>
     <string name="knowledge_personalization_checkpoint_load">Load saved checkpoint</string>
     <string name="knowledge_personalization_checkpoint_delete">Delete saved checkpoint</string>
-    <string name="knowledge_personalization_checkpoint_save_confirm">Save the current labels and optional model encrypted on this device, replacing the previous checkpoint for this notebook? Only identity hashes, numeric features, labels and coefficients are saved. No raw text, paths, cloud, backup or production activation. Saved labels are historical snapshots.</string>
-    <string name="knowledge_personalization_checkpoint_load_confirm">Replace the current session labels and model with the saved historical checkpoint? Unsaved session data will be lost after successful loading. No automatic application to search.</string>
-    <string name="knowledge_personalization_checkpoint_delete_confirm">Delete the saved checkpoint for this notebook and clear current session labels/model? This cannot be undone inside the app. It is not a guarantee of physical secure erasure.</string>
-    <string name="knowledge_personalization_checkpoint_saved">Encrypted checkpoint saved. Replacing it removes the previous version from the app. Search unchanged.</string>
+    <string name="knowledge_personalization_checkpoint_save_confirm">Save the current labels and optional model encrypted on this device, adding a version to this notebook (up to three distinct versions; oldest is removed when full)? Only identity hashes, numeric features, labels and coefficients are saved. No raw text, paths, cloud, backup or production activation. Saved labels are historical snapshots.</string>
+    <string name="knowledge_personalization_checkpoint_load_confirm">Open the saved version list? Unsaved session data will be lost only after you confirm a version. No automatic application to search.</string>
+    <string name="knowledge_personalization_checkpoint_delete_confirm">Delete all saved versions for this notebook and clear current session labels/model? This cannot be undone inside the app. It is not a guarantee of physical secure erasure.</string>
+    <string name="knowledge_personalization_checkpoint_saved">Encrypted version saved. At most three distinct versions retained. Search unchanged.</string>
     <string name="knowledge_personalization_checkpoint_loaded">Historical checkpoint loaded. Compare separately; search unchanged.</string>
     <string name="knowledge_personalization_checkpoint_deleted">Saved checkpoint and session data cleared.</string>
     <string name="knowledge_personalization_checkpoint_failed">Checkpoint missing, inaccessible, invalid or operation cancelled. No automatic recovery or search activation.</string>
+    <string name="knowledge_personalization_version_row">Version %1$d · %2$d labels · %3$s\n%4$s</string>
+    <string name="knowledge_personalization_version_labels">labels only</string>
+    <string name="knowledge_personalization_version_model">with model</string>
+    <string name="knowledge_personalization_version_choose">Saved versions (newest first)</string>
+    <string name="knowledge_personalization_version_restore_confirm">Restore this historical version to the session? The saved history is unchanged. To promote it to the latest version, explicitly save it again. Compare the restored model separately.</string>
+    <string name="knowledge_personalization_preview">Preview personalised ranking</string>
+    <string name="knowledge_personalization_preview_gate">Train or load a model, then explicitly compare it. Preview requires no F1 or balanced accuracy decrease on the small holdout.</string>
+    <string name="knowledge_personalization_preview_info">Compare the same fresh lexical candidates, up to 12, before and after the trained model. Scores are not calibrated probabilities. This one-shot preview never changes normal search; it does not prove quality.</string>
+    <string name="knowledge_personalization_preview_row">Lexical #%1$d → preview #%2$d · score %3$.3f\n%4$s</string>
 </resources>
