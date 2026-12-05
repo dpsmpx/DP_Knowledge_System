@@ -571,3 +571,16 @@ comparison and explicit baseline checks. Retain source, inference,
 trust and journal gates. New CI pending; do not mark adoption accepted
 or advance structural mutations until the failing gate is confirmed.
 Device NOT RUN.
+
+### BACKUP-SCOPE-01d statement preview correction and shared-revision retraction
+HEAD 33b7c07: Android 47548837908 SUCCESS; Python 47548837947
+FAILURE (839 tests, three preview failures). Direct reconstruction passed.
+Correct concrete bridge mismatch: comparison passed Path instead of
+Workspace. No relaxed validation. Add explicit retraction adoption for
+fact/claim/hypothesis only with exact matching active local record and
+full shared causal revision, current remote withdrawal, transition
+preflight, pinned plan token and existing trust/hash CAS. New local
+retract carries causal receipt and preserves original history/notes.
+Synthetic tests for shared revision, divergence, stale token.
+CI pending, physical device NOT RUN. Revision/split/merge/batch and
+physical integration acceptance remain. No main merge or release.

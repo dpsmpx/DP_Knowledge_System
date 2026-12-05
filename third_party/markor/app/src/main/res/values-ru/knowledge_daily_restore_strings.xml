@@ -77,4 +77,8 @@
     <string name="knowledge_peer_statement_values">Проверенный локальный источник\nРоль: %1$s\nЗаметка: %2$s\nФрагмент: %3$s\nФормальное утверждение: %4$s</string>
     <string name="knowledge_peer_statement_blocked">Принятие недоступно: не пройдена проверка локального источника, интерпретации, предыдущих решений или конфликтов.</string>
     <string name="knowledge_peer_statement_warning">Принять показанное утверждение в указанной роли как новое локальное решение? Исходный текст и интерпретация будут проверены повторно. Уверенность и политики другого устройства не переносятся.</string>
+    <string name="knowledge_peer_adopt_retract">Принять отзыв знания</string>
+    <string name="knowledge_peer_retract_values">Совпадающая локальная запись: %1$s\nУтверждение: %2$s</string>
+    <string name="knowledge_peer_retract_blocked">Отзыв недоступен: отсутствует идентичная активная локальная версия из общей истории.</string>
+    <string name="knowledge_peer_retract_warning">Отозвать показанное локальное утверждение? Будет добавлено новое локальное решение. Исходная история и заметка сохраняются; производные знания могут измениться.</string>
 </resources>

@@ -77,4 +77,8 @@
     <string name="knowledge_peer_statement_values">Verified local source\nRole: %1$s\nNote: %2$s\nFragment: %3$s\nFormal statement: %4$s</string>
     <string name="knowledge_peer_statement_blocked">Acceptance unavailable: local source, interpretation, previous decision or conflict checks did not pass.</string>
     <string name="knowledge_peer_statement_warning">Accept the displayed statement in its displayed role as a new local decision? Matching source bytes and interpretation will be checked again. Peer confidence and policies are not imported.</string>
+    <string name="knowledge_peer_adopt_retract">Adopt retraction</string>
+    <string name="knowledge_peer_retract_values">Matching local target: %1$s\nStatement: %2$s</string>
+    <string name="knowledge_peer_retract_blocked">Retraction unavailable: no identical active local revision from shared history.</string>
+    <string name="knowledge_peer_retract_warning">Withdraw the displayed local statement? A new local retraction will be appended. The original history and source note are preserved; derived knowledge may change.</string>
 </resources>

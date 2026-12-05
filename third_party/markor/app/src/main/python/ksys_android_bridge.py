@@ -3207,7 +3207,7 @@ def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
             detail["can_adopt_statement"] = False
             if detail["review_state"] in ("", "hold") and detail["operation"] == "accept":
                 try:
-                    plan = _peer_statement_plan(workspace, vault_dir, local, remote, detail_seq)
+                    plan = _peer_statement_plan(Workspace(workspace), vault_dir, local, remote, detail_seq)
                     detail.update(can_adopt_statement=True, statement_role=plan["role"],
                                   statement_source=plan["provenance"]["document"],
                                   statement_text=plan["provenance"]["text"],
@@ -3219,6 +3219,17 @@ def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
                 except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
                     detail["statement_blocked"] = True
                     detail["statement_block_reason"] = "validation_error"
+        if detail_seq >= 0:
+            detail = result["detail"]
+            detail["can_adopt_retract"] = False
+            if detail["review_state"] in ("", "hold") and detail["operation"] == "retract":
+                try:
+                    plan = _peer_retract_plan(Workspace(workspace), local, remote,
+                                              local_info["commitments"], remote_info["commitments"], detail_seq)
+                    detail.update(can_adopt_retract=True, retract_target=plan["target"],
+                                  retract_ksf=plan["ksf"], retract_token=_peer_statement_token(plan))
+                except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
+                    detail["retract_blocked"] = True
     # No payloads appear in summary pages. Detail is bounded, explicit and local.
     return json.dumps(dict(result, protocol="dpksys.backup.v1",
                            local_sha256=local_digest, remote_sha256=remote_sha,
@@ -3318,6 +3329,50 @@ def _peer_statement_plan(workspace: Workspace, vault_dir: str, local: str,
             "confidence": None, "candidates": []}
 
 
+def _peer_retract_plan(workspace: Workspace, local: str, remote: str,
+                       local_commits: list, remote_commits: list, seq: int) -> dict:
+    """Only withdraw the identical still-active record from shared history."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.state import KnowledgeState
+
+    def entries(text):
+        return [Entry(e["seq"], e["id"], e["prev"], e["ts"], e["actor"],
+                      e["op"], e["data"], e.get("note"))
+                for e in (json.loads(line) for line in text.split("\n") if line.strip())]
+
+    foreign = entries(remote)
+    event = foreign[seq - 1]
+    if event.op != "retract" or set(event.data) - {"target", "reason"}:
+        raise ValueError("Unsupported foreign retraction")
+    target = event.data.get("target")
+    if not isinstance(target, str) or not target:
+        raise ValueError("Invalid retraction target")
+    prior = KnowledgeState.replay(foreign[:seq - 1])
+    final = KnowledgeState.replay(foreign)
+    kb = _kb(str(workspace.root))
+    if (_snapshot(workspace.journal_path, MAX_JOURNAL_BYTES) or b"") != local.encode("utf-8"):
+        raise ValueError("Local journal changed")
+    old, current, withdrawn = prior.records.get(target), kb.state.records.get(target), final.records.get(target)
+    if (old is None or current is None or withdrawn is None
+            or not prior.active(target) or not kb.state.active(target)
+            or final.active(target) or withdrawn.obsoleted_by != event.id
+            or withdrawn.journal[-1] != event.id
+            or old.node.TYPE not in ("fact", "claim", "hypothesis")
+            or canonical_json(old.to_dict()) != canonical_json(current.to_dict())):
+        raise ValueError("Target differs, is inactive or was subsequently changed")
+    # Require the exact causal prefix of the last target modification, not
+    # merely a matching short record or event ID.
+    local_entries = kb.journal.entries()
+    prior_ids = [e.seq for e in foreign[:seq - 1] if e.id == old.journal[-1]]
+    local_ids = [e.seq for e in local_entries if e.id == current.journal[-1]]
+    if (len(prior_ids) != 1 or len(local_ids) != 1 or prior_ids != local_ids
+            or remote_commits[prior_ids[0] - 1] != local_commits[local_ids[0] - 1]):
+        raise ValueError("Target has no identical shared causal revision")
+    kb._preflight_transition([target], [])
+    return {"target": target, "ksf": current.node.ksf(),
+            "target_commitment": local_commits[local_ids[0] - 1]}
+
+
 def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
                        local_sha: str, fingerprint: str, seq: int, verdict: str,
                        vault_dir: str = "", expected_plan: str = "") -> str:
@@ -3352,6 +3407,13 @@ def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
             raise ValueError("Source or interpretation changed after confirmation")
         plan["peer_review"] = payload
         payload = plan
+    if verdict == "adopt_retract":
+        plan = _peer_retract_plan(workspace, local, remote, local_info["commitments"],
+                                  remote_info["commitments"], seq)
+        if not expected_plan or _peer_statement_token(plan) != expected_plan:
+            raise ValueError("Retraction target changed after confirmation")
+        payload = {"target": plan["target"], "reason": "Explicit local peer review",
+                   "peer_review": payload}
     # Journal.append checks its captured stamp under the cross-process writer lock.
     # Keep bounded journal export/review viable even after adding a receipt.
     if len(entries) >= 100_000 or len(local.encode()) + len(canonical_json(payload).encode()) + 2048 > MAX_JOURNAL_BYTES:

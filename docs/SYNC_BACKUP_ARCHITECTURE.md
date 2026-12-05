@@ -319,3 +319,12 @@ explicit commit under the existing scoped trust and journal CAS. No
 foreign policy/confidence or direct foreign event replay. Local note
 writes by unrelated external processes are not serialized with the
 journal; source is checked again during preparation, not locked.
+
+### Shared-revision retraction
+Explicit retraction translation requires the exact still-active local
+record from a fully matching canonical causal prefix, the same active
+record immediately before the foreign retract, and that retract still
+being the current remote withdrawal. Dry-run removal, display local
+target and KSF, pin plan token and both snapshots; append new local
+retract with causal receipt. No arbitrary retraction of unrelated
+records or foreign reason text, no Markdown modifications.
