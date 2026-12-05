@@ -575,10 +575,14 @@ public final class KnowledgeDeviceQaRunner {
         if (comparative.documents != 24 || comparative.queries != 14
                 || comparative.fts.answerable != 12 || comparative.fts.noGold != 2
                 || comparative.semantic.noGoldWithHits != 2
+                || comparative.trainCount != 16 || comparative.validationCount != 8
+                || comparative.fts12.noGoldWithHits != comparative.personalized.noGoldWithHits
+                || comparative.paired.wins + comparative.paired.ties + comparative.paired.losses != 12
+                || !comparative.trainingSha256.matches("[0-9a-f]{64}")
                 || !comparative.corpusSha256.matches("[0-9a-f]{64}"))
             throw new SyntheticMismatch("verdict=M7_COMPARATIVE_FIXTURE_MISMATCH");
         return "12 passages, 4 questions, 16 timed samples, deterministic tie/gold metrics; "
-                + "M7 actual isolated FTS4/LSH/RRF, 24 notes/14 questions; "
+                + "M7 actual isolated FTS4/LSH/RRF, 24 notes/14 questions; M6 16 train/8 validation, paired external ranking; "
                 + "artificial vectors only, no weights or model quality measurement";
     }
 

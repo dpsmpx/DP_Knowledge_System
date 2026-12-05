@@ -1210,6 +1210,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         + "\n\n" + comparativeMetrics("FTS4", report.fts)
                         + "\n\n" + comparativeMetrics("E5 / LSH", report.semantic)
                         + "\n\n" + comparativeMetrics("RRF", report.hybrid)
+                        + "\n\n" + comparativeMetrics("FTS4 / 12", report.fts12)
+                        + "\n\n" + comparativeMetrics("M6 / FTS4 / 12", report.personalized)
+                        + "\n\n" + getString(R.string.knowledge_models_comparative_m6,
+                                report.trainCount,report.validationCount,report.trainingMs,
+                                report.trainingComparison.baseline.f1,report.trainingComparison.trained.f1,
+                                report.paired.candidateRecall,report.paired.wins,report.paired.ties,report.paired.losses)
+                        + "\n" + getString(report.paired.regressed || report.trainingComparison.regressed
+                                ? R.string.knowledge_models_comparative_m6_regressed
+                                : R.string.knowledge_models_comparative_m6_not_regressed)
+                        + "\nTraining corpus SHA-256: " + report.trainingSha256
                         + "\n\n" + getString(R.string.knowledge_models_comparative_limits)
                         + "\n\nSHA-256: " + entry.sha256
                         + "\nManifest SHA-256: " + evidence.manifestSha256

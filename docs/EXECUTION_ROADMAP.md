@@ -856,3 +856,19 @@ model quality); JVM metric tests and static route checks. No new workflow,
 real notes, provider activation or persistent benchmark data. Android
 device/real weights NOT RUN; classifier/reranker and 20k comparative
 quality remain separate acceptance work. No main merge or release.
+
+### M7 paired FTS12 and synthetic M6 external evaluation
+HEAD 4973e6d: Python 47570850455 / Android 47570850454 SUCCESS.
+Separate fixed six-topic/24-document training index, real FTS4 ranks,
+verified indexed bytes and manual synthetic gold; production M6 features
+and split (16 fit/8 internal validation), no test-corpus labels in fit.
+M7 test remains original 24 notes/14 questions. Actual FTS12 matched
+baseline versus M6 reranking exactly those candidates, not FTS24 with
+different cap. Same Recall/Precision/MRR/nDCG@5, latency, no-gold
+returns, candidate-recall ceiling, paired nDCG wins/ties/losses and
+regression warning. Separate training SHA and fit time, internal F1.
+No personal checkpoints, activation or model writes. Existing device QA
+covers path with artificial vectors; native E5/device NOT RUN. M5
+comparable neural evaluation, larger corpus and device acceptance still
+open. Switch to native integration/acceptance preparation or independent
+roadmap block rather than repeating M7 micro-slices.

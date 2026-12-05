@@ -1389,11 +1389,14 @@
     <string name="knowledge_personalization_preview_info">Compare the same fresh lexical candidates, up to 12, before and after the trained model. Scores are not calibrated probabilities. This one-shot preview never changes normal search; it does not prove quality.</string>
     <string name="knowledge_personalization_preview_row">Lexical #%1$d → preview #%2$d · score %3$.3f\n%4$s</string>
     <string name="knowledge_models_comparative">Comparative retrieval benchmark (M7)</string>
-    <string name="knowledge_models_comparative_warning">Run the selected local E5 model on a fixed synthetic corpus: actual Android FTS4, local embeddings and LSH, hybrid RRF. No personal notes, network or change to normal search. Temporary private cache is removed after the run. The small corpus is not a 20k stress test.</string>
+    <string name="knowledge_models_comparative_warning">Run the selected local E5 model on a fixed synthetic corpus: actual Android FTS4, local embeddings and LSH, hybrid RRF, synthetic M6 training and matched reranking. No personal notes, network or change to normal search. Temporary private cache is removed after the run. The small corpus is not a 20k stress test.</string>
     <string name="knowledge_models_comparative_running">Comparative retrieval benchmark running…</string>
     <string name="knowledge_models_comparative_done">Comparative retrieval benchmark complete.</string>
     <string name="knowledge_models_comparative_failed">Comparative benchmark failed or cancelled. No provider activated.</string>
     <string name="knowledge_models_comparative_header">Documents: %1$d · queries: %2$d\nAnswerable: %3$d · no gold: %4$d\nModel load: %5$d ms · FTS index: %6$d ms · embedding index: %7$d ms</string>
     <string name="knowledge_models_comparative_metrics">Recall@5: %1$.3f · Precision@5: %2$.3f\nMRR@5: %3$.3f · nDCG@5: %4$.3f\np50/p95: %5$.3f / %6$.3f ms\nNo-gold queries with hits: %7$d/%8$d</string>
-    <string name="knowledge_models_comparative_limits">Quality averages cover answerable queries only. No-gold hits are reported separately, not proof of false claims. E5 timings include query embedding and search; RRF latency is the sum of both searches and fusion. One warmup, one measured execution per fixed query. No activation decision, personal-model or 20k result.</string>
+    <string name="knowledge_models_comparative_limits">Quality averages cover answerable queries only. No-gold hits are reported separately, not proof of false claims. E5 timings include query embedding and search; RRF latency is the sum of both searches and fusion. One warmup, one measured execution per fixed query. Includes a separate synthetic M6 fit and matched FTS12 preview, not your personal model or a 20k result. No activation decision.</string>
+    <string name="knowledge_models_comparative_m6">M6 synthetic fit: %1$d train / %2$d validation · %3$d ms\nInternal validation F1: %4$.3f → %5$.3f\nFTS12 candidate recall ceiling: %6$.3f\nExternal nDCG wins/ties/losses: %7$d/%8$d/%9$d</string>
+    <string name="knowledge_models_comparative_m6_regressed">M6 regression on internal validation or paired retrieval. No activation.</string>
+    <string name="knowledge_models_comparative_m6_not_regressed">No measured M6 regression on these small synthetic fixtures. Not production acceptance.</string>
 </resources>

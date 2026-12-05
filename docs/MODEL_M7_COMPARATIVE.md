@@ -38,3 +38,27 @@ worker lifecycle; deadline checked between operations.
   using fixed independent training/holdout labels, not private labels.
 - Document resource/thermal measurements and establish quality thresholds
   before enabling any new search provider.
+
+## M6 comparison
+The previous three routes are retained, plus matched FTS4/12 and M6
+reranking of that exact shortlist. The M6 rank feature means lexical
+rank, so neither the RRF list nor the 24-candidate list substitutes
+for the actual FTS12 query. Separate six-topic training fixture
+(orchid care, clay firing, guitar tuning, ceramic glaze, solar eclipse,
+metal corrosion) uses 24 documents, actual FTS4 order, two positive
+and two negative rows per query, source-byte verification, production
+excerpt and feature code and production grouped split: 16 training,
+8 internal validation. Topics, source identities and normalized exact
+texts/queries differ from the 14-query external test. Test gold is
+used only for scoring; training is repeated from the fixed fixture
+in each run, no persistent model or personal checkpoint access.
+Report both matched routes, internal validation F1, fit time, training
+corpus SHA, external candidate recall ceiling, nDCG@5 paired wins/
+ties/losses on 12 answerable queries. Quality warning on any external
+aggregate decrease or internal F1/balanced accuracy decrease. Same
+candidate set includes no-gold queries (not a threshold/abstention).
+M6 latency is FTS12 time plus feature extraction and ranking, excludes
+one-time training. These are exploratory synthetic measurements;
+small-corpus success is not a production acceptance criterion.
+Actual device and real E5 run NOT RUN. M5 and larger scale comparison
+remain outstanding.

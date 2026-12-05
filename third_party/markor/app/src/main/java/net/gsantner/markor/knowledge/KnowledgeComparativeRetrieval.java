@@ -130,6 +130,50 @@ final class KnowledgeComparativeRetrieval {
                 positive,negative,falseReturns,times);
     }
 
+    static final class Paired {
+        final int wins,ties,losses;
+        final double candidateRecall;
+        final boolean regressed;
+        private Paired(int wins,int ties,int losses,double ceiling,boolean regressed){
+            this.wins=wins;this.ties=ties;this.losses=losses;
+            candidateRecall=ceiling;this.regressed=regressed;
+        }
+    }
+
+    private static double ndcg(int q,List<String> rows)throws IOException{
+        double dcg=0,ideal=0;
+        for(int i=0;i<rows.size()&&i<K;i++)dcg+=gain(grade(q,id(rows.get(i))),i);
+        for(int i=0;i<POSITIVE[q].length&&i<K;i++)ideal+=gain(2-i,i);
+        return ideal==0?0:dcg/ideal;
+    }
+
+    /** Pair the exact same candidate set; no-gold returns cannot change. */
+    static Paired paired(List<List<String>> baseline,List<List<String>> ranked,
+            Metrics base,Metrics model)throws IOException{
+        if(baseline.size()!=queries()||ranked.size()!=queries()||base==null||model==null)
+            throw new IOException("Incomplete paired ranking");
+        int wins=0,ties=0,losses=0,positive=0;
+        double ceiling=0;
+        for(int q=0;q<queries();q++){
+            List<String> before=baseline.get(q),after=ranked.get(q);
+            Set<String> set=new HashSet<>(before);
+            if(before.size()>KnowledgeComparativePersonalization.CANDIDATES
+                    ||before.size()!=set.size()||after.size()!=before.size()
+                    ||!set.equals(new HashSet<>(after)))throw new IOException("Changed candidate set");
+            int hits=0;
+            for(String key:before)if(grade(q,id(key))>0)hits++;
+            if(POSITIVE[q].length==0)continue;
+            positive++;ceiling+=(double)hits/POSITIVE[q].length;
+            double delta=ndcg(q,after)-ndcg(q,before);
+            if(delta>1e-12)wins++;else if(delta< -1e-12)losses++;else ties++;
+        }
+        if(positive==0)throw new IOException("No paired answerable queries");
+        boolean regression=model.recall5+1e-12<base.recall5
+                ||model.precision5+1e-12<base.precision5
+                ||model.mrr5+1e-12<base.mrr5||model.ndcg5+1e-12<base.ndcg5;
+        return new Paired(wins,ties,losses,ceiling/positive,regression);
+    }
+
     static String corpusSha256()throws Exception{
         ByteArrayOutputStream buffer=new ByteArrayOutputStream();
         try(DataOutputStream out=new DataOutputStream(buffer)){

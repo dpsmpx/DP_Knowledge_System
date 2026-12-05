@@ -792,3 +792,11 @@ E5/LSH and RRF with a fixed 24-note/14-query graded fixture in isolated
 cache. Existing weight-free device QA exercises plumbing with artificial
 vectors; real E5 run is separate opt-in. No actual device metrics yet;
 no activation, personalized or reranker comparison claim.
+
+## M7 paired synthetic M6 evaluation
+The comparative report now includes a distinct actual FTS12 baseline
+and real M6 fit/reranking of the same shortlist. Training uses a
+separate six-topic 24-note index (16 fit/8 internal validation), not
+user data or test labels. External 14-query metrics and paired delta,
+candidate-recall ceiling and regression warning; no activation.
+See MODEL_M7_COMPARATIVE.md. Device metrics NOT RUN.
