@@ -149,3 +149,16 @@ bound to SOURCE_COMMIT and APK_INVENTORY.json. It covers both resolved
 runtime configurations, artifact hashes and notice candidates, and
 explicitly distinguishes the release resolution from an assembled and
 signed release. No claim of a complete SBOM or license clearance.
+
+### Exact-candidate native acceptance evidence
+The existing manual x86_64 emulator matrix (API 35/28/27) and separate
+API24 experimental probe verify the checked-out SHA and observed API/ABI.
+Each completed instrumentation invocation writes
+dpks-instrumentation-evidence.json with declared vs executed synthetic
+test identities, counts and missing/duplicate/unexpected/skipped/failed
+cases; PASS requires full exact inventory. The report is uploaded on
+success or failure, if produced. An emulator boot/setup failure can
+prevent the report from being produced and is not a test PASS.
+Normal CI compiles the instrumentation APK without booting an emulator.
+No real model, personal vault, ARM runtime or physical device acceptance
+is implied. API24 probe is still experimental, not a PR gate.

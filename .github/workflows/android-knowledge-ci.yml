@@ -14,6 +14,8 @@ on:
       - 'scripts/ci_verify_apk_packaging.py'
       - 'scripts/ci_apk_evidence_inventory.py'
       - 'scripts/ci_dependency_evidence.py'
+      - 'scripts/ci_instrumentation_evidence.py'
+      - 'scripts/ci-onnx-emulator-gradle.sh'
   workflow_dispatch:
 
 # Keep only the latest unmerged candidate running when the PR changes.
@@ -82,7 +84,7 @@ jobs:
           run_gradle() {
             ./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
               :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
-              :app:dpksDependencyEvidence \
+              :app:dpksDependencyEvidence :app:assembleFlavorAtestDebugAndroidTest \
               --no-daemon --no-parallel --max-workers=2 --stacktrace > "$log" 2>&1
           }
           result=0

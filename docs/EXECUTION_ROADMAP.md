@@ -665,3 +665,20 @@ New tests cover these contracts. One commit and normal CI pair.
 Physical device NOT RUN. DPLearn remains separate per approved bridge
 v1; no copying private learner implementation or data. After evidence
 is green, advance native compatibility and remaining R8 gates.
+
+### R8 exact native instrumentation gate — 05.12.2026
+HEAD d0a7ea8: Python 47555408211 / Android 47555408231 SUCCESS.
+Resolved dependency evidence now passes; debug QA artifact 15948020917
+available, actual contents not independently downloaded in this session.
+Advance to existing manual ONNX matrix rather than further dependency
+hardening. Compile instrumentation APK in normal CI (no emulator);
+manual API35/28/27 and experimental API24 probe bind exact SHA, observed
+API/ABI and source test inventory to XML results. Require every declared
+synthetic test to execute once and pass; absent, skipped, duplicate,
+unexpected or failed tests cannot produce PASS. Preserve bounded
+count/name-only evidence on success and failure, no device secrets.
+Retry only pre-test dependency HTTP429; no retry after test/compile
+failure. Existing matrix remains manual, sequential, no extra workflow.
+New ordinary CI pending; dispatch emulator matrix only after green CI.
+API24 boot, real ARM hardware, real model weights and signed release
+remain separate gates. Device NOT RUN, no main merge or release.

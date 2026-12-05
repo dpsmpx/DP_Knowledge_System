@@ -30,6 +30,10 @@ class IsolatedOnnxInstrumentationContract(unittest.TestCase):
         self.assertIn("name: onnx-emulator-api${{ matrix.api }}-instrumented-results", action)
         self.assertIn("arch: x86_64", action)
         self.assertIn("bash scripts/ci-onnx-emulator-gradle.sh", action)
+        self.assertIn("ref: ${{ github.sha }}", action)
+        self.assertIn("if: always()", action)
+        self.assertIn("dpks-instrumentation-evidence.json", action)
+        self.assertIn('"${{ matrix.api }}" x86_64', action)
         gradle_runner = (ROOT / "scripts/ci-onnx-emulator-gradle.sh").read_text()
         self.assertIn("connectedFlavorAtestDebugAndroidTest", gradle_runner)
         self.assertIn("Received status code 429", gradle_runner)
@@ -56,7 +60,8 @@ class IsolatedOnnxInstrumentationContract(unittest.TestCase):
         self.assertIn("pm path android", probe)
         self.assertIn("timeout --signal=TERM --kill-after=25s 8m", probe)
         self.assertIn("API24 boot attempt", probe)
-        self.assertIn("connectedFlavorAtestDebugAndroidTest", probe)
+        self.assertIn("bash scripts/ci-onnx-emulator-gradle.sh 24 x86_64", probe)
+        self.assertIn("dpks-instrumentation-evidence.json", probe)
         self.assertNotIn("input keyevent", probe)
 
     def test_synthetic_lifecycle_cases_do_not_open_imported_models(self):
