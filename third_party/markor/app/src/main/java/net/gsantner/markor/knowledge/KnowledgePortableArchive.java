@@ -260,7 +260,7 @@ final class KnowledgePortableArchive {
                 actual.containsKey(HIGHWATER));
     }
 
-    /** Project only authenticated, journal-bearing daily snapshots onto
+    /** Project authenticated daily snapshots onto
      * the existing portable restore planner. No external files or settings
      * are installed here. The caller owns a fresh private staging directory. */
     static KnowledgeMigrationPackage.Verified stageDailyRestore(final File decrypted, final File stage,
@@ -268,18 +268,18 @@ final class KnowledgePortableArchive {
         final List<KnowledgeMigrationPackage.Entry> mapped = new ArrayList<>();
         final long[] total = {0L};
         verify(decrypted, cancelled, actual -> {
-            if (!actual.containsKey(JOURNAL) || !actual.containsKey(SETTINGS)
+            if (!actual.containsKey(SETTINGS)
                     || actual.size() >= KnowledgeMigrationPackage.MAX_FILES - 3
                     || !stage.isDirectory() || !stage.equals(stage.getCanonicalFile())
                     || !decrypted.getCanonicalFile().getParentFile().equals(stage))
-                throw new IOException("Journal-bearing daily archive required");
+                throw new IOException("Scoped daily archive required");
             for (String name : actual.keySet()) {
                 if (!name.startsWith("notes/") && !JOURNAL.equals(name)
                         && !SETTINGS.equals(name) && !MANIFEST.equals(name))
                     throw new IOException("Unsupported daily archive metadata");
             }
             final Entry journal = actual.get(JOURNAL);
-            if (journal.bytes < 1 || journal.bytes > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES)
+            if (journal != null && (journal.bytes < 1 || journal.bytes > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES))
                 throw new IOException("Invalid daily journal");
             try (ZipFile zip = new ZipFile(decrypted)) {
                 if (!KnowledgeScopedBackupSnapshot.matchesMinimalSettings(

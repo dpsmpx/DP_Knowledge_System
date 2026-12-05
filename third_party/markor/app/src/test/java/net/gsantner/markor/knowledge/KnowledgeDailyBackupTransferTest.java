@@ -82,7 +82,7 @@ public class KnowledgeDailyBackupTransferTest {
         assertFalse(new File(root, "note.md").exists());
     }
 
-    @Test public void rejectsWrongPasswordTamperNotesOnlyAndUnexpectedMetadata() throws Exception {
+    @Test public void rejectsWrongPasswordTamperAndUnexpectedMetadata() throws Exception {
         byte[] encrypted = archive(true, SETTINGS);
         try {
             stage(encrypted, "incorrect-password-fixture".toCharArray());
@@ -93,7 +93,8 @@ public class KnowledgeDailyBackupTransferTest {
             stage(encrypted, PASSWORD);
             fail("Tampered archive accepted");
         } catch (IOException | java.security.GeneralSecurityException expected) { }
-        for (byte[] unsupported : new byte[][]{archive(false, SETTINGS),
+        for (byte[] unsupported : new byte[][]{
+                archive(false, "{\"theme\":\"dark\"}".getBytes(StandardCharsets.UTF_8)),
                 archive(true, "{\"theme\":\"dark\"}".getBytes(StandardCharsets.UTF_8))}) {
             try { stage(unsupported, PASSWORD); fail("Unsupported daily archive accepted"); }
             catch (IOException expected) { }
@@ -143,6 +144,58 @@ public class KnowledgeDailyBackupTransferTest {
             assertEquals(1, KnowledgeDailyBackupExport.list(base, root, () -> true).size());
             try { KnowledgeDailyBackupExport.delete(base, root, fresh, () -> true); fail("Expired deletion"); }
             catch (IOException expected) { assertTrue(sibling.isFile()); }
+        }
+    }
+
+    @Test public void notesOnlyRestoreIsAuthenticatedScopedAndIdempotent() throws Exception {
+        byte[] encrypted = archive(false, SETTINGS);
+        KnowledgeMigrationPackage.Verified stage = stage(encrypted, PASSWORD);
+        assertTrue(stage.dailyBackup);
+        assertTrue(stage.dailyNotesOnly);
+        assertEquals(1, stage.entries.size());
+        assertEquals("notebook/note.md", stage.entries.get(0).path);
+        File root = temp.newFolder(), other = temp.newFolder(), base = temp.newFolder();
+        long epoch = KnowledgeWorkspaceOperations.selectionEpoch();
+        String key = KnowledgeWorkspaceRoute.rootKey(root);
+        KnowledgePortableFileInstall.ExclusiveWriter writer = (target, copy) -> {
+            try (OutputStream out = Files.newOutputStream(target.toPath(),
+                    java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE)) {
+                copy.to(out);
+            }
+        };
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            KnowledgeDailyNotesRestore.Preview preview = KnowledgeDailyNotesRestore.inspect(stage, base, root,
+                    key, epoch, () -> true);
+            assertEquals(1, preview.notes.missing);
+            assertFalse(new File(root, "note.md").exists());
+            try { KnowledgeDailyNotesRestore.install(stage, base, root, preview, false, () -> true, writer);
+                fail("Unconfirmed restore"); } catch (IOException expected) { }
+            try { KnowledgeDailyNotesRestore.install(stage, base, other, preview, true, () -> true, writer);
+                fail("Wrong root"); } catch (IOException expected) { }
+            try { KnowledgeDailyNotesRestore.install(stage, base, root, preview, true, () -> false, writer);
+                fail("Revoked access"); } catch (IOException expected) { }
+            assertFalse(new File(root, "note.md").exists());
+            Files.write(new File(root, "note.md").toPath(), new byte[]{9});
+            try { KnowledgeDailyNotesRestore.install(stage, base, root, preview, true, () -> true, writer);
+                fail("Conflict accepted"); } catch (IOException expected) { }
+            assertArrayEquals(new byte[]{9}, Files.readAllBytes(new File(root, "note.md").toPath()));
+            assertTrue(new File(root, "note.md").delete());
+            KnowledgeDailyNotesRestore.Result restored = KnowledgeDailyNotesRestore.install(stage, base, root,
+                    preview, true, () -> true, writer);
+            assertEquals(1, restored.written);
+            assertArrayEquals("Synthetic note".getBytes(StandardCharsets.UTF_8),
+                    Files.readAllBytes(new File(root, "note.md").toPath()));
+            KnowledgeDailyNotesRestore.Preview again = KnowledgeDailyNotesRestore.inspect(stage, base, root,
+                    key, epoch, () -> true);
+            assertEquals(1, again.notes.identical);
+            assertEquals(1, KnowledgeDailyNotesRestore.install(stage, base, root, again, true, () -> true, writer).retained);
+            assertEquals(0, base.list().length);
+            assertEquals(0, other.list().length);
+            File namespace = new File(base, KnowledgeWorkspaceRoute.NAMESPACES);
+            assertTrue(namespace.mkdir());
+            assertTrue(new File(namespace, key + KnowledgeWorkspaceRoute.RESTORE_PENDING_SUFFIX).createNewFile());
+            try { KnowledgeDailyNotesRestore.inspect(stage, base, root, key, epoch, () -> true);
+                fail("Pending journal restore bypass"); } catch (IOException expected) { }
         }
     }
 

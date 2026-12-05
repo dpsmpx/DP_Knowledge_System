@@ -3,8 +3,13 @@
     <string name="knowledge_daily_restore_import">Import migration ZIP or encrypted backup</string>
     <string name="knowledge_daily_restore_password_info">For DPKSB002, enter the original archive password; the entire backup is encrypted.</string>
     <string name="knowledge_daily_restore_scope">Daily backup: notebook files and verified journal only. No settings, secrets, models or peer state. Select a fresh workspace; if a restore was interrupted, use the same archive with its original password.</string>
-    <string name="knowledge_daily_restore_import_failed">Import refused: invalid archive/password, insufficient storage, cancelled approval or unsupported backup. Daily restore currently requires an authoritative journal and minimal metadata; notes-only copies are not supported yet.</string>
+    <string name="knowledge_daily_restore_import_failed">Import refused: invalid archive/password, insufficient storage, cancelled approval or unsupported backup. Daily restore requires minimal scoped metadata.</string>
     <string name="knowledge_daily_archive_delete">Delete local copy</string>
     <string name="knowledge_daily_archive_delete_confirm">Permanently delete this encrypted local archive? This may be your last copy. Export it first if needed. Notebook files and external exports will not be deleted.\n\n%1$s</string>
     <string name="knowledge_daily_archive_deleted">Local backup deleted</string>
+    <string name="knowledge_daily_notes_scope">This archive contains notebook files only. No journal, settings or peer state will be created or restored.</string>
+    <string name="knowledge_daily_notes_preview">Destination: %1$s\nNew files: %2$d; identical: %3$d; conflicts: %4$d.</string>
+    <string name="knowledge_daily_notes_confirm">Install missing files only? Existing identical files remain unchanged. The journal and settings are not modified. A stopped import may leave partial files; reopen the same archive to retry.</string>
+    <string name="knowledge_daily_notes_done">Notebook restore completed: %1$d added, %2$d retained. Journal and settings unchanged.</string>
+    <string name="knowledge_daily_notes_failed">Notebook restore stopped. Some files may already exist; no existing files were overwritten. Resolve conflicts before retrying.</string>
 </resources>

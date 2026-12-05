@@ -494,7 +494,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             ownerDialog = new AlertDialog.Builder(this)
                     .setTitle(R.string.knowledge_portable_preview_title)
                     .setMessage(getString(R.string.knowledge_portable_choose_root, root[1])
-                            + (stage.dailyBackup ? "\n\n" + getString(R.string.knowledge_daily_restore_scope) : ""))
+                            + (stage.dailyBackup ? "\n\n" + getString(stage.dailyNotesOnly
+                                    ? R.string.knowledge_daily_notes_scope : R.string.knowledge_daily_restore_scope) : ""))
                     .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
                     .setOnCancelListener(d -> releaseStage())
                     .setPositiveButton(R.string.knowledge_portable_choose_folder, (d, w) -> {
@@ -539,6 +540,10 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             return;
         }
         portableRestoreSession = true;
+        if (stage.dailyNotesOnly) {
+            previewDailyNotes(stage, destination, rootKey, expectedEpoch, request);
+            return;
+        }
         execute(getString(R.string.knowledge_portable_checking), () -> {
             if (!ownerCurrent(request, expectedEpoch)) throw new IOException("Restore approval expired");
             synchronized (KnowledgeWorkspaceOperations.LOCK) {
@@ -557,6 +562,50 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 showPortablePlan(stage, destination, result, request);
             }
         }, failure -> portableFailure(stage, request, expectedEpoch, R.string.knowledge_portable_preview_failed));
+    }
+
+    private void previewDailyNotes(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final String rootKey, final long epoch, final int request) {
+        execute(getString(R.string.knowledge_portable_checking), () -> {
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                final File root = KnowledgePortableSafRoot.requireSelectedRoot(this, destination,
+                        AppSettings.get(this).getNotebookDirectory());
+                return KnowledgeDailyNotesRestore.inspect(stage, getNoBackupFilesDir(), root, rootKey, epoch,
+                        () -> ownerCurrent(request, epoch)
+                                && KnowledgeVaultBinding.matches(root, AppSettings.get(this).getNotebookDirectory()));
+            }
+        }, preview -> {
+            if (!portableCurrent(stage, request, epoch)) return;
+            final String detail = getString(R.string.knowledge_daily_notes_preview,
+                    preview.root.getAbsolutePath(), preview.notes.missing, preview.notes.identical, preview.notes.conflicts);
+            final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_portable_preview_title)
+                    .setMessage(detail + "\n\n" + getString(preview.notes.conflicts == 0
+                            ? R.string.knowledge_daily_notes_confirm : R.string.knowledge_portable_conflicts))
+                    .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
+                    .setOnCancelListener(d -> releaseStage());
+            if (preview.notes.conflicts == 0) dialog.setPositiveButton(R.string.knowledge_portable_install_action,
+                    (d, w) -> installDailyNotes(stage, destination, preview, request, epoch));
+            ownerDialog = dialog.show();
+        }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_portable_preview_failed));
+    }
+
+    private void installDailyNotes(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
+            final KnowledgeDailyNotesRestore.Preview preview, final int request, final long epoch) {
+        if (busy || !portableCurrent(stage, request, epoch)) return;
+        execute(getString(R.string.knowledge_portable_install_working), () -> {
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                final File root = KnowledgePortableSafRoot.requireSelectedRoot(this, destination,
+                        AppSettings.get(this).getNotebookDirectory());
+                return KnowledgeDailyNotesRestore.install(stage, getNoBackupFilesDir(), root, preview, true,
+                        () -> ownerCurrent(request, epoch)
+                                && KnowledgeVaultBinding.matches(root, AppSettings.get(this).getNotebookDirectory()), null);
+            }
+        }, result -> {
+            if (!portableCurrent(stage, request, epoch)) return;
+            status.setText(getString(R.string.knowledge_daily_notes_done, result.written, result.retained));
+            releaseStage();
+        }, failure -> portableFailure(stage, request, epoch, R.string.knowledge_daily_notes_failed));
     }
 
     private boolean portableCurrent(final KnowledgeMigrationPackage.Verified stage,

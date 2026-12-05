@@ -415,3 +415,22 @@ RU/EN resource regression. New CI pending; device NOT RUN. Notes-only
 restore remains open and must use a separate authenticated note install
 route without fabricating a journal or accepting settings. Peer pairing
 and merge remain 01d; no main merge or release.
+
+### BACKUP-SCOPE-01c notes-only authenticated restore — 05.12.2026
+
+Archive management HEAD 67a05a5: Python 47538354428 / Android 47538354482
+SUCCESS. Accept authenticated minimal scoped DPKSB002 archives without
+a journal (including empty inventory), with a distinct internal notes-only
+flag. Reuse exact selected primary SAF root, foreground/epoch checks,
+package digest and conflict-free notebook preflight. Explicit confirmation
+and fresh unchanged plan before exclusive writes; retain identical
+files, recheck complete inventory, refuse pending/unbound/unavailable
+workspace routes. Never create or activate a journal, owner marker,
+settings or peer state. Existing scoped and legacy-bound destinations
+permitted; other local files remain untouched. Reopen same archive for
+retry; partial conflicting files require manual resolution, no atomic
+multi-file transaction. Existing journal-bearing path unchanged.
+Synthetic JVM authentication, conflict, root, cancellation and retry
+test; static route regression, RU/EN resources. New CI pending; device
+NOT RUN. Next BACKUP-SCOPE-01d peer pairing/merge, not additional
+notes-only hardening unless concrete defects. No main merge or release.

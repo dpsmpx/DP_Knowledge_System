@@ -51,3 +51,19 @@ class DailyBackupTransferTests(unittest.TestCase):
             strings = (ROOT / "res" / lang / "knowledge_daily_restore_strings.xml").read_text()
             for name in ("knowledge_daily_archive_delete", "knowledge_daily_archive_delete_confirm", "knowledge_daily_archive_deleted"):
                 self.assertIn('name="' + name + '"', strings)
+
+    def test_notes_only_restore_has_separate_confirmation_and_no_journal_writes(self):
+        migration = (JAVA / "KnowledgeMigrationActivity.java").read_text()
+        notes = (JAVA / "KnowledgeDailyNotesRestore.java").read_text()
+        package = (JAVA / "KnowledgeMigrationPackage.java").read_text()
+        self.assertIn("if (stage.dailyNotesOnly)", migration)
+        self.assertIn("previewDailyNotes(stage, destination, rootKey, expectedEpoch, request)", migration)
+        self.assertIn("KnowledgePortableSafRoot.requireSelectedRoot(", migration)
+        self.assertIn("if (preview.notes.conflicts == 0)", migration)
+        self.assertIn("KnowledgeDailyNotesRestore.install(", migration)
+        self.assertIn("dailyNotesOnly = dailyBackup", package)
+        self.assertIn("KnowledgePortableFileInstall.install(", notes)
+        self.assertIn("preview.notes.requireUnchanged(current.notes)", notes)
+        self.assertIn("KnowledgeWorkspaceRoute.Status.SCOPED", notes)
+        self.assertNotIn("KnowledgePortableRestorePrepare.prepare", notes)
+        self.assertNotIn("KnowledgePortableRestoreFinish", notes)

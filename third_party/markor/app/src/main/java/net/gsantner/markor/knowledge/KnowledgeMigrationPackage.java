@@ -94,6 +94,7 @@ public final class KnowledgeMigrationPackage {
         final int settingsEntries;
         final int portableSettingsEntries;
         final boolean dailyBackup;
+        final boolean dailyNotesOnly;
         // Only immutable manifest metadata; never cache verification of files.
         private volatile String portableBinding;
 
@@ -119,6 +120,7 @@ public final class KnowledgeMigrationPackage {
                 final int settingsGroups, final int settingsEntries, final int portableSettingsEntries,
                 final boolean dailyBackup) {
             this.dailyBackup = dailyBackup;
+            this.dailyNotesOnly = dailyBackup && checked.stream().noneMatch(e -> PORTABLE_JOURNAL.equals(e.path));
             this.portableSettingsEntries = portableSettingsEntries;
             this.settingsGroups = settingsGroups;
             this.settingsEntries = settingsEntries;
@@ -148,7 +150,7 @@ public final class KnowledgeMigrationPackage {
                     throw new IOException("Daily backup cannot carry private data");
                 bytes += entry.bytes;
             }
-            if (journals != 1 || total != bytes || checked.size() >= MAX_FILES - 3)
+            if (journals > 1 || total != bytes || checked.size() >= MAX_FILES - 3)
                 throw new IOException("Invalid daily restore inventory");
             return new Verified(root, checked, total, WORKSPACE_FORMAT, 0, 0, 0, true);
         }
