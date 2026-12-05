@@ -2378,11 +2378,13 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_book_read_actions)
                 .setItems(new String[]{getString(R.string.knowledge_book_read_save),
                         getString(R.string.knowledge_book_read_copy),
-                        getString(R.string.knowledge_book_read_return)}, (d, w) -> {
+                        getString(R.string.knowledge_book_read_return),
+                        getString(R.string.knowledge_book_passage_notes)}, (d, w) -> {
                     if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
                     if (w == 0) chooseNoteType(book, part, index);
                     else if (w == 1) copyReadingQuote(quote, session);
-                    else showPassage(book, part, index);
+                    else if (w == 2) showPassage(book, part, index);
+                    else showPassageNotes(book, part, index, session);
                 }).setNegativeButton(android.R.string.cancel, null).create();
         if (activeQuoteActions != null) activeQuoteActions.dismiss();
         activeQuoteActions = actions;
@@ -2390,6 +2392,75 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             if (activeQuoteActions == actions) activeQuoteActions = null;
         });
         actions.show();
+    }
+
+    /** Exact position filter, never a book-wide fallback or a new note index. */
+    private void showPassageNotes(final KnowledgeBookStore.Book book,
+            final KnowledgeBookText.Passage part, final int index, final int session) {
+        if (!recallCurrent(book, session)) return;
+        final boolean privateMode = KnowledgeNotesMode.isPrivate(this);
+        final File notebook = privateMode ? null : AppSettings.get(this).getNotebookDirectory();
+        final String sha = book.file.getName().substring(0, 64);
+        execute(getString(R.string.knowledge_book_passage_notes_check), () -> {
+            final int verified = verifiedCitationIndex(book, part, index);
+            if (verified != index) throw new IOException("Passage position changed");
+            return KnowledgeBookNoteLink.create(sha, part, index);
+        }, uri -> {
+            if (!recallCurrent(book, session) || privateMode != KnowledgeNotesMode.isPrivate(this)) return;
+            if (privateMode) {
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA, sha);
+                intent.putExtra(KnowledgeBookBacklinks.EXTRA_PASSAGE_URI, uri);
+                startActivity(intent);
+                return;
+            }
+            if (!notebook.equals(AppSettings.get(this).getNotebookDirectory())) return;
+            execute(getString(R.string.knowledge_book_passage_notes_check), () -> {
+                store.verify(book);
+                final KnowledgeBookBacklinks.Summary summary =
+                        KnowledgeBookBacklinks.sharedNotebook(notebook, sha, uri);
+                store.verify(book);
+                return summary;
+            }, summary -> showPassageNotesPage(book, notebook, sha, uri, summary, 0, session));
+        });
+    }
+
+    private boolean passageNotesCurrent(final KnowledgeBookStore.Book book,
+            final File notebook, final int session) {
+        return recallCurrent(book, session) && !KnowledgeNotesMode.isPrivate(this)
+                && notebook.equals(AppSettings.get(this).getNotebookDirectory());
+    }
+
+    private void showPassageNotesPage(final KnowledgeBookStore.Book book, final File notebook,
+            final String sha, final String uri, final KnowledgeBookBacklinks.Summary summary,
+            final int page, final int session) {
+        if (!passageNotesCurrent(book, notebook, session)) return;
+        final int pages = KnowledgeBookBacklinks.pageCount(summary);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.knowledge_book_passage_notes_count, summary.names.size()))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (pages == 0) {
+            dialog.setMessage(getString(R.string.knowledge_book_passage_notes_empty, summary.scannedNotes));
+        } else {
+            final List<String> names = KnowledgeBookBacklinks.page(summary, page);
+            dialog.setTitle(getString(R.string.knowledge_book_passage_notes_count, summary.names.size())
+                    + " · " + (page + 1) + "/" + pages)
+                    .setItems(names.toArray(new String[0]), (d, w) -> {
+                        if (!passageNotesCurrent(book, notebook, session)) return;
+                        execute(getString(R.string.knowledge_book_passage_notes_check), () -> {
+                            store.verify(book);
+                            return KnowledgeBookBacklinks.verifiedSharedNote(notebook, names.get(w), sha, uri);
+                        }, file -> {
+                            if (passageNotesCurrent(book, notebook, session))
+                                KnowledgeDocumentActivity.open(this, file);
+                        });
+                    });
+            if (page > 0) dialog.setNeutralButton(R.string.knowledge_book_read_previous,
+                    (d, w) -> showPassageNotesPage(book, notebook, sha, uri, summary, page - 1, session));
+            if (page + 1 < pages) dialog.setPositiveButton(R.string.knowledge_book_read_next,
+                    (d, w) -> showPassageNotesPage(book, notebook, sha, uri, summary, page + 1, session));
+        }
+        showLibraryQuestionDialog(dialog.create());
     }
 
     private void chooseNoteType(final KnowledgeBookStore.Book book,

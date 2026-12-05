@@ -1318,4 +1318,9 @@
     <string name="knowledge_book_recall_search_results">From search results</string>
     <string name="knowledge_book_recall_results_empty">No eligible fragments in these results.</string>
     <string name="knowledge_book_recall_question_prompt">Your question: %1$s\nUse the selected fragment to consider the question; a word match does not establish an answer.</string>
+    <string name="knowledge_book_passage_notes">Notes linked to this fragment</string>
+    <string name="knowledge_book_passage_notes_check">Verifying fragment and linked notes…</string>
+    <string name="knowledge_book_passage_notes_count">Fragment notes · %1$d</string>
+    <string name="knowledge_book_passage_notes_empty">Notes checked: %1$d. No exact indexed links to this fragment. Legacy book-only links are excluded.</string>
+    <string name="knowledge_book_passage_notes_stale">The note no longer links to this exact fragment.</string>
 </resources>

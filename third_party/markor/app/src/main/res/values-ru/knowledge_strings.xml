@@ -1318,4 +1318,9 @@
     <string name="knowledge_book_recall_search_results">По результатам поиска</string>
     <string name="knowledge_book_recall_results_empty">В этих результатах нет подходящих фрагментов.</string>
     <string name="knowledge_book_recall_question_prompt">Ваш вопрос: %1$s\nОбдумайте вопрос с опорой на выбранный фрагмент; совпадение слов не подтверждает ответ.</string>
+    <string name="knowledge_book_passage_notes">Заметки по этому фрагменту</string>
+    <string name="knowledge_book_passage_notes_check">Проверяю фрагмент и связанные заметки…</string>
+    <string name="knowledge_book_passage_notes_count">Заметки по фрагменту · %1$d</string>
+    <string name="knowledge_book_passage_notes_empty">Проверено заметок: %1$d. Точных позиционных ссылок на фрагмент нет. Старые ссылки без позиции исключены.</string>
+    <string name="knowledge_book_passage_notes_stale">Заметка больше не ссылается на этот точный фрагмент.</string>
 </resources>

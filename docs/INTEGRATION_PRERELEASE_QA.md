@@ -184,3 +184,13 @@ Choose 1–8 exact hits, verify revealed literal source, question visible
 during prompt and retry but not persisted. No inferred answer or grading.
 Bookmark and sequential routes still work; lock/background dismisses
 session. Check RU/EN and TalkBack on physical device.
+
+### B-003 exact passage backlink acceptance (NOT RUN)
+Generate two identical citations at different indices, legacy unindexed
+and malformed links, unrelated book, nested notes and private cards.
+Select reading actions → fragment notes; confirm exact indexed matches
+only, no fallback on invalid scope, paging, note modification before
+opening, root/mode change, lock/background and private password cancel.
+Whole-book backlinks remain unchanged. No note or progress mutation.
+Private note link rechecked after unlock, not book file re-read there.
+Check RU/EN and TalkBack.

@@ -733,3 +733,17 @@ remains in memory only. Explicitly label literal matches as not answers.
 Keep bookmark and sequential routes, bounded selection, fresh reveal,
 RU/EN and JVM/static regressions. No AI, persistent learning records,
 DPLearn transfer or journal mutations. CI pending, device NOT RUN.
+
+### B-003 exact fragment-to-note navigation
+HEAD 03f5189: Python 47559129485 / Android 47559129392 SUCCESS.
+Add exact indexed backlink search from existing reading actions into
+shared or separately unlocked private notes; reuse bounded read-only
+scan and page display. Verify original and exact passage before search;
+match SHA/fingerprint/position, not source SHA alone. Explicitly exclude
+legacy unindexed links from exact scope; whole-book route unchanged.
+Recheck selected link before opening; reject invalid scopes rather than
+falling back; guard shared root, reader session and mode. Private scan
+remains after unlock, snapshot scrubbed; no note text or index exported.
+RU/EN, JVM/static regression and device acceptance. CI pending, physical
+device NOT RUN; private scope checks note link, not a fresh book read
+after leaving reader. No DPLearn changes, main merge or release.

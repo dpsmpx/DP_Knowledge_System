@@ -84,3 +84,23 @@ class SequentialReaderTests(unittest.TestCase):
                              "knowledge_book_recall_retry", "knowledge_book_recall_question_results",
                              "knowledge_book_recall_search_results", "knowledge_book_recall_results_empty",
                              "knowledge_book_recall_question_prompt"} <= names)
+
+    def test_exact_fragment_backlink_routes(self):
+        ui = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        private = (JAVA / "KnowledgePrivateNotesActivity.java").read_text()
+        helper = (JAVA / "KnowledgeBookBacklinks.java").read_text()
+        self.assertIn("showPassageNotes(book, part, index, session)", ui)
+        self.assertIn("KnowledgeBookBacklinks.sharedNotebook(notebook, sha, uri)", ui)
+        self.assertIn("KnowledgeBookBacklinks.verifiedSharedNote(notebook, names.get(w), sha, uri)", ui)
+        self.assertIn("passageNotesCurrent", ui)
+        self.assertIn("KnowledgeBookBacklinks.EXTRA_PASSAGE_URI", private)
+        self.assertIn("KnowledgeBookBacklinks.privateNotes(snapshot, sha, uri)", private)
+        self.assertIn("KnowledgeBookBacklinks.matchesPassage(notes.get(name), sha, uri)", private)
+        self.assertIn("uri.equals(candidate.uri)", helper)
+        self.assertIn("ref.passageIndex >= 0", helper)
+        for folder in ("values", "values-ru"):
+            names = {node.get("name") for node in ET.parse(
+                ROOT / "res" / folder / "knowledge_strings.xml").getroot()}
+            self.assertTrue({"knowledge_book_passage_notes", "knowledge_book_passage_notes_check",
+                             "knowledge_book_passage_notes_count", "knowledge_book_passage_notes_empty",
+                             "knowledge_book_passage_notes_stale"} <= names)
