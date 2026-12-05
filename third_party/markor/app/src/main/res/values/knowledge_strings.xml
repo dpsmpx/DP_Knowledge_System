@@ -1245,4 +1245,12 @@
     <string name="knowledge_models_e5_retrieval_failed">E5 retrieval test failed or timed out; no partial scores.</string>
     <string name="knowledge_models_e5_retrieval_copy">Copy results</string>
     <string name="knowledge_models_e5_retrieval_report">Exact cosine ranking on synthetic data; %1$d queries, %2$d passages, %3$d timed encodings.\nRecall@5: %4$.1f%% · Recall@10: %5$.1f%%\nMRR@10: %6$.3f · Precision@5: %7$.1f%%\nModel open: %8$d ms\nPassage encode + inference p50/p95: %9$.1f / %10$.1f ms\nQuery encode + inference p50/p95: %11$.1f / %12$.1f ms\nWorker PSS (sampled): %13$s\nWorker VmHWM: %14$s\nOne warm-up excluded. No FTS/LSH, full-library, battery or thermal measurement.</string>
+    <string name="knowledge_book_read_position">Extracted fragment %1$d of %2$d (not pages)</string>
+    <string name="knowledge_book_read_previous">Previous</string>
+    <string name="knowledge_book_read_next">Next</string>
+    <string name="knowledge_book_read_actions">Actions…</string>
+    <string name="knowledge_book_read_save">Save as note…</string>
+    <string name="knowledge_book_read_copy">Copy citation</string>
+    <string name="knowledge_book_read_return">Return to fragment</string>
+    <string name="knowledge_book_read_verifying">Verifying original before continuing…</string>
 </resources>

@@ -215,3 +215,19 @@ SHA-256 всей просмотренной коллекции непосред�
 - `KnowledgeBookDecisionDraftTest` проверяет формат черновика с исходной цитатой, отделение пользовательского утверждения от доказательства, экранирование HTML/Markdown, ограничения 1500/2000 символов, необязательный план проверки и отказ от недействительного SHA-256. На устройстве проверить запрет автозаписи в журнал решений, оба пути сохранения, отмену ввода и повторный переход из черновика к цитате. Реальная интеграция с формальным журналом требует отдельного human-review и остаётся следующей задачей.
 - `KnowledgeBookReviewGuardTest` проверяет повторную привязку сгенерированного Markdown к локальному оригиналу: дословное совпадение, возможность править отдельный тезис, отказ при подмене цитаты/ссылки/имени книги, повреждении или удалении оригинала; обычные заметки не затрагиваются. На устройстве проверить проход через обе ручные интерпретации и отказ при удалении книги *между* предпросмотром и нажатием «Подтвердить»; юнит-тесты не заменяют этот сценарий.
 - Статический Android-контракт проверяет, что проверка книжного оригинала вызывается до обоих запросов пакетной записи, предпросмотра и подтверждения классификации/связи источников. На устройстве проверить: одну повреждённую книгу в пакете из нескольких кандидатов, смешанную пару «книга + обычная заметка», смену выбранного блокнота между окнами, безошибочный отзыв решения по удалённой книге и отсутствие новых записей в журнале при отказе.
+
+## 05.12.2026 — R7 sequential reader
+
+Within the opened book, its fragment dialog offers Previous / Next and
+Actions (save citation/annotation/draft/card, copy, return). At the first
+and last fragment the unavailable direction is disabled. Position means
+the extracted sequence, not publisher pages or confirmed reading.
+Transitions hash-verify the private original again, then resolve the exact
+indexed citation in the immutable current extraction; no reparse for each
+page, no wrap-around or skipping an oversized fragment. The existing
+last-opened marker is updated only when shown; the separate manual
+read-through checkpoint is unchanged. The collection-search quote route
+retains its old controls. Navigation/quote dialogs close on stop and
+a stale navigation callback cannot reopen them after a stop/start.
+Tests cover synthetic import through citation and source tamper; physical
+Android/rotation/accessibility and large-file verification cost NOT RUN.

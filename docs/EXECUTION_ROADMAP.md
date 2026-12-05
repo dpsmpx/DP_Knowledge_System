@@ -263,3 +263,26 @@ DATA-05/BACKUP-22/SYNC-40 and MIG-QA-02…06 remain open. No automatic
 migration of secret values, raw DB restore or full cross-device merge.
 New CI pending; device NOT RUN. After green CI move to R7, not another
 migration hardening iteration. No main merge or release.
+
+### R7 sequential reading checkpoint — 05.12.2026
+
+R6 HEAD f92166e: Python 47530743470 / Android 47530743471 SUCCESS;
+device NOT RUN. R7 completes the missing sequential-reading route within
+the current book's quotation dialog: previous/next in original extraction
+order, exact ordinal/total, no page/knowledge progress inference, boundaries
+disabled. Existing Save note (citation, annotation, draft, study card,
+DPLearn) and Copy moved into Actions for sequential reading; collection
+hit dialogs retain their old controls. Each move re-verifies private
+content-addressed source bytes, reuses the already extracted immutable
+session snapshot and exact v2 passage identity (no full reparse for every
+step), refuses unavailable/oversize passages rather than skipping. Existing
+last-opened progress recorded only on actual display, no read-through or
+journal commit. Dismiss quote/action dialogs on stop; reject stale move
+callbacks with reader-session epoch. Bilingual new controls. JVM tests
+include real synthetic import, navigation across sections and repeated
+fragments, citation round-trip, boundary/invalid moves and changed source;
+static UI regression. CI pending, device NOT RUN. Existing multi-book
+question worksheets, citations, backlinks, bookmarks and manual study
+remain available. OCR, physical PDF coordinates, local AI and physical
+reader UX remain open. After green CI advance to R8 integration acceptance;
+no main merge or release.

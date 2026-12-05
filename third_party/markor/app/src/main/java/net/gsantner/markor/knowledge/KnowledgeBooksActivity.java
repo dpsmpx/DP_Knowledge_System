@@ -86,6 +86,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button collectionTools;
     private AlertDialog activeLibraryQuestionDialog;
     private AlertDialog activeReaderStatus;
+    private AlertDialog activeQuoteDialog;
+    private AlertDialog activeQuoteActions;
+    private boolean readerForeground;
+    private int readerSession;
     private PopupMenu activeReaderMenu;
     private String activeCollectionQuery = "";
     private boolean collectionQuestionMode;
@@ -489,6 +493,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void dismissReaderChrome() {
         if (activeReaderMenu != null) activeReaderMenu.dismiss();
         if (activeReaderStatus != null) activeReaderStatus.dismiss();
+        if (activeQuoteDialog != null) activeQuoteDialog.dismiss();
+        if (activeQuoteActions != null) activeQuoteActions.dismiss();
     }
 
     private void addAction(final PopupMenu menu, final String title, final Runnable action) {
@@ -1968,7 +1974,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void showPassage(final KnowledgeBookStore.Book book,
                              final KnowledgeBookText.Passage part,
                              final int passageIndex) {
-        if (book == null || isAppAccessLocked()) return;
+        if (book == null || !readerForeground || busy || isAppAccessLocked()) return;
         if (part.text.length() > 20_000) {
             visibleResultStatus("Абзац слишком велик для безопасного просмотра цитаты. "
                     + "Используйте исходную книгу; неполная цитата не будет создана.");
@@ -1976,24 +1982,90 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
         final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
+        final KnowledgeBookText.Result text = extracted;
+        final boolean sequential = selected != null && text != null
+                && selected.file.getName().equals(book.file.getName())
+                && passageIndex >= 0 && passageIndex < text.passages.size()
+                && text.passages.get(passageIndex) == part;
+        final int session = readerSession;
         final AlertDialog quoteDialog = new AlertDialog.Builder(this)
                 .setTitle(part.section + " · " + part.unit + " " + part.number)
-                .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton("Сохранить…", (dialog, which) ->
-                        chooseNoteType(book, part, passageIndex))
-                .setPositiveButton("Скопировать цитату", (dialog, which) -> {
-                    if (isAppAccessLocked()) return;
-                    final ClipboardManager clipboard = (ClipboardManager)
-                            getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) clipboard.setPrimaryClip(
-                            ClipData.newPlainText("Цитата из книги DPKS", quote));
-                }).show();
+                .setMessage(sequential ? getString(R.string.knowledge_book_read_position,
+                        passageIndex + 1, text.passages.size()) + "\n\n" + quote : quote)
+                .setNegativeButton(sequential ? R.string.knowledge_book_read_previous : android.R.string.cancel,
+                        (dialog, which) -> {
+                            if (sequential) moveReading(book, text, passageIndex, -1, session);
+                        })
+                .setNeutralButton(sequential ? getString(R.string.knowledge_book_read_actions) : "Сохранить…",
+                        (dialog, which) -> {
+                            if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+                            if (sequential) showReadingActions(book, part, passageIndex, quote, session);
+                            else chooseNoteType(book, part, passageIndex);
+                        })
+                .setPositiveButton(sequential ? getString(R.string.knowledge_book_read_next) : "Скопировать цитату",
+                        (dialog, which) -> {
+                            if (sequential) moveReading(book, text, passageIndex, 1, session);
+                            else copyReadingQuote(quote, session);
+                        }).create();
+        if (activeQuoteDialog != null) activeQuoteDialog.dismiss();
+        activeQuoteDialog = quoteDialog;
+        quoteDialog.setOnDismissListener(dialog -> {
+            if (activeQuoteDialog == quoteDialog) activeQuoteDialog = null;
+        });
+        quoteDialog.show();
+        if (sequential) {
+            quoteDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(passageIndex > 0);
+            quoteDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(passageIndex + 1 < text.passages.size());
+        }
         if ("код".equals(part.unit)) {
             final TextView message = quoteDialog.findViewById(android.R.id.message);
             if (message != null) message.setTypeface(Typeface.MONOSPACE);
         }
         // Record only a fragment the user actually opened; never infer completed reading.
         rememberOpenedPassage(book, part);
+    }
+
+    /** Move in extraction order, not search ranking; no implicit read-through confirmation. */
+    private void moveReading(final KnowledgeBookStore.Book book, final KnowledgeBookText.Result text,
+            final int index, final int delta, final int session) {
+        if (!readerForeground || session != readerSession || busy || isAppAccessLocked()
+                || selected == null || extracted != text
+                || !selected.file.getName().equals(book.file.getName())) return;
+        execute(getString(R.string.knowledge_book_read_verifying),
+                () -> KnowledgeBookReadingNavigation.move(store, book, text, index, delta),
+                step -> {
+                    if (!readerForeground || session != readerSession || isAppAccessLocked()
+                            || selected == null || extracted != text
+                            || !selected.file.getName().equals(book.file.getName())) return;
+                    showPassage(book, step.passage, step.index);
+                });
+    }
+
+    private void copyReadingQuote(final String quote, final int session) {
+        if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+        final ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Цитата из книги DPKS", quote));
+    }
+
+    private void showReadingActions(final KnowledgeBookStore.Book book,
+            final KnowledgeBookText.Passage part, final int index, final String quote, final int session) {
+        if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+        final AlertDialog actions = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_read_actions)
+                .setItems(new String[]{getString(R.string.knowledge_book_read_save),
+                        getString(R.string.knowledge_book_read_copy),
+                        getString(R.string.knowledge_book_read_return)}, (d, w) -> {
+                    if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+                    if (w == 0) chooseNoteType(book, part, index);
+                    else if (w == 1) copyReadingQuote(quote, session);
+                    else showPassage(book, part, index);
+                }).setNegativeButton(android.R.string.cancel, null).create();
+        if (activeQuoteActions != null) activeQuoteActions.dismiss();
+        activeQuoteActions = actions;
+        actions.setOnDismissListener(dialog -> {
+            if (activeQuoteActions == actions) activeQuoteActions = null;
+        });
+        actions.show();
     }
 
     private void chooseNoteType(final KnowledgeBookStore.Book book,
@@ -2616,7 +2688,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        readerForeground = true;
+    }
+
     @Override protected void onStop() {
+        readerForeground = false;
+        readerSession++;
         dismissReaderChrome();
         dismissLibraryQuestionDialog();
         // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
@@ -2648,6 +2727,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     @Override protected void onDestroy() {
+        readerForeground = false;
+        readerSession++;
         dismissReaderChrome();
         dismissLibraryQuestionDialog();
         ++generation;
