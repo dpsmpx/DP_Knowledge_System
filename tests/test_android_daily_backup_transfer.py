@@ -33,3 +33,21 @@ class DailyBackupTransferTests(unittest.TestCase):
         self.assertIn("preparePortablePreview(result)", migration)
         self.assertIn("stage.dailyBackup || !portableCurrent(", migration)
         self.assertIn("KnowledgePortableRestoreFinish.requireComplete(", migration)
+
+    def test_manual_archive_delete_is_single_scoped_explicit_action(self):
+        hub = (JAVA / "KnowledgeHubActivity.java").read_text()
+        export = (JAVA / "KnowledgeDailyBackupExport.java").read_text()
+        dialog = hub.split("private void prepareDailyArchiveDeletion(", 1)[1].split("private void clearDailyArchive()", 1)[0]
+        self.assertLess(dialog.index("KnowledgeDailyBackupExport.seal("), dialog.index(".setPositiveButton("))
+        self.assertLess(dialog.index(".setPositiveButton("), dialog.index("KnowledgeDailyBackupExport.delete("))
+        self.assertIn("KnowledgeWorkspaceOperations.LOCK", dialog)
+        self.assertIn("dailyExportCurrent(scan, epoch)", dialog)
+        self.assertIn("showDailyArchives()", dialog)
+        delete = export.split("static void delete(", 1)[1].split("private static byte[] stream(", 1)[0]
+        self.assertLess(delete.index("MessageDigest.isEqual(seal.sha"), delete.index("file.delete()"))
+        self.assertLess(delete.rindex("check(access)"), delete.index("file.delete()"))
+        self.assertEqual(1, delete.count("file.delete()"))
+        for lang in ("values", "values-ru"):
+            strings = (ROOT / "res" / lang / "knowledge_daily_restore_strings.xml").read_text()
+            for name in ("knowledge_daily_archive_delete", "knowledge_daily_archive_delete_confirm", "knowledge_daily_archive_deleted"):
+                self.assertIn('name="' + name + '"', strings)

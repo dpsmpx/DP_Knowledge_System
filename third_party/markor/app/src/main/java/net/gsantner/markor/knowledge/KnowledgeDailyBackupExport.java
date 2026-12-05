@@ -119,6 +119,19 @@ final class KnowledgeDailyBackupExport {
         resolve(base, root, seal.item, access);
     }
 
+    /** Explicit single-copy deletion; never touches a different root, generation,
+     * partial, schedule, journal or provider document. Seal must precede approval. */
+    static void delete(File base, File root, Seal seal, KnowledgeWorkspaceOperations.Access access)
+            throws IOException {
+        if (seal == null) throw new IOException("Backup deletion approval unavailable");
+        File file = resolve(base, root, seal.item, access);
+        if (!MessageDigest.isEqual(seal.sha, stream(file, seal.item.bytes, null, access)))
+            throw new IOException("Backup changed after approval");
+        file = resolve(base, root, seal.item, access);
+        check(access);
+        if (!file.delete()) throw new IOException("Backup deletion failed");
+    }
+
     private static byte[] stream(File file, long length, OutputStream output,
                                  KnowledgeWorkspaceOperations.Access access) throws IOException {
         final MessageDigest digest;

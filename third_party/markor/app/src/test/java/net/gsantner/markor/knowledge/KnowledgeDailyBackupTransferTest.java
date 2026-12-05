@@ -105,6 +105,47 @@ public class KnowledgeDailyBackupTransferTest {
         }
     }
 
+    @Test public void manualDeleteRequiresExactScopeSealAndLiveAccess() throws Exception {
+        File root = temp.newFolder(), other = temp.newFolder(), base = temp.newFolder();
+        String key = KnowledgeWorkspaceRoute.rootKey(root), foreignKey = KnowledgeWorkspaceRoute.rootKey(other);
+        File first = new File(new File(new File(base, KnowledgeDailyBackupFiles.DIRECTORY), key), UUID.randomUUID().toString());
+        File second = new File(first.getParentFile(), UUID.randomUUID().toString());
+        File foreign = new File(new File(new File(base, KnowledgeDailyBackupFiles.DIRECTORY), foreignKey), UUID.randomUUID().toString());
+        assertTrue(first.mkdirs()); assertTrue(second.mkdirs()); assertTrue(foreign.mkdirs());
+        String name = "DPKS_daily_1796400000000_" + UUID.randomUUID() + ".dpksb";
+        byte[] bytes = {1, 2, 3, 4};
+        for (File dir : new File[]{first, second, foreign}) Files.write(new File(dir, name).toPath(), bytes);
+        File partial = new File(first, "dpks-copy-stale.partial");
+        Files.write(partial.toPath(), bytes);
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            List<KnowledgeDailyBackupExport.Item> items = KnowledgeDailyBackupExport.list(base, root, () -> true);
+            assertEquals(2, items.size());
+            KnowledgeDailyBackupExport.Item item = items.get(0);
+            KnowledgeDailyBackupExport.Seal seal = KnowledgeDailyBackupExport.seal(base, root, item, () -> true);
+            File selected = new File(new File(first.getParentFile(), item.generation), item.name);
+            File sibling = new File(selected.getParentFile().equals(first) ? second : first, name);
+            try { KnowledgeDailyBackupExport.delete(base, other, seal, () -> true); fail("Foreign deletion"); }
+            catch (IOException expected) { assertTrue(selected.isFile()); }
+            try { KnowledgeDailyBackupExport.delete(base, root, seal, () -> false); fail("Revoked deletion"); }
+            catch (IOException expected) { assertTrue(selected.isFile()); }
+            Files.write(selected.toPath(), new byte[]{1, 2, 3, 5});
+            Files.setLastModifiedTime(selected.toPath(), FileTime.fromMillis(item.modified));
+            try { KnowledgeDailyBackupExport.delete(base, root, seal, () -> true); fail("Stale deletion"); }
+            catch (IOException expected) { assertTrue(selected.isFile()); }
+            KnowledgeDailyBackupExport.Item current = KnowledgeDailyBackupExport.list(base, root, () -> true)
+                    .stream().filter(i -> i.generation.equals(item.generation)).findFirst().get();
+            KnowledgeDailyBackupExport.Seal fresh = KnowledgeDailyBackupExport.seal(base, root, current, () -> true);
+            KnowledgeDailyBackupExport.delete(base, root, fresh, () -> true);
+            assertFalse(selected.exists());
+            assertTrue(sibling.isFile());
+            assertTrue(new File(foreign, name).isFile());
+            assertTrue(partial.isFile());
+            assertEquals(1, KnowledgeDailyBackupExport.list(base, root, () -> true).size());
+            try { KnowledgeDailyBackupExport.delete(base, root, fresh, () -> true); fail("Expired deletion"); }
+            catch (IOException expected) { assertTrue(sibling.isFile()); }
+        }
+    }
+
     private static class Destination implements KnowledgeJournalExportWriter.Destination {
         final ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         boolean opened, corrupt;

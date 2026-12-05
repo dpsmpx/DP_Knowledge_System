@@ -2220,6 +2220,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_daily_archive_export)
                 .setMessage(R.string.knowledge_daily_archive_export_confirm)
                 .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_daily_archive_delete,
+                        (d, w) -> prepareDailyArchiveDeletion(item, scan, epoch))
                 .setPositiveButton(R.string.knowledge_daily_archive_export, (d, w) -> {
                     if (!dailyExportCurrent(scan, epoch)) return;
                     worker.submit(() -> {
@@ -2248,6 +2250,46 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
                     });
                 }));
+    }
+
+    private void prepareDailyArchiveDeletion(final KnowledgeDailyBackupExport.Item item,
+                                             final int scan, final int epoch) {
+        if (!dailyExportCurrent(scan, epoch)) return;
+        worker.submit(() -> {
+            try {
+                final KnowledgeDailyBackupExport.Seal seal;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    seal = KnowledgeDailyBackupExport.seal(getNoBackupFilesDir(), boundNotebookRoot,
+                            item, () -> dailyExportCurrent(scan, epoch));
+                }
+                runOnUiThread(() -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_daily_archive_delete)
+                            .setMessage(getString(R.string.knowledge_daily_archive_delete_confirm, item.name))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_daily_archive_delete, (d, w) -> {
+                                if (!dailyExportCurrent(scan, epoch)) return;
+                                worker.submit(() -> {
+                                    try {
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            KnowledgeDailyBackupExport.delete(getNoBackupFilesDir(),
+                                                    boundNotebookRoot, seal,
+                                                    () -> dailyExportCurrent(scan, epoch));
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (!dailyExportCurrent(scan, epoch)) return;
+                                            status.setText(R.string.knowledge_daily_archive_deleted);
+                                            Toast.makeText(this, R.string.knowledge_daily_archive_deleted,
+                                                    Toast.LENGTH_SHORT).show();
+                                            showDailyArchives();
+                                        });
+                                    } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+                                });
+                            }));
+                });
+            } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+        });
     }
 
     private void clearDailyArchive() {

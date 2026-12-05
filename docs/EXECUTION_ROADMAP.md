@@ -398,3 +398,20 @@ journal bytes, not a replay claim), stale/corrupt SAF copy and root
 isolation. CI pending; actual Android SAF/restore/device NOT RUN.
 Next: notes-only restore and archive lifecycle/manual deletion, then 01d
 peer pairing and merge; no endless rework of existing v2 importer.
+
+### BACKUP-SCOPE-01c retained archive management — 05.12.2026
+
+Journal-bearing transfer HEAD 510dc14: Python 47537777559 / Android
+47537777578 SUCCESS. Add explicit single-file local deletion to the
+existing archive list: selected ciphertext SHA/length/mtime sealed before
+confirmation, exact filename and irreversible deletion warning, repeat
+scope/access/epoch and hash checks under workspace monitor before unlink.
+Refresh inventory after success; no automatic deletion across grants,
+no journal, external SAF, schedule or settings changes. Last-success
+status remains historical rather than asserting a retained copy exists.
+JVM regression covers foreign scope, revoked access, same-size stale
+ciphertext, another generation, partial and expired seal; static UI and
+RU/EN resource regression. New CI pending; device NOT RUN. Notes-only
+restore remains open and must use a separate authenticated note install
+route without fabricating a journal or accepting settings. Peer pairing
+and merge remain 01d; no main merge or release.
