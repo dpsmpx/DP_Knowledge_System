@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 
-/** Ephemeral manual label collection and separate fit/evaluation. No persistent data or production provider. */
+/** Manual labels and separate fit/evaluation; explicit encrypted checkpoint only. */
 final class KnowledgePersonalizationDialog {
     private final KnowledgeHubActivity activity;
     private final File notebook;
@@ -50,7 +50,10 @@ final class KnowledgePersonalizationDialog {
         for (KnowledgePersonalizationModel.Example row: labels) if(row.relevant) positive++;
         final String[] items={s(R.string.knowledge_personalization_add),s(R.string.knowledge_personalization_train),
                 s(R.string.knowledge_personalization_compare),s(R.string.knowledge_personalization_undo),
-                s(R.string.knowledge_personalization_reset)};
+                s(R.string.knowledge_personalization_reset),
+                s(R.string.knowledge_personalization_checkpoint_save),
+                s(R.string.knowledge_personalization_checkpoint_load),
+                s(R.string.knowledge_personalization_checkpoint_delete)};
         session.builder().setTitle(activity.getString(R.string.knowledge_personalization_summary,
                 labels.size(),KnowledgePersonalizationModel.MAX_LABELS,positive))
                 .setItems(items,(d,w)->{
@@ -64,6 +67,9 @@ final class KnowledgePersonalizationDialog {
                                 .setNegativeButton(android.R.string.cancel,(x,y)->home())
                                 .setPositiveButton(R.string.knowledge_personalization_reset,(x,y)->{
                                     labels.clear();model=null;home();}).show(); break;
+                        case 5: saveCheckpoint(); break;
+                        case 6: loadCheckpoint(); break;
+                        case 7: deleteCheckpoint(); break;
                     }
                 }).setNegativeButton(android.R.string.cancel,(d,w)->{labels.clear();model=null;session.close();})
                 .setOnCancelListener(d->{labels.clear();model=null;session.close();}).show();
@@ -149,6 +155,52 @@ final class KnowledgePersonalizationDialog {
             session.builder(this::home).setTitle(R.string.knowledge_personalization_compare).setMessage(result)
                     .setPositiveButton(android.R.string.ok,(d,w)->home()).show();
         },R.string.knowledge_personalization_failed);
+    }
+
+    private void saveCheckpoint() {
+        final List<KnowledgePersonalizationModel.Example> snapshot=new ArrayList<>(labels);
+        final KnowledgePersonalizationModel.Model fitted=model;
+        session.builder(this::home).setMessage(R.string.knowledge_personalization_checkpoint_save_confirm)
+                .setNegativeButton(android.R.string.cancel,(d,w)->home())
+                .setPositiveButton(R.string.knowledge_personalization_checkpoint_save,(d,w)->
+                        async(()->session.runWorkspace(session.workspace(),path->
+                                KnowledgePersonalizationStore.save(activity,
+                                        KnowledgeWorkspaceRoute.rootKey(notebook),snapshot,fitted,this::live)),
+                                version->checkpointResult(R.string.knowledge_personalization_checkpoint_saved,version),
+                                R.string.knowledge_personalization_checkpoint_failed)).show();
+    }
+
+    private void loadCheckpoint() {
+        session.builder(this::home).setMessage(R.string.knowledge_personalization_checkpoint_load_confirm)
+                .setNegativeButton(android.R.string.cancel,(d,w)->home())
+                .setPositiveButton(R.string.knowledge_personalization_checkpoint_load,(d,w)->
+                        async(()->session.runWorkspace(session.workspace(),path->
+                                KnowledgePersonalizationStore.load(activity,
+                                        KnowledgeWorkspaceRoute.rootKey(notebook),this::live)),
+                                checkpoint->{
+                                    labels.clear();labels.addAll(checkpoint.labels);
+                                    model=checkpoint.model;
+                                    checkpointResult(R.string.knowledge_personalization_checkpoint_loaded,checkpoint.version);
+                                },R.string.knowledge_personalization_checkpoint_failed)).show();
+    }
+
+    private void deleteCheckpoint() {
+        session.builder(this::home).setMessage(R.string.knowledge_personalization_checkpoint_delete_confirm)
+                .setNegativeButton(android.R.string.cancel,(d,w)->home())
+                .setPositiveButton(R.string.knowledge_personalization_checkpoint_delete,(d,w)->
+                        async(()->session.runWorkspace(session.workspace(),path->{
+                            KnowledgePersonalizationStore.delete(activity,
+                                    KnowledgeWorkspaceRoute.rootKey(notebook),this::live);
+                            return true;
+                        }),ignored->{
+                            labels.clear();model=null;
+                            message(R.string.knowledge_personalization_checkpoint_deleted);home();
+                        },R.string.knowledge_personalization_checkpoint_failed)).show();
+    }
+
+    private void checkpointResult(int id,String version) {
+        session.builder(this::home).setMessage(s(id)+"\n\nSHA-256: "+version)
+                .setPositiveButton(android.R.string.ok,(d,w)->home()).show();
     }
 
     private interface Task<T>{T run()throws Exception;}

@@ -532,7 +532,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
         # Two retrieval paths, remote embedding upload, local E5 indexing,
         # and the same post-consent send gate. Neither path trusts stale files.
-        self.assertEqual(4, hub.count("index.matchesIndexedEvidenceSource("))
+        # M6 has its own manually labelled, sealed retrieval route.
+        personal = hub.split("static final class PersonalizationCandidate", 1)[1].split(
+            "private void prepareLlmEvidence(", 1)[0]
+        self.assertEqual(1, personal.count("index.matchesIndexedEvidenceSource("))
+        self.assertIn("consentEvidenceStillCurrent(Collections.singletonList(candidate.seal), generation)", personal)
+        self.assertEqual(4, hub.replace(personal, "", 1).count("index.matchesIndexedEvidenceSource("))
         # Registered policy review also reads raw bytes, but does not use
         # the indexed-evidence retrieval path. Check its independent seal
         # separately rather than conflating the two contracts.
@@ -540,7 +545,8 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         self.assertIn("final SelectedSource source = readSelectedSource(path)", policy)
         self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, path, source.text)", policy)
         self.assertIn('put("sha256", sha256Hex(source.bytes))', policy)
-        self.assertEqual(4, hub.replace(policy, "", 1).count(
+        self.assertEqual(1, personal.count("final SelectedSource source = readSelectedSource("))
+        self.assertEqual(4, hub.replace(policy, "", 1).replace(personal, "", 1).count(
             "final SelectedSource source = readSelectedSource("))
         self.assertIn("embeddingSourceUnchanged(note,", hub)
         self.assertIn("currentBytes.length != size", index)
@@ -628,7 +634,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         evidence = (folder / "KnowledgeLlmEvidence.java").read_text()
         qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
-        self.assertEqual(2, hub.count("new KnowledgeLlmEvidence.ConsentSeal("))
+        personal = hub.split("static final class PersonalizationCandidate", 1)[1].split(
+            "private void prepareLlmEvidence(", 1)[0]
+        self.assertEqual(1, personal.count("new KnowledgeLlmEvidence.ConsentSeal("))
+        self.assertEqual(2, hub.replace(personal, "", 1).count("new KnowledgeLlmEvidence.ConsentSeal("))
         guard = hub.index("if (!consentEvidenceStillCurrent(seals, generation))")
         network = hub.index("KnowledgeLlmClient.ask(endpoint, model, apiKey,", guard)
         self.assertLess(guard, network)

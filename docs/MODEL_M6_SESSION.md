@@ -39,3 +39,21 @@ versioned train/evaluate/apply/rollback, actual FTS/hybrid baseline,
 more diverse labels, model import/feature identity, and larger grouped
 holdout; no automatic enable, journal writes or decision acceptance.
 M6 remains partial.
+
+## Follow-up: opt-in encrypted checkpoint
+The session-only mode remains the default. Three explicit actions save,
+load or delete a single checkpoint per selected canonical shared vault.
+Save replaces the previous checkpoint; load replaces session labels/model
+only on success. Delete clears the stored checkpoint and session; ordinary
+session reset does not delete storage. The codec saves hashes, numerical
+features, labels and optional weights, not raw query/path/excerpt. Version
+is the SHA-256 of the exact plaintext schema-v1 payload (including fit
+time), not a security proof or readiness flag. Device-local AES-256-GCM
+AndroidKeyStore key, root-specific AAD, AtomicFile, bounded reads.
+No automatic backup or portability; uninstall/key loss can make it
+unrecoverable. Restored labels are historical snapshots, not fresh
+source verification. No guarantee of physical secure erasure or
+anti-rollback against privileged filesystem access. The model may be
+compared independently but cannot be applied to search. Multi-version
+history, portable migration, rollback/application and real device
+keystore/restart/lock tests remain open. No automatic training.

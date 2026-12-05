@@ -2,6 +2,12 @@
 package net.gsantner.markor.knowledge;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.security.MessageDigest;
+import java.util.Arrays;
 import java.io.InterruptedIOException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -13,10 +19,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 
-/** M6 v1: bounded session-only binary excerpt relevance, no journal authority. */
+/** M6 v1: bounded binary excerpt relevance, no journal authority. */
 final class KnowledgePersonalizationModel {
     static final int MAX_LABELS = 96, DIMENSIONS = 4;
     private static final int EPOCHS = 200;
+    static final int MAX_CHECKPOINT_BYTES = 32_768;
+    private static final int CHECKPOINT_MAGIC = 0x44504d36, CHECKPOINT_SCHEMA = 1;
     private KnowledgePersonalizationModel() { }
 
     static String normalize(String text) {
@@ -135,6 +143,120 @@ final class KnowledgePersonalizationModel {
             trainMillis = millis;
         }
         double score(Example row) { return sigmoid(linear(weights, row.x)); }
+    }
+
+    /** Local checkpoint codec. Only hashes, numeric features, labels and model
+     * weights; no raw queries, paths or excerpts. Authenticated by the store.
+     * A restored model is tied to exactly the ordered dataset and fixed schema. */
+    static final class Checkpoint {
+        final List<Example> labels;
+        final Model model;
+        final String version;
+        private Checkpoint(List<Example> labels, Model model, String version) {
+            this.labels = Collections.unmodifiableList(new ArrayList<>(labels));
+            this.model = model; this.version = version;
+        }
+    }
+
+    private static boolean sha(String value) {
+        return value != null && value.matches("[0-9a-f]{64}");
+    }
+
+    private static void validateRows(List<Example> labels) throws IOException {
+        if (labels == null || labels.size() > MAX_LABELS) throw new IOException("Invalid checkpoint count");
+        final Set<String> pairs = new HashSet<>();
+        for (Example row : labels) {
+            if (row == null || !sha(row.queryId) || !sha(row.sourceId) || !sha(row.sourceDigest)
+                    || !pairs.add(row.queryId + row.sourceId)) throw new IOException("Invalid checkpoint label");
+        }
+    }
+
+    private static void writeRows(DataOutputStream out, List<Example> labels) throws IOException {
+        validateRows(labels);
+        out.writeInt(labels.size());
+        for (Example row : labels) {
+            out.writeUTF(row.queryId); out.writeUTF(row.sourceId); out.writeUTF(row.sourceDigest);
+            for (double value : row.x) out.writeDouble(value);
+            out.writeBoolean(row.relevant);
+        }
+    }
+
+    private static byte[] rowDigest(List<Example> labels) throws Exception {
+        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(buffer)) { writeRows(out, labels); }
+        byte[] raw = buffer.toByteArray();
+        try { return MessageDigest.getInstance("SHA-256").digest(raw); }
+        finally { Arrays.fill(raw, (byte)0); }
+    }
+
+    private static boolean sameRows(List<Example> a, List<Example> b) throws Exception {
+        return MessageDigest.isEqual(rowDigest(a), rowDigest(b));
+    }
+
+    static byte[] encodeCheckpoint(List<Example> labels, Model model) throws Exception {
+        validateRows(labels);
+        final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(buffer)) {
+            out.writeInt(CHECKPOINT_MAGIC); out.writeInt(CHECKPOINT_SCHEMA);
+            writeRows(out, labels);
+            out.writeBoolean(model != null);
+            if (model != null) {
+                final Split expected = split(labels);
+                if (!sameRows(expected.train, model.split.train)
+                        || !sameRows(expected.validation, model.split.validation))
+                    throw new IOException("Model does not match checkpoint labels");
+                for (double weight : model.weights) out.writeDouble(weight);
+                out.writeLong(model.trainMillis);
+            }
+        }
+        byte[] bytes = buffer.toByteArray();
+        if (bytes.length > MAX_CHECKPOINT_BYTES) throw new IOException("Checkpoint too large");
+        return bytes;
+    }
+
+    static Checkpoint decodeCheckpoint(byte[] bytes) throws Exception {
+        if (bytes == null || bytes.length < 13 || bytes.length > MAX_CHECKPOINT_BYTES)
+            throw new IOException("Invalid checkpoint length");
+        try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            if (in.readInt() != CHECKPOINT_MAGIC || in.readInt() != CHECKPOINT_SCHEMA)
+                throw new IOException("Unsupported checkpoint schema");
+            final int count = in.readInt();
+            if (count < 0 || count > MAX_LABELS) throw new IOException("Invalid label count");
+            final List<Example> labels = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                final String q = in.readUTF(), s = in.readUTF(), d = in.readUTF();
+                final double[] vector = new double[DIMENSIONS];
+                for (int k = 0; k < vector.length; k++) vector[k] = in.readDouble();
+                int label = in.readUnsignedByte();
+                if (label > 1) throw new IOException("Invalid label value");
+                labels.add(new Example(q,s,d,vector,label == 1));
+            }
+            validateRows(labels);
+            final int present = in.readUnsignedByte();
+            if (present > 1) throw new IOException("Invalid model flag");
+            Model model = null;
+            if (present == 1) {
+                final Split partition = split(labels);
+                final double[] weights = new double[DIMENSIONS+1];
+                for (int i = 0; i < weights.length; i++) {
+                    weights[i] = in.readDouble();
+                    if (!Double.isFinite(weights[i]) || Math.abs(weights[i]) > 100)
+                        throw new IOException("Invalid model coefficient");
+                }
+                final long elapsed = in.readLong();
+                if (elapsed < 0 || elapsed > 600_000L) throw new IOException("Invalid fit time");
+                model = new Model(weights, partition, elapsed);
+            }
+            if (in.read() != -1) throw new IOException("Trailing checkpoint bytes");
+            final StringBuilder version = new StringBuilder(64);
+            for (byte b : MessageDigest.getInstance("SHA-256").digest(bytes)) {
+                version.append(Character.forDigit((b >>> 4) & 15,16));
+                version.append(Character.forDigit(b & 15,16));
+            }
+            return new Checkpoint(labels,model,version.toString());
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid checkpoint feature",invalid);
+        }
     }
 
     private static void check(BooleanSupplier access) throws InterruptedIOException {

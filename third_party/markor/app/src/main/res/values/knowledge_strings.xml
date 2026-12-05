@@ -1343,7 +1343,7 @@
     <string name="knowledge_models_rerank_regressed">Warning: at least one aggregate metric decreased. No provider activated.</string>
     <string name="knowledge_models_rerank_not_regressed">No aggregate metric decreased on this small fixture. This does not authorize enabling reranking.</string>
     <string name="knowledge_personalization">Personal relevance training</string>
-    <string name="knowledge_personalization_intro">Optional experiment for shared Markdown only. You label exact excerpts as relevant or not relevant to your question. Your labels authorize training in this session only. No journal decisions, network, files, automatic ranking or persistence. Closing the session or leaving the screen discards the data.</string>
+    <string name="knowledge_personalization_intro">Optional experiment for shared Markdown only. You label exact excerpts as relevant or not relevant to your question. Your labels authorize training in this session only. No journal decisions, network or automatic ranking. Session data is discarded on leaving unless you explicitly save an encrypted checkpoint.</string>
     <string name="knowledge_personalization_unavailable">Available only for an unlocked shared notebook.</string>
     <string name="knowledge_personalization_start">Start session</string>
     <string name="knowledge_personalization_summary">Labels: %1$d / %2$d · relevant: %3$d\nTraining and comparison are separate; no model is applied to search.</string>
@@ -1352,7 +1352,7 @@
     <string name="knowledge_personalization_compare">Compare held-out results</string>
     <string name="knowledge_personalization_undo">Remove last label</string>
     <string name="knowledge_personalization_reset">Clear session data</string>
-    <string name="knowledge_personalization_reset_confirm">Remove all labels and the temporary model?</string>
+    <string name="knowledge_personalization_reset_confirm">Remove all session labels and the temporary model? The saved checkpoint is unchanged; delete it separately.</string>
     <string name="knowledge_personalization_query">Enter a search question</string>
     <string name="knowledge_personalization_candidate">Excerpt %1$d of %2$d · lexical rank %3$d</string>
     <string name="knowledge_personalization_relevant">Relevant</string>
@@ -1369,4 +1369,14 @@
     <string name="knowledge_personalization_regressed">Warning: F1 or balanced accuracy decreased. Keep standard search.</string>
     <string name="knowledge_personalization_not_regressed">No decrease in these two metrics on this holdout. Search still unchanged.</string>
     <string name="knowledge_personalization_failed">Operation refused or cancelled. No model applied.</string>
+    <string name="knowledge_personalization_checkpoint_save">Save encrypted checkpoint</string>
+    <string name="knowledge_personalization_checkpoint_load">Load saved checkpoint</string>
+    <string name="knowledge_personalization_checkpoint_delete">Delete saved checkpoint</string>
+    <string name="knowledge_personalization_checkpoint_save_confirm">Save the current labels and optional model encrypted on this device, replacing the previous checkpoint for this notebook? Only identity hashes, numeric features, labels and coefficients are saved. No raw text, paths, cloud, backup or production activation. Saved labels are historical snapshots.</string>
+    <string name="knowledge_personalization_checkpoint_load_confirm">Replace the current session labels and model with the saved historical checkpoint? Unsaved session data will be lost after successful loading. No automatic application to search.</string>
+    <string name="knowledge_personalization_checkpoint_delete_confirm">Delete the saved checkpoint for this notebook and clear current session labels/model? This cannot be undone inside the app. It is not a guarantee of physical secure erasure.</string>
+    <string name="knowledge_personalization_checkpoint_saved">Encrypted checkpoint saved. Replacing it removes the previous version from the app. Search unchanged.</string>
+    <string name="knowledge_personalization_checkpoint_loaded">Historical checkpoint loaded. Compare separately; search unchanged.</string>
+    <string name="knowledge_personalization_checkpoint_deleted">Saved checkpoint and session data cleared.</string>
+    <string name="knowledge_personalization_checkpoint_failed">Checkpoint missing, inaccessible, invalid or operation cancelled. No automatic recovery or search activation.</string>
 </resources>

@@ -772,3 +772,10 @@ from verified shared-vault excerpts and separate real Java logistic fit
 and evaluation. No persistent training, model activation, imported model,
 or automatic conversion of journal decisions. The first experiment
 uses only manual labels and four lexical features; not a completed M6.
+
+## M6 encrypted local checkpoint
+Explicit per-vault save/load/delete of one historical labelled dataset
+and optional fitted model in no-backup private storage, AES-GCM with
+AndroidKeyStore and root AAD. Schema v1 and content SHA identity.
+See MODEL_M6_SESSION.md. No silent persistence, portable export, model
+activation or multi-version rollback; native/device gates remain open.

@@ -802,3 +802,20 @@ ordinary Java object lifetime, not guaranteed memory zeroization.
 RU/EN and JVM/static tests; physical QA NOT RUN. M6 partial; persistence,
 versioned application/rollback, additional classes, embeddings and full
 benchmark remain open. No main merge or release.
+
+### M6 encrypted local checkpoint and source-seal CI correction
+HEAD c48ae43: Android 47568155173 SUCCESS; Python 47568155157 868/870,
+two stale global count assertions after additional M6 source/seal checks.
+Scope existing assertions to original paths and assert M6 independently.
+Explicit save/load/delete of one per-root, device-local AES-256-GCM
+AndroidKeyStore checkpoint, atomic publication, root-bound AAD, bounded
+versioned codec, only identity digests, numeric features, labels and
+optional logistic coefficients; exact dataset/partition identity checked
+before saving fitted model, strict decode, historical version digest.
+Separate consent on replacement, restoration and deletion; clear session
+does not implicitly delete saved state. No automatic loading, training,
+application, backup, raw text, private-vault access, or journal changes.
+Restore historical snapshots, not fresh source revalidation. No cross-device
+migration, multi-version history or production rollback/application yet.
+JVM/static regressions; physical keystore/restart/SAF/device QA NOT RUN.
+M6 remains partial. No main merge or release.

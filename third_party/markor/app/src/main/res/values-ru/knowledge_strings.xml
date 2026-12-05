@@ -1343,7 +1343,7 @@
     <string name="knowledge_models_rerank_regressed">Предупреждение: хотя бы одна итоговая метрика ухудшилась. Провайдер не активирован.</string>
     <string name="knowledge_models_rerank_not_regressed">На этом малом наборе итоговые метрики не ухудшились. Это не разрешение на включение реранкера.</string>
     <string name="knowledge_personalization">Обучение персональной релевантности</string>
-    <string name="knowledge_personalization_intro">Эксперимент только для открытых Markdown-заметок. Оцените точные выдержки как релевантные или нерелевантные вопросу. Метки разрешают обучение только в этой сессии. Без решений журнала, сети, записи файлов и автоматического ранжирования. При закрытии сессии или уходе с экрана данные теряются.</string>
+    <string name="knowledge_personalization_intro">Эксперимент только для открытых Markdown-заметок. Оцените точные выдержки как релевантные или нерелевантные вопросу. Метки разрешают обучение только в этой сессии. Без решений журнала, сети и автоматического ранжирования. При выходе данные теряются, если отдельно не сохранить зашифрованную точку.</string>
     <string name="knowledge_personalization_unavailable">Доступно только для разблокированного открытого блокнота.</string>
     <string name="knowledge_personalization_start">Начать сессию</string>
     <string name="knowledge_personalization_summary">Метки: %1$d / %2$d · релевантных: %3$d\nОбучение и сравнение разделены; модель не применяется к поиску.</string>
@@ -1352,7 +1352,7 @@
     <string name="knowledge_personalization_compare">Сравнить на отложенных примерах</string>
     <string name="knowledge_personalization_undo">Удалить последнюю метку</string>
     <string name="knowledge_personalization_reset">Очистить данные сессии</string>
-    <string name="knowledge_personalization_reset_confirm">Удалить все метки и временную модель?</string>
+    <string name="knowledge_personalization_reset_confirm">Удалить все метки сессии и временную модель? Сохранённая точка не меняется; удалите её отдельно.</string>
     <string name="knowledge_personalization_query">Введите поисковый вопрос</string>
     <string name="knowledge_personalization_candidate">Выдержка %1$d из %2$d · позиция поиска %3$d</string>
     <string name="knowledge_personalization_relevant">Релевантно</string>
@@ -1369,4 +1369,14 @@
     <string name="knowledge_personalization_regressed">Предупреждение: F1 или balanced accuracy ухудшились. Сохраняется стандартный поиск.</string>
     <string name="knowledge_personalization_not_regressed">На этой выборке две метрики не ухудшились. Поиск по-прежнему не изменён.</string>
     <string name="knowledge_personalization_failed">Операция отклонена или отменена. Модель не применена.</string>
+    <string name="knowledge_personalization_checkpoint_save">Сохранить зашифрованную контрольную точку</string>
+    <string name="knowledge_personalization_checkpoint_load">Загрузить сохранённую контрольную точку</string>
+    <string name="knowledge_personalization_checkpoint_delete">Удалить сохранённую контрольную точку</string>
+    <string name="knowledge_personalization_checkpoint_save_confirm">Сохранить текущие метки и модель (если обучена) в зашифрованном виде на этом устройстве, заменив предыдущую точку этого блокнота? Сохраняются хэши идентификаторов, числовые признаки, метки и коэффициенты. Без исходного текста, путей, облака, бэкапа или включения в поиск. Метки отражают прошлые снимки.</string>
+    <string name="knowledge_personalization_checkpoint_load_confirm">Заменить текущие метки и модель сохранённой исторической точкой? Несохранённые данные потеряются после успешной загрузки. Поиск автоматически не изменяется.</string>
+    <string name="knowledge_personalization_checkpoint_delete_confirm">Удалить сохранённую точку этого блокнота и очистить текущие метки и модель? Отменить в приложении нельзя. Это не гарантия физического безопасного стирания.</string>
+    <string name="knowledge_personalization_checkpoint_saved">Зашифрованная точка сохранена. Замена удаляет прежнюю версию из приложения. Поиск не изменён.</string>
+    <string name="knowledge_personalization_checkpoint_loaded">Историческая точка загружена. Выполните отдельное сравнение; поиск не изменён.</string>
+    <string name="knowledge_personalization_checkpoint_deleted">Сохранённая точка и данные сессии очищены.</string>
+    <string name="knowledge_personalization_checkpoint_failed">Точка отсутствует, недоступна, повреждена или операция отменена. Без автоматического восстановления или включения в поиск.</string>
 </resources>
