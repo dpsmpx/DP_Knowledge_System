@@ -62,3 +62,18 @@ one-time training. These are exploratory synthetic measurements;
 small-corpus success is not a production acceptance criterion.
 Actual device and real E5 run NOT RUN. M5 and larger scale comparison
 remain outstanding.
+
+## M5 paired neural route
+Installed approved reranker → M7 neural ranking comparison. Separate
+isolated synthetic FTS12 index, same corpus/queries as E5 report,
+independent synthetic M6 training. All three methods use exactly
+the same byte-verified FTS12 shortlist per query. Worker receives
+only numeric fixed fixture IDs, reconstructs bounded prompts, runs
+one model load, up to 168 pairs, 900s watchdog, foreground cancel.
+No arbitrary text, no weights downloaded by benchmark. Reports
+Recall/Precision/MRR/nDCG@5, no-gold counts, paired wins/ties/losses,
+candidate recall ceiling, M5 load/M6 fit, score kind and corpus/
+weight hashes. M5 timing is FTS verification plus native pair times
+and ranking, not full wall-clock/Binder latency. Separate E5/RRF
+report uses same corpus but different candidate sets. No real-weight
+measurements yet. Not an activation gate.

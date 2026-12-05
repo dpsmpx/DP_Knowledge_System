@@ -1399,4 +1399,10 @@
     <string name="knowledge_models_comparative_m6">M6 synthetic fit: %1$d train / %2$d validation · %3$d ms\nInternal validation F1: %4$.3f → %5$.3f\nFTS12 candidate recall ceiling: %6$.3f\nExternal nDCG wins/ties/losses: %7$d/%8$d/%9$d</string>
     <string name="knowledge_models_comparative_m6_regressed">M6 regression on internal validation or paired retrieval. No activation.</string>
     <string name="knowledge_models_comparative_m6_not_regressed">No measured M6 regression on these small synthetic fixtures. Not production acceptance.</string>
+    <string name="knowledge_models_comparative_neural">M7 neural ranking comparison</string>
+    <string name="knowledge_models_comparative_neural_warning">Run FTS12, synthetic M6 and local M5 on identical candidates from the fixed M7 corpus. Up to 168 pairs, one model load, worker deadline 15 minutes. Keep app in foreground; cancellation available. No personal data, network or search activation. E5/RRF is a separate benchmark.</string>
+    <string name="knowledge_models_comparative_neural_running">Running M7 neural ranking comparison…</string>
+    <string name="knowledge_models_comparative_neural_summary">Pairs: %1$d · M5 load: %2$d ms · M6 fit: %3$d ms\nCandidate recall ceiling: %4$.3f\nnDCG wins/ties/losses: M5 %5$d/%6$d/%7$d; M6 %8$d/%9$d/%10$d\nLatency sums FTS verification and scoring, excludes model loading and Binder overhead. Synthetic only.</string>
+    <string name="knowledge_models_comparative_neural_regressed">M5 regression on this fixture. No activation.</string>
+    <string name="knowledge_models_comparative_neural_not_regressed">No aggregate M5 regression on this small fixture. Not production acceptance.</string>
 </resources>

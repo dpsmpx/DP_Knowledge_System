@@ -128,10 +128,11 @@ Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_generate(
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_scorePairs(
         JNIEnv* env, jclass, jint descriptor, jobjectArray prompt_arrays) {
-    constexpr int kPairs = 16;
+    constexpr int kMaxPairs = 168;
     try {
-        if (descriptor < 0 || !prompt_arrays || env->GetArrayLength(prompt_arrays) != kPairs)
-            return nullptr;
+        if (descriptor < 0 || !prompt_arrays) return nullptr;
+        const int kPairs = env->GetArrayLength(prompt_arrays);
+        if (kPairs < 1 || kPairs > kMaxPairs) return nullptr;
         const int duplicate = dup(descriptor);
         if (duplicate < 0) return nullptr;
         FILE* file = fdopen(duplicate, "rb");

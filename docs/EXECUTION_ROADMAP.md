@@ -906,3 +906,17 @@ model/corpus/prompt identity and score parity on common sigmoid scale
 with explicit tolerance; no automatic acceptance. JVM/Python regression
 tests. No real reference scores/device run. Same-corpus FTS/E5/M5
 integration and M8 still pending. No main merge or release.
+
+### M7 actual FTS12/M5/M6 paired neural experiment
+HEAD 2f1939f Python 47575969157 and Android 47575969154 SUCCESS;
+experimental APK artifact 15955584019 published. Separate opt-in M7
+neural report on same 24-note/14-query corpus, actual byte-verified
+FTS12, independent synthetic M6 fit and M5 reranking of exact shortlist.
+Only numeric fixed pair IDs cross Binder; worker reconstructs prompts,
+checks range, uniqueness, per-query cap and order; one model load,
+up to 168 pairs, comparative-only 900s watchdog, legacy 16-pair gate
+unchanged. Metrics@5, paired wins/ties/losses, ceiling, timings and
+corpus/weight IDs; no production provider. E5/RRF remains separate
+same-corpus run (not matched candidate comparison with M5).
+Native compile/packaging new revision and real weights/device pending.
+JVM/static regression tests; no main merge or release.

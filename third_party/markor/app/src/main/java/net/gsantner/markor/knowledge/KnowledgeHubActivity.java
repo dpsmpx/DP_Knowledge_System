@@ -1080,6 +1080,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     /** Explicit real-weight retrieval quality test, separate from the four-vector smoke. */
     /** Experimental real-weight generation; only built-in synthetic sources. */
     private void runLocalGenerationFixture(final KnowledgeModelFiles.Entry entry, final int fixture) {
+        if (fixture == KnowledgeComparativeNeural.REQUEST_FIXTURE) {
+            runComparativeNeuralBenchmark(entry);
+            return;
+        }
         if (fixture == KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE) {
             runLocalRerankBenchmark(entry);
             return;
@@ -1128,6 +1132,55 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     /** Separate opt-in M5 experiment; never changes the active search provider. */
+    private void runComparativeNeuralBenchmark(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeLocalGenerationClient.available()
+                || !KnowledgeLocalRerankBenchmark.approved(entry)) return;
+        modelImportActive = true; localGenerationActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_comparative_neural_running);
+        runningModelImport = modelWorker.submit(() -> {
+            try {
+                final KnowledgeComparativeRetrievalRunner.NeuralReport report =
+                        KnowledgeComparativeRetrievalRunner.runNeural(this,
+                                ids -> KnowledgeLocalGenerationClient.runComparativeRerank(this,modelFiles,entry,ids),
+                                () -> modelGeneration.get() == operation);
+                final String summary = comparativeMetrics("FTS4 / 12", report.fts)
+                        + "\n\n" + comparativeMetrics("M6 / FTS4 / 12", report.personal)
+                        + "\n\n" + comparativeMetrics("M5 / FTS4 / 12", report.neural)
+                        + "\n\n" + getString(R.string.knowledge_models_comparative_neural_summary,
+                            report.pairs,report.loadMs,report.fitMs,report.m5.candidateRecall,
+                            report.m5.wins,report.m5.ties,report.m5.losses,
+                            report.m6.wins,report.m6.ties,report.m6.losses)
+                        + "\n" + getString(report.m5.regressed ? R.string.knowledge_models_comparative_neural_regressed
+                                : R.string.knowledge_models_comparative_neural_not_regressed)
+                        + "\nScore: " + report.scoreKind + "\nSHA-256: " + entry.sha256
+                        + "\nCorpus SHA-256: " + report.corpusSha + "\nTraining SHA-256: " + report.trainingSha
+                        + "\nAndroid API " + android.os.Build.VERSION.SDK_INT;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive=false;localGenerationActive=false;restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_comparative_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_comparative_neural)
+                            .setMessage(summary).setNeutralButton(R.string.knowledge_models_e5_retrieval_copy,(d,w)->{
+                                if (!modelManagerForeground || isAppAccessLocked() || modelGeneration.get()!=operation) return;
+                                ClipboardManager clipboard=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                                if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("DPKS M7 M5",summary));
+                            }).setPositiveButton(android.R.string.ok,null).show();
+                });
+            }catch(Exception failed){
+                runOnUiThread(() -> {
+                    if(isFinishing()||isDestroyed()||modelGeneration.get()!=operation)return;
+                    modelImportActive=false;localGenerationActive=false;restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_comparative_failed);
+                });
+            }
+        });
+    }
+
     private void runLocalRerankBenchmark(final KnowledgeModelFiles.Entry entry) {
         if (modelImportActive || embeddingActive || localE5Client.get() != null
                 || !modelManagerForeground || isAppAccessLocked()

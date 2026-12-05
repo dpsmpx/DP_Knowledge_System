@@ -81,3 +81,11 @@ match is not production acceptance. Reference report creation from
 desktop inference and actual Android measurements remain pending.
 Native compile succeeded in 47574556532, experimental APK packaging
 failed; corrected in the next candidate, not yet verified.
+
+## M7 same-corpus comparison
+The 16-pair parity fixture remains unchanged. Separate numeric-only
+M7 request evaluates actual FTS12 shortlist on the fixed 24-note/
+14-query corpus with identical M6 and M5 candidates. One model load,
+up to 168 pairs, separate 900s worker deadline. Fixed source text
+reconstructed inside worker. See MODEL_M7_COMPARATIVE.md. No personal
+data, production search or automatic acceptance; physical test pending.

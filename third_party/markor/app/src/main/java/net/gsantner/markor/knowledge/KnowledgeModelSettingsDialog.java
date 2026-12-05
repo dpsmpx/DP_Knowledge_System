@@ -910,6 +910,8 @@ final class KnowledgeModelSettingsDialog {
         if (KnowledgeLocalGenerationClient.available() && KnowledgeLocalRerankBenchmark.approved(entry)) {
             addDetailAction(body, page, entry, R.string.knowledge_models_rerank_experimental,
                     () -> confirmLocalRerank(entry));
+            addDetailAction(body,page,entry,R.string.knowledge_models_comparative_neural,
+                    () -> confirmComparativeNeural(entry));
         }
         addDetailAction(body, page, entry, R.string.knowledge_models_package_help,
                 () -> managedBuilder().setMessage(R.string.knowledge_models_package_import_help)
@@ -935,6 +937,15 @@ final class KnowledgeModelSettingsDialog {
                                     context.getString(R.string.knowledge_models_generation_case_injection)},
                                     (choice, index) -> localGeneration.run(entry, index))
                             .setNegativeButton(android.R.string.cancel, null).show();
+                }).show();
+    }
+
+    private void confirmComparativeNeural(final KnowledgeModelFiles.Entry entry) {
+        managedBuilder().setTitle(R.string.knowledge_models_comparative_neural)
+                .setMessage(R.string.knowledge_models_comparative_neural_warning)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.knowledge_models_comparative_neural,(d,w)->{
+                    if(stillInstalled(entry))localGeneration.run(entry,KnowledgeComparativeNeural.REQUEST_FIXTURE);
                 }).show();
     }
 

@@ -22,7 +22,7 @@ class LocalRerankExperimentTest(unittest.TestCase):
         block = native.split("KnowledgeLocalGenerationService_scorePairs", 1)[1]
         for marker in ('llama_tokenize(vocab, "yes"', 'llama_tokenize(vocab, "no"',
                        "llama_get_logits_ith(context.get(), -1)", "llama_memory_clear(",
-                       "llama_model_load_from_file_ptr", "std::isfinite", "kPairs = 16"):
+                       "llama_model_load_from_file_ptr", "std::isfinite", "kMaxPairs = 168"):
             self.assertIn(marker, block)
         self.assertNotIn("llama_sampler_sample", block)
         for marker in ("lexicalOrder()", "metrics(baseline, GOLD)", "metrics(reranked, GOLD)",

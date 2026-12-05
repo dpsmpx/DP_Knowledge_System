@@ -49,7 +49,8 @@ public final class KnowledgeLocalGenerationService extends Service {
     private boolean handle(final Message request) {
         if (!isolated()) return true;
         if (request.what == KnowledgeLocalGenerationContract.CANCEL) { exit(); return true; }
-        final boolean rerank = request.what == KnowledgeLocalGenerationContract.RUN_RERANK;
+        final boolean comparative = request.what == KnowledgeLocalGenerationContract.RUN_COMPARATIVE_RERANK;
+        final boolean rerank = comparative || request.what == KnowledgeLocalGenerationContract.RUN_RERANK;
         if (!rerank && request.what != KnowledgeLocalGenerationContract.RUN) return true;
         final Messenger recipient = request.replyTo;
         final int id = request.arg1, fixture = request.arg2;
@@ -59,14 +60,17 @@ public final class KnowledgeLocalGenerationService extends Service {
             received = data.getParcelable(KnowledgeLocalGenerationContract.FD);
             final String sha = data.getString(KnowledgeLocalGenerationContract.SHA);
             final long size = data.getLong(KnowledgeLocalGenerationContract.SIZE, -1L);
+            final int[] ids = comparative ? KnowledgeComparativeNeural.validate(
+                    data.getIntArray(KnowledgeLocalGenerationContract.PAIR_IDS)) : null;
             if (recipient == null || id != 1 || received == null
                     || (rerank ? !KnowledgeLocalRerankBenchmark.approved(sha, size)
-                        || fixture != KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE
+                        || fixture != (comparative ? KnowledgeComparativeNeural.REQUEST_FIXTURE : KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE)
                         : !KnowledgeLocalGenerationContract.approved(sha, size)
                         || !KnowledgeLocalGenerationContract.validFixture(fixture))
                     || !started.compareAndSet(false, true)) throw new IOException("Invalid request");
             final ParcelFileDescriptor fd = received;
-            handler.postDelayed(deadline, KnowledgeLocalGenerationContract.WATCHDOG_MS);
+            handler.postDelayed(deadline, comparative ? KnowledgeComparativeNeural.WATCHDOG_MS
+                    : KnowledgeLocalGenerationContract.WATCHDOG_MS);
             executor.execute(() -> {
                 byte[] result = null;
                 try (ParcelFileDescriptor input = fd) {
@@ -78,7 +82,10 @@ public final class KnowledgeLocalGenerationService extends Service {
                     if (memory.lowMemory || memory.availMem < size + KnowledgeLocalGenerationContract.RAM_RESERVE)
                         throw new IOException("Insufficient memory");
                     System.loadLibrary("dpks_llama");
-                    if (rerank) {
+                    if (comparative) {
+                        result = scorePairs(input.getFd(), KnowledgeComparativeNeural.prompts(ids));
+                        KnowledgeComparativeNeural.decode(result, ids.length);
+                    } else if (rerank) {
                         result = scorePairs(input.getFd(), KnowledgeLocalRerankBenchmark.prompts());
                         KnowledgeLocalRerankBenchmark.decode(result);
                     } else {

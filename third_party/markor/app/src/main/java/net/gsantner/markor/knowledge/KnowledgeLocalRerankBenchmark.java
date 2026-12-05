@@ -64,14 +64,18 @@ final class KnowledgeLocalRerankBenchmark {
         int i = 0;
         for (int q = 0; q < QUERIES.length; q++) {
             for (String document : DOCUMENTS[q]) {
-                final String prompt = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n"
-                        + "<Instruct>: Given a web search query, retrieve relevant passages that answer the query"
-                        + "\n<Query>: " + QUERIES[q] + "\n<Document>: " + document
-                        + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
-                result[i++] = prompt.getBytes(StandardCharsets.UTF_8);
+                result[i++] = pairPrompt(QUERIES[q], document);
             }
         }
         return result;
+    }
+
+    static byte[] pairPrompt(String query,String document) {
+        final String prompt = "<|im_start|>system\nJudge whether the Document meets the requirements based on the Query and the Instruct provided. Note that the answer can only be \"yes\" or \"no\".<|im_end|>\n<|im_start|>user\n"
+                + "<Instruct>: Given a web search query, retrieve relevant passages that answer the query"
+                + "\n<Query>: " + query + "\n<Document>: " + document
+                + "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+        return prompt.getBytes(StandardCharsets.UTF_8);
     }
 
     static final class Metrics {

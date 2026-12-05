@@ -37,7 +37,7 @@ final class KnowledgeLocalGenerationClient {
                 || !KnowledgeLocalGenerationContract.validFixture(fixture))
             throw new IOException("Experimental generation unavailable");
         return exchange(owner, files, entry, fixture, false,
-                frame -> KnowledgeLocalGenerationContract.decode(frame, fixture));
+                frame -> KnowledgeLocalGenerationContract.decode(frame, fixture), null);
     }
 
     static KnowledgeLocalRerankBenchmark.Report runRerank(final Context owner,
@@ -45,14 +45,23 @@ final class KnowledgeLocalGenerationClient {
         if (!KnowledgeLocalRerankBenchmark.approved(entry))
             throw new IOException("Experimental reranker unavailable");
         return exchange(owner, files, entry, KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE, true,
-                KnowledgeLocalRerankBenchmark::decode);
+                KnowledgeLocalRerankBenchmark::decode, null);
+    }
+
+    static KnowledgeComparativeNeural.Scores runComparativeRerank(final Context owner,
+            final KnowledgeModelFiles files, final KnowledgeModelFiles.Entry entry, int[] ids) throws Exception {
+        if (!KnowledgeLocalRerankBenchmark.approved(entry))
+            throw new IOException("Experimental reranker unavailable");
+        final int[] selection = KnowledgeComparativeNeural.validate(ids);
+        return exchange(owner, files, entry, KnowledgeComparativeNeural.REQUEST_FIXTURE, true,
+                frame -> KnowledgeComparativeNeural.decode(frame, selection.length), selection);
     }
 
     private interface Decoder<T> { T decode(byte[] frame) throws IOException; }
 
     private static <T> T exchange(final Context owner, final KnowledgeModelFiles files,
             final KnowledgeModelFiles.Entry entry, final int fixture, final boolean rerank,
-            final Decoder<T> decoder) throws Exception {
+            final Decoder<T> decoder, final int[] comparativeIds) throws Exception {
         if (!available() || Looper.myLooper() == Looper.getMainLooper())
             throw new IOException("Experimental local inference unavailable");
         final Context context = owner.getApplicationContext();
@@ -93,17 +102,21 @@ final class KnowledgeLocalGenerationClient {
                 throw new IOException("Generation worker unavailable");
             service.linkToDeath(died, 0);
             worker = new Messenger(service);
-            final Message request = Message.obtain(null, rerank ? KnowledgeLocalGenerationContract.RUN_RERANK
+            final Message request = Message.obtain(null, comparativeIds != null
+                    ? KnowledgeLocalGenerationContract.RUN_COMPARATIVE_RERANK
+                    : rerank ? KnowledgeLocalGenerationContract.RUN_RERANK
                     : KnowledgeLocalGenerationContract.RUN, 1, fixture);
             final Bundle data = new Bundle();
             data.putParcelable(KnowledgeLocalGenerationContract.FD, fd);
             data.putString(KnowledgeLocalGenerationContract.SHA, entry.sha256);
             data.putLong(KnowledgeLocalGenerationContract.SIZE, entry.bytes);
+            if (comparativeIds != null) data.putIntArray(KnowledgeLocalGenerationContract.PAIR_IDS, comparativeIds);
             request.setData(data);
             request.replyTo = reply;
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             worker.send(request);
-            if (!done.await(KnowledgeLocalGenerationContract.CLIENT_TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            if (!done.await(comparativeIds == null ? KnowledgeLocalGenerationContract.CLIENT_TIMEOUT_MS
+                    : KnowledgeComparativeNeural.WATCHDOG_MS + 10_000L, TimeUnit.MILLISECONDS))
                 throw new IOException("Generation timed out");
             if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
             // The currently registered model may have been deleted during the operation.

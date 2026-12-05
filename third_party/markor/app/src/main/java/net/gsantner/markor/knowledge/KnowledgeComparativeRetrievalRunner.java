@@ -179,6 +179,91 @@ final class KnowledgeComparativeRetrievalRunner {
         }
     }
 
+    interface NeuralScorer {
+        KnowledgeComparativeNeural.Scores score(int[] ids)throws Exception;
+    }
+
+    static final class NeuralReport {
+        final KnowledgeComparativeRetrieval.Metrics fts,personal,neural;
+        final KnowledgeComparativeRetrieval.Paired m6,m5;
+        final String corpusSha,trainingSha,scoreKind;
+        final long loadMs,fitMs;
+        final int pairs;
+        NeuralReport(KnowledgeComparativeRetrieval.Metrics f,KnowledgeComparativeRetrieval.Metrics p,
+                KnowledgeComparativeRetrieval.Metrics n,KnowledgeComparativeRetrieval.Paired m6,
+                KnowledgeComparativeRetrieval.Paired m5,KnowledgeComparativeNeural.Scores scores,
+                KnowledgePersonalizationModel.Model model,int pairs)throws Exception{
+            fts=f;personal=p;neural=n;this.m6=m6;this.m5=m5;
+            corpusSha=KnowledgeComparativeRetrieval.corpusSha256();
+            trainingSha=KnowledgeComparativePersonalization.corpusSha256();
+            scoreKind=scores.kind;loadMs=scores.loadMs;fitMs=model.trainMillis;this.pairs=pairs;
+        }
+    }
+
+    /** Independent no-E5 route; one model load, same actual FTS12 for M5/M6. */
+    static NeuralReport runNeural(Context context,NeuralScorer scorer,BooleanSupplier access)throws Exception{
+        long started=SystemClock.elapsedRealtime();
+        check(access,started);
+        File sandbox=new File(context.getCacheDir(),"dpks-m7-neural-"+UUID.randomUUID());
+        if(!sandbox.mkdir())throw new IOException("Cannot create neural sandbox");
+        try{
+            File vault=new File(sandbox,"vault");
+            if(!vault.mkdir())throw new IOException("Cannot create fixture vault");
+            int count=KnowledgeComparativeRetrieval.documents(),queries=KnowledgeComparativeRetrieval.queries();
+            for(int d=0;d<count;d++){
+                check(access,started);
+                try(FileOutputStream out=new FileOutputStream(new File(vault,KnowledgeComparativeRetrieval.path(d)))){
+                    out.write(KnowledgeComparativeRetrieval.document(d).getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            KnowledgeLocalIndex index=new KnowledgeLocalIndex(new File(sandbox,"fixture.sqlite"));
+            KnowledgeVaultScanner.Snapshot snapshot=KnowledgeVaultScanner.scan(vault,count+1,
+                    ()->!access.getAsBoolean()||Thread.currentThread().isInterrupted());
+            if(snapshot.notes.size()!=count||snapshot.truncated||snapshot.unreadableDirectories!=0)
+                throw new IOException("Incomplete fixture scan");
+            KnowledgeLocalIndex.SyncResult sync=index.synchronize(vault,snapshot,
+                    ()->!access.getAsBoolean()||Thread.currentThread().isInterrupted());
+            if(sync.indexed!=count||sync.unverified!=0||sync.oversized!=0)
+                throw new IOException("Incomplete fixture index");
+            KnowledgePersonalizationModel.Model model=trainPersonal(sandbox,access,started);
+            List<List<String>> base=new ArrayList<>(),m6=new ArrayList<>();
+            long[] ft=new long[queries],pt=new long[queries];
+            index.evidenceSearch(KnowledgeComparativeRetrieval.query(0),12);
+            for(int q=0;q<queries;q++){
+                check(access,started);
+                String question=KnowledgeComparativeRetrieval.query(q);
+                long before=SystemClock.elapsedRealtimeNanos();
+                List<String> rows=new ArrayList<>();
+                for(KnowledgeLocalIndex.Hit hit:index.evidenceSearch(question,12)){
+                    int d=KnowledgeComparativeRetrieval.id(hit.relativePath);
+                    if(!index.matchesIndexedEvidenceSource(hit.relativePath,hit.modifiedAtMillis,hit.sizeBytes,
+                            KnowledgeComparativeRetrieval.document(d).getBytes(StandardCharsets.UTF_8)))
+                        throw new IOException("Unverified fixture source");
+                    rows.add(hit.relativePath);
+                }
+                ft[q]=(SystemClock.elapsedRealtimeNanos()-before)/1000L;
+                before=SystemClock.elapsedRealtimeNanos();
+                m6.add(KnowledgeComparativePersonalization.rank(model,question,rows,access));
+                pt[q]=ft[q]+(SystemClock.elapsedRealtimeNanos()-before)/1000L;
+                base.add(rows);
+            }
+            int[] ids=KnowledgeComparativeNeural.selection(base);
+            check(access,started);
+            KnowledgeComparativeNeural.Scores scores=scorer.score(ids);
+            if(!access.getAsBoolean()||Thread.currentThread().isInterrupted())
+                throw new InterruptedIOException("Neural benchmark cancelled");
+            KnowledgeComparativeNeural.Ranked m5=KnowledgeComparativeNeural.rank(base,scores);
+            long[] nt=m5.elapsedUs;
+            for(int q=0;q<queries;q++)nt[q]+=ft[q];
+            List<List<String>> a=new ArrayList<>(),b=new ArrayList<>(),c=new ArrayList<>();
+            for(int q=0;q<queries;q++){a.add(top(base.get(q)));b.add(top(m6.get(q)));c.add(top(m5.rows.get(q)));}
+            KnowledgeComparativeRetrieval.Metrics f=KnowledgeComparativeRetrieval.metrics(a,ft),
+                    p=KnowledgeComparativeRetrieval.metrics(b,pt),n=KnowledgeComparativeRetrieval.metrics(c,nt);
+            return new NeuralReport(f,p,n,KnowledgeComparativeRetrieval.paired(base,m6,f,p),
+                    KnowledgeComparativeRetrieval.paired(base,m5.rows,f,n),scores,model,ids.length);
+        }finally{remove(sandbox,sandbox.getCanonicalPath());}
+    }
+
     private static KnowledgePersonalizationModel.Model trainPersonal(File sandbox,
             BooleanSupplier access,long started)throws Exception{
         KnowledgeComparativePersonalization.ensureDisjoint();

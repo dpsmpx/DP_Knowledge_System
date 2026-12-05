@@ -1399,4 +1399,10 @@
     <string name="knowledge_models_comparative_m6">Синтетическое обучение M6: %1$d обучающих / %2$d проверочных · %3$d мс\nF1 внутренней проверки: %4$.3f → %5$.3f\nПредел Recall кандидатов FTS12: %6$.3f\nВнешний nDCG: лучше/равно/хуже: %7$d/%8$d/%9$d</string>
     <string name="knowledge_models_comparative_m6_regressed">Ухудшение M6 на внутренней проверке или парном поиске. Без включения.</string>
     <string name="knowledge_models_comparative_m6_not_regressed">На этих малых синтетических наборах ухудшение M6 не измерено. Это не промышленная приёмка.</string>
+    <string name="knowledge_models_comparative_neural">M7 — сравнение нейросетевого ранжирования</string>
+    <string name="knowledge_models_comparative_neural_warning">Сравнить FTS12, синтетическую M6 и локальную M5 на одинаковых кандидатах фиксированного корпуса M7. До 168 пар, одна загрузка модели, лимит процесса 15 минут. Не сворачивайте приложение; доступна отмена. Без личных данных, сети и включения в поиск. E5/RRF — отдельный бенчмарк.</string>
+    <string name="knowledge_models_comparative_neural_running">Выполняется сравнение нейросетевого ранжирования M7…</string>
+    <string name="knowledge_models_comparative_neural_summary">Пар: %1$d · загрузка M5: %2$d мс · обучение M6: %3$d мс\nПредел Recall кандидатов: %4$.3f\nnDCG лучше/равно/хуже: M5 %5$d/%6$d/%7$d; M6 %8$d/%9$d/%10$d\nЗадержка: сумма FTS с проверкой и оценки, без загрузки модели и накладных расходов Binder. Только синтетика.</string>
+    <string name="knowledge_models_comparative_neural_regressed">Ухудшение M5 на этом наборе. Без включения.</string>
+    <string name="knowledge_models_comparative_neural_not_regressed">На этом малом наборе суммарное ухудшение M5 не измерено. Это не промышленная приёмка.</string>
 </resources>
