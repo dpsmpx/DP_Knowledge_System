@@ -123,3 +123,11 @@ Auto backup pauses when app lock enabled or root differs. Migration does
 not export/import local authorization or retained backup directory.
 Standard CI pending; actual Android execution NOT RUN. No external
 backup, accessible archive browser/restore, peer sync or release yet.
+
+### BACKUP-SCOPE-01c external transfer
+
+Selected-root archive list, explicit encrypted SAF export/readback, and
+journal-bearing DPKSB002 adapter to scoped pending restore implemented.
+CI pending; device NOT RUN. Notes-only restoration, archive deletion,
+automatic external transfer, peer archives/merge, actual clean-install
+restoration and full release acceptance remain open.

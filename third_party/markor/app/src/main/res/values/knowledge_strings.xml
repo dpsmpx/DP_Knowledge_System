@@ -1261,7 +1261,7 @@
     <string name="knowledge_daily_backup_requested">Backup work requested. Check status after execution.</string>
     <string name="knowledge_daily_backup_failed">Backup request failed. Check selected notebook, app lock and available storage.</string>
     <string name="knowledge_daily_backup_lock">Background backup is paused while DPKS app lock is enabled. No background read is allowed.</string>
-    <string name="knowledge_daily_backup_consent">Authorize daily encrypted copies for this notebook only:\n%1$s\n\nWorkManager runs approximately every 24 hours when charging, battery and storage allow. Includes notebook files and verified journal if present, not full app state or secrets. Three recent verified copies per authorization in private app storage; deleting the app loses these copies. Changing the notebook pauses this grant. App lock pauses background access. Memorize the archive password: device Keystore cannot recover it after reinstall. External export and restore are not available in this menu yet.</string>
+    <string name="knowledge_daily_backup_consent">Authorize daily encrypted copies for this notebook only:\n%1$s\n\nWorkManager runs approximately every 24 hours when charging, battery and storage allow. Includes notebook files and verified journal if present, not full app state or secrets. Three recent verified copies per authorization in private app storage; deleting the app loses these copies. Changing the notebook pauses this grant. App lock pauses background access. Memorize the archive password: device Keystore cannot recover it after reinstall. Export saved copies outside the app before uninstalling. Restore journal-bearing archives through Migration.</string>
     <string name="knowledge_daily_backup_state_off">Off — no background permission.</string>
     <string name="knowledge_daily_backup_state_on">Authorized for the selected notebook. Execution depends on Android constraints.</string>
     <string name="knowledge_daily_backup_state_other">Paused — authorization belongs to a different notebook. Disable and explicitly authorize the new one.</string>
@@ -1271,5 +1271,13 @@
     <string name="knowledge_daily_backup_paused">Paused or unavailable</string>
     <string name="knowledge_daily_backup_error">Failed</string>
     <string name="knowledge_daily_backup_running">Creating encrypted local backup</string>
-    <string name="knowledge_daily_backup_local_only">Private local copies only. No SAF, cloud transfer, restore or peer sync. Previous authorizations are not pruned.</string>
+    <string name="knowledge_daily_backup_local_only">Local copies, manual SAF export. No automatic external transfer or peer sync. Previous authorizations are not pruned.</string>
+    <string name="knowledge_daily_archive_list">Saved copies</string>
+    <string name="knowledge_daily_archive_restore">Restore an archive…</string>
+    <string name="knowledge_daily_archive_empty">No saved copies for the selected notebook.</string>
+    <string name="knowledge_daily_archive_item">%1$s · %2$.1f MiB · authorization %3$s</string>
+    <string name="knowledge_daily_archive_export">Export encrypted copy…</string>
+    <string name="knowledge_daily_archive_export_confirm">Choose a destination outside the application. The archive stays encrypted; keep its original password. The provider may be local or cloud storage. A failed transfer can leave an incomplete document; no local copy will be removed.</string>
+    <string name="knowledge_daily_archive_exported">Encrypted copy exported and read back successfully.</string>
+    <string name="knowledge_daily_archive_failed">Archive unavailable or transfer incomplete. Do not rely on an incomplete external document.</string>
 </resources>

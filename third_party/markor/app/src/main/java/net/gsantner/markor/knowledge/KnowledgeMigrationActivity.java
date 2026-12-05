@@ -91,7 +91,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         exportButton.setOnClickListener(view -> chooseExportFormat());
         page.addView(exportButton);
         importButton = new Button(this);
-        importButton.setText("Импортировать пакет миграции");
+        importButton.setText(R.string.knowledge_daily_restore_import);
         importButton.setOnClickListener(view -> selectImport());
         page.addView(importButton);
         pendingButton = new Button(this);
@@ -257,7 +257,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         releaseStage();
         final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType("application/zip");
+        // Providers may label .dpksb as octet-stream or unknown MIME.
+        intent.setType("*/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivityForResult(intent, IMPORT_URI);
     }
@@ -344,7 +345,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 .setTitle(confirmation ? "Защитить настройки пакета" : "Пароль пакета миграции")
                 .setMessage("Этот пароль защищает настройки и подтверждает целостность "
                         + "пакета, но не скрывает открытые файлы внутри ZIP. "
-                        + "Пароль приватного блокнота остаётся отдельным.")
+                        + "Пароль приватного блокнота остаётся отдельным. "
+                        + getString(R.string.knowledge_daily_restore_password_info))
                 .setView(fields)
                 .setNegativeButton(android.R.string.cancel, (d, w) -> {
                     if (cancelled != null) cancelled.run();
@@ -419,8 +421,13 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
         final File target = new File(getCacheDir(), "dpks-migration-stage-" + UUID.randomUUID());
         execute("Проверка структуры, пароля и всех контрольных сумм…", () -> {
             try {
-                try (InputStream input = getContentResolver().openInputStream(source)) {
-                    if (input == null) throw new IOException("Cannot open SAF import source");
+                try (InputStream raw = getContentResolver().openInputStream(source)) {
+                    if (raw == null) throw new IOException("Cannot open SAF import source");
+                    final java.io.PushbackInputStream input = new java.io.PushbackInputStream(raw, 8);
+                    if (KnowledgeDailyBackupRestore.isEncrypted(input)) {
+                        return KnowledgeDailyBackupRestore.stage(input, target, key,
+                                () -> ownerCurrent(request, epoch));
+                    }
                     return KnowledgeMigrationPackage.stageAndVerify(input, target, key,
                             (bytes, files) -> progress("Проверено: " + files
                                     + " файлов, " + human(bytes)));
@@ -464,7 +471,7 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                                 | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
                         startActivityForResult(intent, DESTINATION_TREE);
                     }).show();
-        }, failure -> noticeFailure("Импорт отклонён: архив повреждён или пароль неверен"));
+        }, failure -> noticeFailure(getString(R.string.knowledge_daily_restore_import_failed)));
     }
 
     /** V2 stays separate from the legacy restore path; root selection is read-only. */
@@ -486,7 +493,8 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
             }
             ownerDialog = new AlertDialog.Builder(this)
                     .setTitle(R.string.knowledge_portable_preview_title)
-                    .setMessage(getString(R.string.knowledge_portable_choose_root, root[1]))
+                    .setMessage(getString(R.string.knowledge_portable_choose_root, root[1])
+                            + (stage.dailyBackup ? "\n\n" + getString(R.string.knowledge_daily_restore_scope) : ""))
                     .setNegativeButton(android.R.string.cancel, (d, w) -> releaseStage())
                     .setOnCancelListener(d -> releaseStage())
                     .setPositiveButton(R.string.knowledge_portable_choose_folder, (d, w) -> {
@@ -671,12 +679,14 @@ public final class KnowledgeMigrationActivity extends MarkorBaseActivity {
                 .setPositiveButton(R.string.knowledge_portable_finish_action,
                         (d, w) -> finishPortable(stage, destination, completed, request))
                 .show();
+        if (stage.dailyBackup)
+            ownerDialog.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(android.view.View.GONE);
     }
 
     private void showPortableOptions(final KnowledgeMigrationPackage.Verified stage, final Uri destination,
             final KnowledgePortableRestorePreview completed, final int request) {
         final long epoch = completed.selectionEpoch;
-        if (busy || !portableCurrent(stage, request, epoch)) return;
+        if (busy || stage.dailyBackup || !portableCurrent(stage, request, epoch)) return;
         if (completed.privateData.databaseFiles == 0) {
             requestPortableSettingsPreview(stage, destination, completed, request);
             return;

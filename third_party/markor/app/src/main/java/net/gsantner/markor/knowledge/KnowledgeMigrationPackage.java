@@ -93,6 +93,7 @@ public final class KnowledgeMigrationPackage {
         final int settingsGroups;
         final int settingsEntries;
         final int portableSettingsEntries;
+        final boolean dailyBackup;
         // Only immutable manifest metadata; never cache verification of files.
         private volatile String portableBinding;
 
@@ -111,6 +112,13 @@ public final class KnowledgeMigrationPackage {
 
         Verified(final File root, final List<Entry> checked, final long total, final String format,
                 final int settingsGroups, final int settingsEntries, final int portableSettingsEntries) {
+            this(root, checked, total, format, settingsGroups, settingsEntries, portableSettingsEntries, false);
+        }
+
+        private Verified(final File root, final List<Entry> checked, final long total, final String format,
+                final int settingsGroups, final int settingsEntries, final int portableSettingsEntries,
+                final boolean dailyBackup) {
+            this.dailyBackup = dailyBackup;
             this.portableSettingsEntries = portableSettingsEntries;
             this.settingsGroups = settingsGroups;
             this.settingsEntries = settingsEntries;
@@ -118,6 +126,31 @@ public final class KnowledgeMigrationPackage {
             entries = Collections.unmodifiableList(new ArrayList<>(checked));
             bytes = total;
             this.format = format;
+        }
+
+        /** Constructed only from fully decrypted and manifest-verified daily
+         * backup staging. No fabricated settings entry, no private payloads. */
+        static Verified dailyBackup(final File root, final List<Entry> checked, final long total)
+                throws IOException {
+            int journals = 0;
+            long bytes = 0;
+            final Set<String> seen = new HashSet<>();
+            for (Entry entry : checked) {
+                if (entry == null || !validPath(entry.path) || !seen.add(entry.path)
+                        || !"open".equals(entry.kind) || entry.bytes < 0
+                        || entry.sha256 == null || !entry.sha256.matches("[0-9a-f]{64}")
+                        || entry.bytes > MAX_TOTAL_BYTES - bytes)
+                    throw new IOException("Invalid daily restore inventory");
+                if (PORTABLE_JOURNAL.equals(entry.path)) {
+                    journals++;
+                    requireJournalSize(entry.bytes);
+                } else if (!entry.path.startsWith("notebook/"))
+                    throw new IOException("Daily backup cannot carry private data");
+                bytes += entry.bytes;
+            }
+            if (journals != 1 || total != bytes || checked.size() >= MAX_FILES - 3)
+                throw new IOException("Invalid daily restore inventory");
+            return new Verified(root, checked, total, WORKSPACE_FORMAT, 0, 0, 0, true);
         }
 
         String portableBinding(final KnowledgeWorkspaceOperations.Access access) throws IOException {

@@ -106,6 +106,7 @@ final class KnowledgePortablePrivatePlan {
             if (!KnowledgeMigrationPackage.validPath(entry.path)) throw new IOException("Invalid payload path");
             if (entry.path.startsWith("notebook/") || entry.path.startsWith("standalone/")
                     || KnowledgeMigrationPackage.PORTABLE_JOURNAL.equals(entry.path)) continue;
+            if (verified.dailyBackup) throw new IOException("Unexpected daily backup private payload");
             if (KnowledgeMigrationPackage.PREFS.equals(entry.path)) {
                 if (settingsSha != null || !"encrypted".equals(entry.kind)
                         || !KnowledgePortableNotebookPlan.matches(verified.stagedFile(entry), entry, access)) {
@@ -153,7 +154,12 @@ final class KnowledgePortablePrivatePlan {
             items.add(item);
             if (item.databaseDeferred) databaseFiles++;
         }
-        if (settingsSha == null) throw new IOException("Missing authenticated portable settings");
+        if (verified.dailyBackup) {
+            if (settingsSha != null || verified.settingsGroups != 0 || verified.settingsEntries != 0
+                    || verified.portableSettingsEntries != 0 || !items.isEmpty())
+                throw new IOException("Daily restore has no private settings");
+            settingsSha = "daily-backup-no-settings";
+        } else if (settingsSha == null) throw new IOException("Missing authenticated portable settings");
         for (File target : mapped.keySet()) {
             check(access);
             for (File parent = target.getParentFile(); parent != null; parent = parent.getParentFile()) {

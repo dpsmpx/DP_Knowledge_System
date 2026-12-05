@@ -199,6 +199,12 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeModelSettingsDialog modelManager;
     private volatile boolean modelManagerForeground;
     private AlertDialog activeDailyBackupDialog;
+    private static final int REQUEST_DAILY_BACKUP_EXPORT = 40027;
+    private KnowledgeDailyBackupExport.Seal pendingDailyArchive;
+    private Uri pendingDailyArchiveUri;
+    private int pendingDailyScan = -1;
+    private final java.util.concurrent.atomic.AtomicInteger dailyExportEpoch =
+            new java.util.concurrent.atomic.AtomicInteger();
     private KnowledgeSpecializedReviewSession specializedReview;
     private AlertDialog modelProgressDialog;
     private TextView modelProgressText;
@@ -2114,9 +2120,32 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private void showDailyBackup() {
         if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
         final String grant = KnowledgeDailyBackup.currentGrant(this);
+        final android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(24, 0, 24, 0);
+        final TextView description = new TextView(this);
+        description.setText(KnowledgeDailyBackup.describe(this, boundNotebookRoot));
+        content.addView(description);
+        final Button archives = new Button(this);
+        archives.setText(R.string.knowledge_daily_archive_list);
+        archives.setOnClickListener(v -> {
+            if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+            showDailyArchives();
+        });
+        content.addView(archives);
+        final Button restore = new Button(this);
+        restore.setText(R.string.knowledge_daily_archive_restore);
+        restore.setOnClickListener(v -> {
+            if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
+            if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+            startActivity(new Intent(this, KnowledgeMigrationActivity.class));
+        });
+        content.addView(restore);
+        final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(content);
         final AlertDialog.Builder builder = new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_daily_backup_title)
-                .setMessage(KnowledgeDailyBackup.describe(this, boundNotebookRoot))
+                .setView(scroll)
                 .setNegativeButton(android.R.string.cancel, null);
         if (grant == null) {
             builder.setPositiveButton(R.string.knowledge_daily_backup_enable,
@@ -2142,6 +2171,129 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             });
         }
         showDailyBackupDialog(builder);
+    }
+
+    private boolean dailyExportCurrent(final int scan, final int epoch) {
+        return modelManagerForeground && journalTransferCurrent(scan)
+                && dailyExportEpoch.get() == epoch && !Thread.currentThread().isInterrupted();
+    }
+
+    private void showDailyArchives() {
+        final int scan = scanGeneration.get(), epoch = dailyExportEpoch.incrementAndGet();
+        final File root = boundNotebookRoot;
+        if (!dailyExportCurrent(scan, epoch)) return;
+        worker.submit(() -> {
+            try {
+                final java.util.List<KnowledgeDailyBackupExport.Item> items;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    items = KnowledgeDailyBackupExport.list(getNoBackupFilesDir(), root,
+                            () -> dailyExportCurrent(scan, epoch));
+                }
+                runOnUiThread(() -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    if (items.isEmpty()) {
+                        showDailyBackupDialog(new AlertDialog.Builder(this)
+                                .setTitle(R.string.knowledge_daily_archive_list)
+                                .setMessage(R.string.knowledge_daily_archive_empty)
+                                .setPositiveButton(android.R.string.ok, null));
+                        return;
+                    }
+                    final String[] labels = new String[items.size()];
+                    for (int i = 0; i < items.size(); i++) {
+                        final KnowledgeDailyBackupExport.Item item = items.get(i);
+                        labels[i] = getString(R.string.knowledge_daily_archive_item,
+                                java.text.DateFormat.getDateTimeInstance().format(new Date(item.created)),
+                                item.bytes / (1024.0 * 1024.0), item.generation.substring(0, 8));
+                    }
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_daily_archive_list)
+                            .setItems(labels, (d, w) -> confirmDailyArchive(items.get(w), scan, epoch))
+                            .setNegativeButton(android.R.string.cancel, null));
+                });
+            } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void confirmDailyArchive(final KnowledgeDailyBackupExport.Item item, final int scan, final int epoch) {
+        if (!dailyExportCurrent(scan, epoch)) return;
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_daily_archive_export)
+                .setMessage(R.string.knowledge_daily_archive_export_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_daily_archive_export, (d, w) -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    worker.submit(() -> {
+                        try {
+                            final KnowledgeDailyBackupExport.Seal seal;
+                            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                seal = KnowledgeDailyBackupExport.seal(getNoBackupFilesDir(), boundNotebookRoot,
+                                        item, () -> dailyExportCurrent(scan, epoch));
+                            }
+                            runOnUiThread(() -> {
+                                if (!dailyExportCurrent(scan, epoch)) return;
+                                pendingDailyArchive = seal;
+                                pendingDailyScan = scan;
+                                final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                                intent.setType("application/octet-stream");
+                                intent.putExtra(Intent.EXTRA_TITLE, item.name);
+                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                                try { startActivityForResult(intent, REQUEST_DAILY_BACKUP_EXPORT); }
+                                catch (RuntimeException unavailable) {
+                                    clearDailyArchive();
+                                    dailyArchiveFailure(scan, epoch);
+                                }
+                            });
+                        } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+                    });
+                }));
+    }
+
+    private void clearDailyArchive() {
+        pendingDailyArchive = null;
+        pendingDailyArchiveUri = null;
+        pendingDailyScan = -1;
+    }
+
+    /** The explicit SAF picker is the only pause boundary allowed to retain a seal.
+     * Start after resume, never from a stopped/locked Activity. */
+    private void startDailyExportIfReady() {
+        if (!modelManagerForeground || pendingDailyArchiveUri == null) return;
+        final KnowledgeDailyBackupExport.Seal seal = pendingDailyArchive;
+        final Uri destination = pendingDailyArchiveUri;
+        final int scan = pendingDailyScan, epoch = dailyExportEpoch.incrementAndGet();
+        clearDailyArchive();
+        if (seal == null || !dailyExportCurrent(scan, epoch)) return;
+        status.setText(R.string.knowledge_backup_working);
+        worker.submit(() -> {
+            try {
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    KnowledgeDailyBackupExport.export(getNoBackupFilesDir(), boundNotebookRoot, seal,
+                            new KnowledgeJournalExportWriter.Destination() {
+                                @Override public OutputStream openWrite() throws IOException {
+                                    return getContentResolver().openOutputStream(destination, "wt");
+                                }
+                                @Override public InputStream openRead() throws IOException {
+                                    return getContentResolver().openInputStream(destination);
+                                }
+                            }, () -> dailyExportCurrent(scan, epoch));
+                }
+                runOnUiThread(() -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    status.setText(R.string.knowledge_daily_archive_exported);
+                    Toast.makeText(this, R.string.knowledge_daily_archive_exported, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void dailyArchiveFailure(final int scan, final int epoch) {
+        runOnUiThread(() -> {
+            if (!dailyExportCurrent(scan, epoch)) return;
+            status.setText(R.string.knowledge_daily_archive_failed);
+            Toast.makeText(this, R.string.knowledge_daily_archive_failed, Toast.LENGTH_LONG).show();
+        });
     }
 
     private void showDailyBackupDialog(final AlertDialog.Builder builder) {
@@ -2905,6 +3057,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
         if (!isAppAccessLocked()) refreshWorkspaceNotice();
+        startDailyExportIfReady();
     }
 
     /** Contextual entry for unbound or unavailable journals; no implicit claim. */
@@ -2937,6 +3090,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onPause() {
         modelManagerForeground = false;
+        dailyExportEpoch.incrementAndGet();
         if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
@@ -7042,6 +7196,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     modelStatus.setText(R.string.knowledge_models_package_failed);
                 }
             }
+        } else if (requestCode == REQUEST_DAILY_BACKUP_EXPORT) {
+            if (pendingDailyArchive == null || !journalTransferCurrent(pendingDailyScan)
+                    || resultCode != RESULT_OK || data == null || data.getData() == null) {
+                clearDailyArchive();
+                return;
+            }
+            pendingDailyArchiveUri = data.getData();
+            startDailyExportIfReady();
         } else if (requestCode == REQUEST_EXPORT_JOURNAL) {
             final byte[] envelope = pendingExportEnvelope;
             final int scan = pendingExportScan;
@@ -7231,6 +7393,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     protected void onDestroy() {
         workspaceSessionClosed = true;
         modelManagerForeground = false;
+        dailyExportEpoch.incrementAndGet();
+        clearDailyArchive();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
         closeSpecializedReview();

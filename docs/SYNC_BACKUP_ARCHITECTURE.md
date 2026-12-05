@@ -221,3 +221,23 @@ cleanup immediately after process death. App removal loses local copies;
 prior grants may consume disk. UI explains scope and limitations.
 Local archive access/export, SAF readback, compatible clean restore,
 peer protocol and physical QA remain open.
+
+### BACKUP-SCOPE-01c external transfer checkpoint
+
+Daily dialog exposes retained copies of the selected root, including
+prior disabled authorizations, and the migration import route. Explicit
+SAF ciphertext export checks pinned content before selection and after
+provider close. No automatic external copy or deletion. Provider can
+be local or cloud; incomplete documents are not reported as success.
+
+DPKSB002 imports enter existing v2 scoped restore gates after successful
+authentication and exact manifest-backed staging. Internal daily
+inventory has a domain-separated stable binding, only notebook files
+and authoritative journal; minimal fixed metadata, no preferences,
+secrets, models or peer state. Settings action hidden for daily import.
+Existing normal migration format and binding are unchanged. Fresh
+workspace or exact matching pending restore required; actual journal
+replay and source seal comparison still performed by existing bridge.
+Notes-only daily restore, automatic external scheduling, explicit
+archive deletion and peer archives remain unsupported. Physical
+clean-install restoration and SAF provider behavior NOT RUN.

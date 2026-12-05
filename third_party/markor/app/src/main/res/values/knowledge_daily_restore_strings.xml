@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="knowledge_daily_restore_import">Import migration ZIP or encrypted backup</string>
+    <string name="knowledge_daily_restore_password_info">For DPKSB002, enter the original archive password; the entire backup is encrypted.</string>
+    <string name="knowledge_daily_restore_scope">Daily backup: notebook files and verified journal only. No settings, secrets, models or peer state. Select a fresh workspace; if a restore was interrupted, use the same archive with its original password.</string>
+    <string name="knowledge_daily_restore_import_failed">Import refused: invalid archive/password, insufficient storage, cancelled approval or unsupported backup. Daily restore currently requires an authoritative journal and minimal metadata; notes-only copies are not supported yet.</string>
+</resources>

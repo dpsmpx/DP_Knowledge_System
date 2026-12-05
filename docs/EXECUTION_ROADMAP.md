@@ -371,3 +371,30 @@ inventory, requiring each journal/backup action and existing direct
 Activity target, plus daily backup foreground/selection gate and
 now/stop wiring. No production changes or disabled tests. New CI
 pending; device NOT RUN. Continue 01c after green CI.
+
+### BACKUP-SCOPE-01c external transfer and journal-bearing restore — 05.12.2026
+
+Corrected local schedule HEAD 5022e4e: Python 47535939707 / Android
+47535939862 SUCCESS. Daily backup menu now lists published ciphertext
+archives for the selected notebook across all grant generations, including
+after disable; timestamps/sizes, no partial files. Explicit SAF export
+pins root, generation, filename, length/mtime and ciphertext SHA-256
+before picker, then checks again and streams with post-close readback.
+No decryption on export, no delete or automatic upload. Foreground/
+selection/epoch guard cancels stale callbacks; interrupted provider
+document may remain incomplete.
+
+Migration import picker accepts ZIP or DPKSB002 by magic. Daily import
+authenticates/decrypts to private staging, verifies ZIP manifest,
+re-hashes each mapped notebook/journal file, accepts only the current
+minimal metadata and no peer/secrets/other settings. A distinct internal
+daily-backup verified inventory uses the existing portable v2 preview,
+journal replay, scoped pending marker, conflict/no-overwrite install
+and explicit activation. Stable content binding across reopen for resume;
+no fabricated encrypted settings or settings apply. Journal-bearing
+daily archives only; notes-only backup restore remains open.
+JVM tests exercise authentication, stable scope/resume mapping (synthetic
+journal bytes, not a replay claim), stale/corrupt SAF copy and root
+isolation. CI pending; actual Android SAF/restore/device NOT RUN.
+Next: notes-only restore and archive lifecycle/manual deletion, then 01d
+peer pairing and merge; no endless rework of existing v2 importer.

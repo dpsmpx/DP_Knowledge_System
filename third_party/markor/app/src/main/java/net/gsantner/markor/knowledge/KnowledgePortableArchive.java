@@ -260,6 +260,72 @@ final class KnowledgePortableArchive {
                 actual.containsKey(HIGHWATER));
     }
 
+    /** Project only authenticated, journal-bearing daily snapshots onto
+     * the existing portable restore planner. No external files or settings
+     * are installed here. The caller owns a fresh private staging directory. */
+    static KnowledgeMigrationPackage.Verified stageDailyRestore(final File decrypted, final File stage,
+            final Cancellation cancelled) throws Exception {
+        final List<KnowledgeMigrationPackage.Entry> mapped = new ArrayList<>();
+        final long[] total = {0L};
+        verify(decrypted, cancelled, actual -> {
+            if (!actual.containsKey(JOURNAL) || !actual.containsKey(SETTINGS)
+                    || actual.size() >= KnowledgeMigrationPackage.MAX_FILES - 3
+                    || !stage.isDirectory() || !stage.equals(stage.getCanonicalFile())
+                    || !decrypted.getCanonicalFile().getParentFile().equals(stage))
+                throw new IOException("Journal-bearing daily archive required");
+            for (String name : actual.keySet()) {
+                if (!name.startsWith("notes/") && !JOURNAL.equals(name)
+                        && !SETTINGS.equals(name) && !MANIFEST.equals(name))
+                    throw new IOException("Unsupported daily archive metadata");
+            }
+            final Entry journal = actual.get(JOURNAL);
+            if (journal.bytes < 1 || journal.bytes > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES)
+                throw new IOException("Invalid daily journal");
+            try (ZipFile zip = new ZipFile(decrypted)) {
+                if (!KnowledgeScopedBackupSnapshot.matchesMinimalSettings(
+                        readBounded(zip.getInputStream(zip.getEntry(SETTINGS)), 1024, cancelled)))
+                    throw new IOException("Only minimal scoped daily metadata supported");
+                final List<String> names = new ArrayList<>(actual.keySet());
+                java.util.Collections.sort(names);
+                for (String name : names) {
+                    if (cancelled.cancelled()) throw new IOException("Daily restore cancelled");
+                    if (MANIFEST.equals(name) || SETTINGS.equals(name)) continue;
+                    final String path = JOURNAL.equals(name) ? KnowledgeMigrationPackage.PORTABLE_JOURNAL
+                            : "notebook/" + name.substring("notes/".length());
+                    if (!KnowledgeMigrationPackage.validPath(path))
+                        throw new IOException("Unsupported portable backup filename");
+                    final Entry source = actual.get(name);
+                    final File file = new File(stage, path);
+                    final File parent = file.getParentFile();
+                    if (!file.equals(file.getCanonicalFile())
+                            || !file.getPath().startsWith(stage.getPath() + File.separator)
+                            || (!parent.isDirectory() && !parent.mkdirs()) || !file.createNewFile())
+                        throw new IOException("Daily staging collision");
+                    final MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                    long count = 0;
+                    try (InputStream input = zip.getInputStream(zip.getEntry(name));
+                         java.io.FileOutputStream output = new java.io.FileOutputStream(file)) {
+                        final byte[] block = new byte[65536];
+                        int n;
+                        while ((n = input.read(block)) != -1) {
+                            if (cancelled.cancelled() || n > source.bytes - count)
+                                throw new IOException("Daily staging changed");
+                            output.write(block, 0, n);
+                            digest.update(block, 0, n);
+                            count += n;
+                        }
+                    }
+                    if (count != source.bytes || !source.sha256.equals(hex(digest.digest())))
+                        throw new IOException("Daily staging hash mismatch");
+                    mapped.add(new KnowledgeMigrationPackage.Entry(path, "open", count, source.sha256));
+                    total[0] = plusBounded(total[0], count);
+                }
+            }
+        });
+        if (cancelled.cancelled()) throw new IOException("Daily restore cancelled");
+        return KnowledgeMigrationPackage.Verified.dailyBackup(stage, mapped, total[0]);
+    }
+
     /** Verified archive plus a second read of every source in its pinned scope.
      * Detect changed content or file membership before accepting a snapshot.
      * Not an atomic filesystem snapshot against independent external writers. */

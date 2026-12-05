@@ -36,6 +36,10 @@ final class KnowledgePortablePackageBinding {
         try {
             final MessageDigest digest = MessageDigest.getInstance("SHA-256");
             digest.update((verified.format + "\n").getBytes(StandardCharsets.UTF_8));
+            // Different package family, stable across decrypt/reopen of the same
+            // authenticated daily payload; never re-encrypt synthetic settings.
+            if (verified.dailyBackup)
+                digest.update("dpks-daily-backup-restore-v1\n".getBytes(StandardCharsets.UTF_8));
             final List<KnowledgeMigrationPackage.Entry> entries = new ArrayList<>(verified.entries);
             entries.sort(Comparator.comparing(e -> e.path));
             final Set<String> seen = new HashSet<>();

@@ -15,7 +15,7 @@ import java.util.UUID;
 /** Private staging and per-authorization retention. Never prune another grant. */
 final class KnowledgeDailyBackupFiles {
     static final String DIRECTORY = "dpks-daily-backups-v1";
-    private static final String FINAL = "DPKS_daily_[0-9]{13,17}_[0-9a-f-]{36}\\.dpksb";
+    static final String FINAL = "DPKS_daily_[0-9]{13,17}_[0-9a-f-]{36}\\.dpksb";
     private KnowledgeDailyBackupFiles() { }
 
     private static File directory(File parent, String name) throws IOException {

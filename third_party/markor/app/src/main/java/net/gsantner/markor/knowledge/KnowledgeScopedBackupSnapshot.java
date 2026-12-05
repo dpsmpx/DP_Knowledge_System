@@ -16,6 +16,10 @@ final class KnowledgeScopedBackupSnapshot {
     private static final byte[] SAFE_SETTINGS = ("{\"schema\":\"dpks-safe-settings-v2\","
             + "\"secrets_exported\":false,\"derived_indexes_exported\":false}").getBytes(StandardCharsets.UTF_8);
 
+    static boolean matchesMinimalSettings(byte[] bytes) {
+        return java.util.Arrays.equals(SAFE_SETTINGS, bytes);
+    }
+
     interface JournalSeal { String verify(File workspace) throws Exception; }
 
     static final class Prepared implements AutoCloseable {
