@@ -29,7 +29,7 @@ public final class KnowledgeMigrationPreferences {
     private static final int MAX_GROUPS = 256;
     private static final int MAX_VALUES = 25_000;
     private static final Set<String> DEVICE_ONLY = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList("dpks_app_setup_v1", "dpks_notes_mode_v1", KnowledgeDailyBackup.PREF)));
+            new HashSet<>(Arrays.asList("dpks_app_setup_v1", "dpks_notes_mode_v1", KnowledgeDailyBackup.PREF, KnowledgeScopedPeerIdentity.PREF)));
     private static final Set<String> LOCAL_PATH_KEYS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("pref_key__notebook_directory",
                     "pref_key__quicknote_filepath", "pref_key__todo_filepath",
@@ -63,6 +63,7 @@ public final class KnowledgeMigrationPreferences {
                     if (!validGroup(base)) {
                         throw new IOException("Unsupported preferences filename");
                     }
+                    if (KnowledgeScopedPeerIdentity.PREF.equals(base)) continue;
                     if (!KnowledgeDailyBackup.PREF.equals(base)) names.add(base);
                 }
             }

@@ -2141,6 +2141,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             startActivity(new Intent(this, KnowledgeMigrationActivity.class));
         });
         content.addView(restore);
+        final Button peers = new Button(this);
+        peers.setText(R.string.knowledge_peer_title);
+        peers.setOnClickListener(v -> {
+            if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+            showScopedPeers();
+        });
+        content.addView(peers);
         final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(content);
         final AlertDialog.Builder builder = new AlertDialog.Builder(this)
@@ -2171,6 +2178,154 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             });
         }
         showDailyBackupDialog(builder);
+    }
+
+    private boolean peerCurrent(final int scan, final int epoch, final long selection, final File root) {
+        return dailyExportCurrent(scan, epoch) && KnowledgeWorkspaceOperations.isSelectionCurrent(selection)
+                && KnowledgeVaultBinding.matches(root, _appSettings.getNotebookDirectory());
+    }
+
+    private void showScopedPeers() {
+        final int scan = scanGeneration.get(), epoch = dailyExportEpoch.incrementAndGet();
+        final long selection = KnowledgeWorkspaceOperations.selectionEpoch();
+        final File root = boundNotebookRoot;
+        final KnowledgeWorkspaceOperations.Access access = () -> peerCurrent(scan, epoch, selection, root);
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final KnowledgeScopedPeerIdentity.State state;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    state = KnowledgeScopedPeerIdentity.inspect(this, root, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    final String[] items = {getString(R.string.knowledge_peer_invite),
+                            getString(R.string.knowledge_peer_pair), getString(R.string.knowledge_peer_manage)};
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(getString(R.string.knowledge_peer_scope, root.getAbsolutePath(), state.peers.length))
+                            .setItems(items, (d, w) -> {
+                                if (!access.allowed()) return;
+                                if (w == 0) showScopedPeerInvitation(root, state.scope, access, scan, epoch);
+                                else if (w == 1) promptScopedPeer(root, state.scope, access, scan, epoch);
+                                else manageScopedPeers(root, state, access, scan, epoch);
+                            })
+                            .setNegativeButton(android.R.string.cancel, null));
+                });
+            } catch (Exception denied) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void showScopedPeerInvitation(final File root, final String scope,
+            final KnowledgeWorkspaceOperations.Access access, final int scan, final int epoch) {
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final KnowledgeScopedPeerIdentity.Invitation invitation;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    invitation = KnowledgeScopedPeerIdentity.invite(this, root, scope, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    final TextView message = new TextView(this);
+                    message.setPadding(24, 16, 24, 16);
+                    message.setTextIsSelectable(true);
+                    message.setText(getString(R.string.knowledge_peer_invitation_detail,
+                            invitation.text, invitation.code, invitation.fingerprint));
+                    final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                    scroll.addView(message);
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_invite).setView(scroll)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_copy, (d, w) -> {
+                                if (!access.allowed()) return;
+                                final ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("DPKS peer invitation", invitation.text));
+                            }));
+                });
+            } catch (Exception denied) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void promptScopedPeer(final File root, final String scope,
+            final KnowledgeWorkspaceOperations.Access access, final int scan, final int epoch) {
+        if (!access.allowed()) return;
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(24, 0, 24, 0);
+        final android.widget.EditText invite = new android.widget.EditText(this);
+        invite.setHint(R.string.knowledge_peer_invite_hint);
+        invite.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2500)});
+        final android.widget.EditText code = new android.widget.EditText(this);
+        code.setHint(R.string.knowledge_peer_code_hint);
+        code.setSingleLine(true);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+        fields.addView(invite);
+        fields.addView(code);
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_pair)
+                .setMessage(R.string.knowledge_peer_pair_warning).setView(fields)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_peer_pair, (d, w) -> {
+                    if (!access.allowed()) return;
+                    final String invitation = invite.getText().toString().trim();
+                    final String verifiedCode = code.getText().toString().trim();
+                    worker.submit(() -> {
+                        try {
+                            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                KnowledgeScopedPeerIdentity.pair(this, root, scope, invitation, verifiedCode, access);
+                            }
+                            runOnUiThread(() -> {
+                                if (!access.allowed()) return;
+                                Toast.makeText(this, R.string.knowledge_peer_paired, Toast.LENGTH_SHORT).show();
+                                showScopedPeers();
+                            });
+                        } catch (Exception denied) { scopedPeerFailure(access); }
+                    });
+                }));
+    }
+
+    private void manageScopedPeers(final File root, final KnowledgeScopedPeerIdentity.State state,
+            final KnowledgeWorkspaceOperations.Access access, final int scan, final int epoch) {
+        if (!access.allowed()) return;
+        if (state.peers.length == 0) {
+            showDailyBackupDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_peer_manage).setMessage(R.string.knowledge_peer_empty)
+                    .setPositiveButton(android.R.string.ok, null));
+            return;
+        }
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_manage)
+                .setItems(state.peers, (d, w) -> {
+                    if (!access.allowed()) return;
+                    final String fingerprint = state.peers[w];
+                    final String grant = state.grants[w];
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_revoke)
+                            .setMessage(getString(R.string.knowledge_peer_revoke_confirm, fingerprint))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_revoke, (confirm, which) -> {
+                                if (!access.allowed()) return;
+                                worker.submit(() -> {
+                                    try {
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            KnowledgeScopedPeerIdentity.revoke(this, root, state.scope, fingerprint, grant, access);
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (!access.allowed()) return;
+                                            Toast.makeText(this, R.string.knowledge_peer_revoked, Toast.LENGTH_SHORT).show();
+                                            showScopedPeers();
+                                        });
+                                    } catch (Exception denied) { scopedPeerFailure(access); }
+                                });
+                            }));
+                }).setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void scopedPeerFailure(final KnowledgeWorkspaceOperations.Access access) {
+        runOnUiThread(() -> {
+            if (access.allowed()) Toast.makeText(this, R.string.knowledge_peer_failed, Toast.LENGTH_LONG).show();
+        });
     }
 
     private boolean dailyExportCurrent(final int scan, final int epoch) {

@@ -12,4 +12,20 @@
     <string name="knowledge_daily_notes_confirm">Install missing files only? Existing identical files remain unchanged. The journal and settings are not modified. A stopped import may leave partial files; reopen the same archive to retry.</string>
     <string name="knowledge_daily_notes_done">Notebook restore completed: %1$d added, %2$d retained. Journal and settings unchanged.</string>
     <string name="knowledge_daily_notes_failed">Notebook restore stopped. Some files may already exist; no existing files were overwritten. Resolve conflicts before retrying.</string>
+    <string name="knowledge_peer_title">Device pairing</string>
+    <string name="knowledge_peer_scope">Device pairing\nNotebook: %1$s\nTrusted devices: %2$d</string>
+    <string name="knowledge_peer_invite">My invitation</string>
+    <string name="knowledge_peer_pair">Pair device</string>
+    <string name="knowledge_peer_manage">Manage trusted devices</string>
+    <string name="knowledge_peer_invitation_detail">Invitation:\n%1$s\n\nVerification code: %2$s\nFingerprint: %3$s\n\nCompare the code directly with the recipient. Copy only the invitation.</string>
+    <string name="knowledge_peer_copy">Copy invitation</string>
+    <string name="knowledge_peer_invite_hint">Paste DPKS-PEER1 invitation</string>
+    <string name="knowledge_peer_code_hint">12-digit hexadecimal verification code</string>
+    <string name="knowledge_peer_pair_warning">Enter the code seen directly on the other device or received through a separately authenticated channel. Trust applies only to the selected notebook and does not start synchronization.</string>
+    <string name="knowledge_peer_paired">Device paired for this notebook</string>
+    <string name="knowledge_peer_empty">No trusted devices for this notebook.</string>
+    <string name="knowledge_peer_revoke">Revoke trust</string>
+    <string name="knowledge_peer_revoke_confirm">Revoke trust for this device in the selected notebook?\n\n%1$s</string>
+    <string name="knowledge_peer_revoked">Device trust revoked</string>
+    <string name="knowledge_peer_failed">Pairing action refused: invalid code, changed selection or unavailable local identity.</string>
 </resources>

@@ -241,3 +241,17 @@ replay and source seal comparison still performed by existing bridge.
 Notes-only daily restore, automatic external scheduling, explicit
 archive deletion and peer archives remain unsupported. Physical
 clean-install restoration and SAF provider behavior NOT RUN.
+
+### BACKUP-SCOPE-01d pairing foundation
+
+Local P-256 identity from #74, with compatible DPKS-PEER1 invitation
+and independent verification code. Trust now keyed by exact selected
+notebook digest and authoritative route (SCOPED or LEGACY_BOUND),
+not globally by remote key. A grant generation is captured for
+revocation and later peer workflows; revoke is local and durable.
+An invitation identifies a device, not a notebook or a shared secret.
+Copy invitation only; compare code directly with sender. Neither pairing
+nor revocation modifies journal events or grants remote reads. Trust is
+not migrated or backed up. No peer snapshots, high-water or merge
+activation in this checkpoint; the remaining #74 protocol and physical
+two-device acceptance are required.

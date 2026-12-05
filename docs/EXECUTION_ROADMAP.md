@@ -434,3 +434,22 @@ Synthetic JVM authentication, conflict, root, cancellation and retry
 test; static route regression, RU/EN resources. New CI pending; device
 NOT RUN. Next BACKUP-SCOPE-01d peer pairing/merge, not additional
 notes-only hardening unless concrete defects. No main merge or release.
+
+### BACKUP-SCOPE-01d scoped device pairing — 05.12.2026
+
+Notes-only restore HEAD af9d4fe: Python 47539056095 / Android
+47539056090 SUCCESS. Port #74 P-256 invitation protocol (DPKS-PEER1,
+12-byte nonce, 12-hex out-of-band code, exact P-256 parameters) to an
+explicit local device identity and notebook/route-scoped trust grants.
+One Android Keystore signing identity per installation, never exported;
+no legacy global peer trust imported. Existing Data/daily-backup dialog
+exposes invitation/copy, manual code confirmation, fingerprints and
+explicit revocation. Scoped generation token prevents stale revocation
+after re-pair; exact live root, selection epoch, route and access under
+shared monitor; pending/unbound routes denied. Trust preferences excluded
+from migration and Android full-backup. JVM crypto/namespace regression
+and static route checks, RU/EN. No signed archive export, remote journal
+inbox, high-water or replay yet; no network or automatic trust. Next
+port scoped signed transport and peer inbox/high-water as a connected
+block; preserve #74 manual review/causal receipts pending replay audit.
+CI pending; device NOT RUN; no merge or release.
