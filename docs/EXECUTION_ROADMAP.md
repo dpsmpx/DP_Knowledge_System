@@ -630,3 +630,20 @@ notice candidates). Not SBOM, signed release or legal signoff.
 New CI pending; device NOT RUN. Next independent R8 gates: resolved
 release dependency/NOTICE audit, exact-candidate native ONNX and signed
 device acceptance; no main merge or release without owner approval.
+
+### R8 dependency evidence and license review checkpoint — 05.12.2026
+HEAD 7bc44ff: Python 47552313472 / Android 47552313507 SUCCESS.
+Existing debug artifact published (15945799849). Resolve exact
+flavorAtest debug/release runtime graphs in the same Gradle invocation;
+inventory module versions, dependency edges and requested constraints,
+original AAR/JAR artifact names, byte lengths and SHA-256, notice
+candidate names and nested-library names. Bind validated metadata to
+exact debug APK digest and commit; record differences between variants,
+uncovered components, notice gaps and explicit unresolved review status.
+Tests exercise deterministic evidence assembly and fail-closed malformed
+or unresolved input. No additional CI workflow or signing/release.
+Release configuration resolved only; no release APK assembled. Python
+wheel/native runtime obligations and actual notice texts remain open;
+do not infer license clearance from names. Device NOT RUN. New CI pending.
+Next: inspect emitted resolved inventory, then independent native
+compatibility and device/release gates. No main merge or publication.

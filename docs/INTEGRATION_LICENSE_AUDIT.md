@@ -66,3 +66,24 @@ metadata-only and runs after existing package/privacy/native gates
 without an extra workflow. It does not inspect license text, resolve
 transitive Gradle dependencies, establish rights or verify the final
 signed APK; the mandatory release audit above remains OPEN.
+
+### Resolved runtime dependency evidence
+The normal Android CI now invokes :app:dpksDependencyEvidence in the
+same Gradle build. Both flavorAtestDebugRuntimeClasspath and
+flavorAtestReleaseRuntimeClasspath must resolve. The task emits selected
+component IDs, module coordinates, graph edges, requested selectors,
+artifact filenames, SHA-256, sizes, archive notice candidates and nested
+JAR/native member names; no cache paths or credentials. The subsequent
+Python verifier binds these records to APK_INVENTORY.json and writes
+DEPENDENCY_EVIDENCE.json to the same debug QA artifact, including
+debug/release graph differences, components without artifacts and
+archives without notice candidates. These are review queues, not proof
+of missing legal notices or sufficient license compliance.
+The release graph is resolution evidence only, not a minified release
+APK or signed binary. Chaquopy pip wheels, Python stdlib, native
+transitive notices, embedded resources and original source obligations
+still require manual review; the existing APK native/Python metadata
+is not a wheel SBOM. The inherited Gradle exclusions for LGPL and W3C
+license entries are a specific review item; do not remove or claim
+compliance without inspecting the actual dependency obligations.
+No license signoff, no additional workflow, no automatic release.

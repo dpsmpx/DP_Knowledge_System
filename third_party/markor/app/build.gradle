@@ -237,3 +237,8 @@ dependencies {
         }
     }
 }
+
+
+// Exact resolved runtime inventory for the existing integration CI.
+// Release configuration is resolved, not assembled or signed.
+apply from: 'dpks-dependency-evidence.gradle'

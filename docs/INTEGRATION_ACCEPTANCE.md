@@ -142,3 +142,10 @@ Earlier exclusion above describes #299, not the current #318 candidate.
 The new debug artifact adds APK_INVENTORY.json; verify SHA256SUMS and
 SOURCE_COMMIT, distinguish unsigned-release candidate/debug signing
 from final signed release. Inventory is descriptive, not license clearance.
+
+### Dependency evidence for exact candidate
+After 7bc44ff, the debug QA artifact includes DEPENDENCY_EVIDENCE.json
+bound to SOURCE_COMMIT and APK_INVENTORY.json. It covers both resolved
+runtime configurations, artifact hashes and notice candidates, and
+explicitly distinguishes the release resolution from an assembled and
+signed release. No claim of a complete SBOM or license clearance.

@@ -13,6 +13,7 @@ on:
       - 'scripts/ci_verify_apk_privacy.py'
       - 'scripts/ci_verify_apk_packaging.py'
       - 'scripts/ci_apk_evidence_inventory.py'
+      - 'scripts/ci_dependency_evidence.py'
   workflow_dispatch:
 
 # Keep only the latest unmerged candidate running when the PR changes.
@@ -81,6 +82,7 @@ jobs:
           run_gradle() {
             ./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
               :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
+              :app:dpksDependencyEvidence \
               --no-daemon --no-parallel --max-workers=2 --stacktrace > "$log" 2>&1
           }
           result=0
@@ -157,6 +159,9 @@ jobs:
           printf '%s\n' "$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"
           python3 scripts/ci_apk_evidence_inventory.py "$output/dpks-integration-debug.apk" \
             "$(git rev-parse HEAD)" > "$output/APK_INVENTORY.json"
+          python3 scripts/ci_dependency_evidence.py \
+            third_party/markor/app/build/reports/dpks-dependency-evidence.json \
+            "$output/APK_INVENTORY.json" "$output/DEPENDENCY_EVIDENCE.json"
       - name: Upload verified debug QA candidate (not a release)
         uses: actions/upload-artifact@v7
         with:
