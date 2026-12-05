@@ -1710,10 +1710,23 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
             self.assertEqual(1, items.count("@+id/" + key))
             self.assertIn("id == R.id." + key, handler)
             self.assertIn("new Intent(this, " + target + ".class)", handler)
-        for action in ("requestJournalExport()", "requestJournalImport()",
-                       "requestJournalRecovery()"):
+        journal_routes = {
+            "knowledge_backup_export": "requestJournalExport()",
+            "knowledge_backup_import": "requestJournalImport()",
+            "knowledge_backup_recovery": "requestJournalRecovery()",
+            "knowledge_daily_backup": "showDailyBackup()",
+        }
+        for key, action in journal_routes.items():
+            self.assertEqual(1, items.count("@+id/" + key))
+            self.assertIn("id == R.id." + key, handler)
             self.assertIn(action, handler)
-        self.assertEqual(6, len(items))
+        self.assertCountEqual(
+            ["@+id/" + key for key in (*routes, *journal_routes)], items)
+        daily = hub.split("private void showDailyBackup()", 1)[1].split(
+            "private void showDailyBackupDialog(", 1)[0]
+        self.assertIn("!modelManagerForeground || !journalTransferCurrent(", daily)
+        self.assertIn("KnowledgeDailyBackup.stop(this, grant)", daily)
+        self.assertIn("KnowledgeDailyBackup.now(this, grant)", daily)
 
     def test_navigation_separates_library_decisions_processes_and_settings(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()

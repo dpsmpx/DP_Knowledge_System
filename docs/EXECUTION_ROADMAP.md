@@ -361,3 +361,13 @@ Keystore, link durability, OEM background behavior, crash and restore
 NOT RUN. No SAF, backup browser/export/restore or peer merge yet.
 Next 01c: expose verified copies through explicit SAF export and clean
 restore, then 01d peer protocol. New CI pending; no merge or release.
+
+### BACKUP-SCOPE-01b/c CI correction — 05.12.2026
+
+HEAD 705463c: Android 47535165876 SUCCESS; Python 47535165997
+821 tests, 1 failure in the data-menu contract (six expected vs seven
+actual items). Replace the stale count with the exact seven-route
+inventory, requiring each journal/backup action and existing direct
+Activity target, plus daily backup foreground/selection gate and
+now/stop wiring. No production changes or disabled tests. New CI
+pending; device NOT RUN. Continue 01c after green CI.
