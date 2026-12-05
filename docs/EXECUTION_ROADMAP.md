@@ -297,3 +297,27 @@ ordering assertions (foreground invalidation and session epoch before
 dialog dismissal). Static sequential reader test now checks the import.
 No tests disabled, no change to feature scope. New CI pending, device
 NOT RUN; R8 begins once both workflows succeed.
+
+### R8 integration acceptance, first checkpoint — 05.12.2026
+
+R7 corrected HEAD baa7a11: Python 47532093021 / Android 47532093243
+SUCCESS. GitHub open PR snapshot: 11. Comparisons against that HEAD
+confirm #299, #298, #296, #295, #294, #293, #292, #76, #7 all ancestors
+(behind_by=0). #318 is 78 commits ahead of #299 at this checkpoint.
+#74 alone diverges from #7 (45 commits absent, 904 commits on current
+side); BACKUP-SCOPE-01 remains an integration blocker for daily backup
+and peer sync, not merged or closed. See INTEGRATION_ACCEPTANCE.md.
+Do not re-merge stacked branches individually.
+
+Extend the single full device QA route with POLICY-34 (actual local
+Python bridge grant/preview/rejection/commit/revoke), MIGRATE-V2-R6
+(authenticated v2, distinct scopes, native exclusive file copy,
+idempotence and conflict refusal), E5-RANK-M7 (artificial vector metrics,
+not real model), BOOK-READ-R7 (import, navigation and indexed citation
+round trip, stale source refusal). All use synthetic cache or pure
+vectors, never real notes, model files, settings or network. Manual UI
+and model acceptance explicitly SKIP. No extra QA button.
+CI pending; device NOT RUN. R8 remains open: run exact-candidate ONNX
+matrix and signed APK/device gates, audit license/NOTICE, reconcile
+#74 or obtain explicit scope deferral, then owner decides integration.
+Do not promote main or release based on this code-only checkpoint.

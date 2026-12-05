@@ -96,3 +96,16 @@
 - Не присылайте личные заметки, архивы vault, пароли, пути к хранилищу, ключи подписи и полный журнал Android, содержащий персональные данные.
 
 CI, запуск на эмуляторе и эта краткая проверка **не заменяют** расширенную аппаратную приёмку и не разрешают объединение с `main` или стабильную публикацию.
+
+### R8 unified QA extension (05.12.2026, new candidate only)
+
+The same single synthetic test button gains four named checks:
+POLICY-34 (isolated policy lifecycle through Java/Python), MIGRATE-V2-R6
+(real Android exclusive file publication in cache, authenticated archive,
+scope/pending routing, repeated copy and conflict refusal; no real journal
+replay), E5-RANK-M7 (artificial vectors only), BOOK-READ-R7 (synthetic book
+import, navigation and exact indexed citation, stale original rejection).
+ROADMAP-UI-R8 is explicitly SKIP. No additional buttons, network,
+user-data modifications, real weight loading or automated SAF permissions.
+Report total may increase; do not compare totals to older prereleases as
+if the test set were identical. Device results not yet collected.

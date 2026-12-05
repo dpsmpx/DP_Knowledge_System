@@ -64,3 +64,44 @@
 8. **Доступность и жизненный цикл:** TalkBack, крупный шрифт (200%), клавиатура, поворот, Back/Recents, смерть процесса, отмена длительных операций; отдельно измерить нагрузку синтетических 760/20 000 заметок.
 
 **Стоп-условие:** `FAIL`, непроверенная миграция/восстановление, риск потери личных данных, утечка незашифрованной заметки, неверный сертификат или не завершённый аппаратный прогон блокируют финальное слияние/релиз. `SKIP` не заменяется зелёным CI. Решение о выпуске принимает владелец после результатов.
+
+## 05.12.2026 — R8 branch and device acceptance snapshot
+
+Basis: [baa7a11](https://github.com/dpsmpx/DP_Knowledge_System/commit/baa7a115e014e4f53dbd03ca47cf1318b45b064c),
+[Python PASS](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47532093021),
+[Android PASS](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47532093243).
+Open PR count 11; GitHub compare reports these relationships at that SHA:
+
+| PR | Head (short) | Relationship to candidate |
+|---|---|---|
+| #318 | baa7a11 | Current scoped candidate |
+| #299 | 09d3c98 | Ancestor, 78 commits behind candidate |
+| #298 | edcc27f | Ancestor, 497 commits behind |
+| #296 | 479803d | Ancestor, 518 commits behind |
+| #295 | ced57d6 | Ancestor, 520 commits behind |
+| #294 | 10fef16 | Ancestor, 526 commits behind |
+| #293 | a755c93 | Ancestor, 534 commits behind |
+| #292 | cac0ea5 | Ancestor, 538 commits behind |
+| #76 | 4293b57 | Ancestor, 551 commits behind |
+| #7 | 4e49da7 | Ancestor, 904 commits behind |
+| #74 | 1a183a5 | Diverged: 45 absent commits; common ancestor #7 |
+
+Ancestry does not prove all functionality survived; do not close or
+delete branches until owner approves integration. #74 is not included;
+BACKUP-SCOPE-01 requires scoped route adaptation before activation.
+
+| Acceptance gate | Evidence / remaining work |
+|---|---|
+| R1–R7 standard CI | PASS at above basis; new device QA code requires new CI |
+| R8 single-button synthetic device suite | Added POLICY-34, MIGRATE-V2-R6, E5-RANK-M7, BOOK-READ-R7; actual execution NOT RUN |
+| 20k full synthetic device QA + physical UI | NOT RUN on new SHA; historical reports not reused |
+| ONNX API 27/28/35 emulator | exact final candidate manual gate NOT RUN |
+| Native model quality and storage/SAF | NOT RUN on exact candidate |
+| BACKUP-SCOPE-01 / peer sync | BLOCKED for integration; no silent legacy fallback |
+| License/NOTICE and final APK certificate | OPEN per INTEGRATION_LICENSE_AUDIT.md |
+| Signed APK installation and update | NOT RUN for this SHA; no release authorization |
+
+Current changes extend the same unified QA button; do not auto-run real
+weights, provider calls, SAF, actual user journal writes or synchronization.
+All four added synthetic checks produce count-only diagnostics and clean
+their own fresh cache fixtures. A PASS is not a manual UI or release PASS.
