@@ -750,3 +750,10 @@ automatic acceptance. Copy report only by explicit action. Small corpus
 is not a 760/20k or full quality benchmark. No physical measurement claimed.
 Existing smoke, historical measurements and four weight-free kernel
 benchmarks remain independent. M4–M8 and device acceptance remain open.
+
+## 05.12.2026 — M4 experimental real-token CPU adapter
+First opt-in llama.cpp implementation for two existing SHA-pinned Qwen3
+0.6B GGUF variants. See [MODEL_M4_EXPERIMENTAL.md](MODEL_M4_EXPERIMENTAL.md).
+Native build is manual and separately gated, default APK remains
+unchanged. Fixed synthetic prompts only. This is not a production chat
+backend, real-weight PASS or M4 completion. M5/M6 remain independent.

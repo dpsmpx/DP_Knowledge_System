@@ -15,10 +15,11 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
     def test_dpks_only_service_has_isolated_uid_and_no_export(self):
         manifest = ET.parse(APP / "flavorAtest/AndroidManifest.xml").getroot()
         services = list(manifest.iter("service"))
-        self.assertEqual(2, len(services))
+        self.assertEqual(3, len(services))
         expected = {
             ".knowledge.KnowledgeOnnxIsolatedService": ":dpks_onnx_cpu",
             ".knowledge.KnowledgeE5LocalInferenceService": ":dpks_e5_cpu",
+            ".knowledge.KnowledgeLocalGenerationService": ":dpks_generation_cpu",
         }
         self.assertEqual(expected, {
             service.get(NS + "name"): service.get(NS + "process")
@@ -35,6 +36,7 @@ class OnnxIsolatedWorkerContract(unittest.TestCase):
                     "KnowledgeOnnxProcessIdentity.java").read_text()
         self.assertIn('com.dpsmpx.dpks:dpks_onnx_cpu', identity)
         self.assertIn('com.dpsmpx.dpks:dpks_e5_cpu', identity)
+        self.assertIn('com.dpsmpx.dpks:dpks_generation_cpu', identity)
         for flavor in ("flavorDefault", "flavorGplay"):
             plain_manifest = APP / flavor / "AndroidManifest.xml"
             if plain_manifest.is_file():

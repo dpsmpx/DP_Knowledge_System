@@ -54,6 +54,7 @@ final class KnowledgeModelSettingsDialog {
     interface E5BuildRequest { void pick(KnowledgeModelFiles.Entry entry); }
     interface E5FdVerifyRequest { void verify(KnowledgeModelFiles.Entry entry); }
     interface E5LocalSmokeRequest { void run(KnowledgeModelFiles.Entry entry); }
+    interface LocalGenerationRequest { void run(KnowledgeModelFiles.Entry entry, int fixture); }
     interface SmokeRequest { void run(); }
     interface FdSmokeRequest { void run(); }
     interface BenchmarkRequest { void run(KnowledgeModelPolicy.Role role); }
@@ -76,6 +77,7 @@ final class KnowledgeModelSettingsDialog {
     private final E5FdVerifyRequest e5FdVerifier;
     private final E5LocalSmokeRequest e5LocalSmoke;
     private final E5LocalSmokeRequest e5RetrievalBenchmark;
+    private final LocalGenerationRequest localGeneration;
     private final SmokeRequest smokeTester;
     private final FdSmokeRequest fdSmokeTester;
     private final BenchmarkRequest benchmarkRunner;
@@ -107,7 +109,8 @@ final class KnowledgeModelSettingsDialog {
                                  final E5BuildRequest e5Build,
                                  final E5FdVerifyRequest e5FdVerify,
                                  final E5LocalSmokeRequest localSmoke,
-                                 final E5LocalSmokeRequest retrievalBenchmark) {
+                                 final E5LocalSmokeRequest retrievalBenchmark,
+                                 final LocalGenerationRequest generationRequest) {
         context = activity;
         files = modelFiles;
         packages = modelPackages;
@@ -122,6 +125,7 @@ final class KnowledgeModelSettingsDialog {
         e5FdVerifier = e5FdVerify;
         e5LocalSmoke = localSmoke;
         e5RetrievalBenchmark = retrievalBenchmark;
+        localGeneration = generationRequest;
         smokeTester = smoke;
         fdSmokeTester = fdSmoke;
         benchmarkRunner = benchmark;
@@ -894,6 +898,10 @@ final class KnowledgeModelSettingsDialog {
                         () -> confirmE5RetrievalBenchmark(entry));
             }
         }
+        if (KnowledgeLocalGenerationClient.available() && KnowledgeLocalGenerationContract.approved(entry)) {
+            addDetailAction(body, page, entry, R.string.knowledge_models_generation_experimental,
+                    () -> confirmLocalGeneration(entry));
+        }
         addDetailAction(body, page, entry, R.string.knowledge_models_package_help,
                 () -> managedBuilder().setMessage(R.string.knowledge_models_package_import_help)
                         .setPositiveButton(android.R.string.ok, (help, which) ->
@@ -902,6 +910,23 @@ final class KnowledgeModelSettingsDialog {
                 () -> confirmRemovePackage(entry));
         addDetailAction(body, page, entry, R.string.knowledge_models_delete,
                 () -> confirmDelete(entry));
+    }
+
+    private void confirmLocalGeneration(final KnowledgeModelFiles.Entry entry) {
+        managedBuilder().setTitle(R.string.knowledge_models_generation_experimental)
+                .setMessage(R.string.knowledge_models_generation_experimental_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_generation_choose, (d, w) -> {
+                    if (!stillInstalled(entry)) return;
+                    managedBuilder().setTitle(R.string.knowledge_models_generation_choose)
+                            .setItems(new String[]{
+                                    context.getString(R.string.knowledge_models_generation_case_en),
+                                    context.getString(R.string.knowledge_models_generation_case_ru),
+                                    context.getString(R.string.knowledge_models_generation_case_unknown),
+                                    context.getString(R.string.knowledge_models_generation_case_injection)},
+                                    (choice, index) -> localGeneration.run(entry, index))
+                            .setNegativeButton(android.R.string.cancel, null).show();
+                }).show();
     }
 
     /** Exact real weights only, opt-in synthetic text, no vault or indexing. */

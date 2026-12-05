@@ -197,6 +197,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeModelPolicy.Role pendingModelImportRole;
     private String pendingModelPackageKey;
     private boolean modelImportActive;
+    private boolean localGenerationActive;
     private KnowledgeModelSettingsDialog modelManager;
     private volatile boolean modelManagerForeground;
     private AlertDialog activeDailyBackupDialog;
@@ -362,7 +363,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             this::runOnnxFdSmoke, this::runSyntheticModelBenchmark,
                             this::inspectOnnxCpuSession, this::runE5TokenizerGoldenQa,
                             this::runE5OnnxMetadataCheck, this::pickOfficialE5Companions,
-                            this::verifyE5FdOnly, this::runLocalE5Smoke, this::runLocalE5RetrievalBenchmark);
+                            this::verifyE5FdOnly, this::runLocalE5Smoke, this::runLocalE5RetrievalBenchmark,
+                            this::runLocalGenerationFixture);
                     modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive
                             && !isAppAccessLocked() && !isFinishing() && !isDestroyed());
                     modelManager.setExternalPreferences(getPreferences(MODE_PRIVATE));
@@ -1076,6 +1078,51 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     /** Explicit real-weight retrieval quality test, separate from the four-vector smoke. */
+    /** Experimental real-weight generation; only built-in synthetic sources. */
+    private void runLocalGenerationFixture(final KnowledgeModelFiles.Entry entry, final int fixture) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeLocalGenerationClient.available()
+                || !KnowledgeLocalGenerationContract.approved(entry)
+                || !KnowledgeLocalGenerationContract.validFixture(fixture)) return;
+        modelImportActive = true;
+        localGenerationActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_generation_running);
+        runningModelImport = modelWorker.submit(() -> {
+            try {
+                final KnowledgeLocalGenerationContract.Report report =
+                        KnowledgeLocalGenerationClient.run(this, modelFiles, entry, fixture);
+                final String summary = getString(R.string.knowledge_models_generation_report,
+                        report.promptTokens, report.generatedTokens, report.loadMillis,
+                        report.firstTokenMillis, report.generationMillis,
+                        report.audit.invalidReferences, report.audit.referenceCount,
+                        report.fixtureMatched ? "MATCH" : "NO MATCH",
+                        report.complete ? "EOS" : "TOKEN LIMIT")
+                        + "\n\nSHA-256: " + entry.sha256 + "\n\n" + report.answer;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_generation_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_generation_experimental)
+                            .setMessage(summary).setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_generation_failed);
+                });
+            }
+        });
+    }
+
     private void runLocalE5RetrievalBenchmark(final KnowledgeModelFiles.Entry entry) {
         if (modelImportActive || embeddingActive || localE5Client.get() != null
                 || !modelManagerForeground || isAppAccessLocked()
@@ -2056,6 +2103,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     private void cancelModelImport() {
         final boolean wasBenchmark = modelBenchmarkActive;
+        localGenerationActive = false;
         modelGeneration.incrementAndGet();
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
@@ -3733,6 +3781,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
         closeSpecializedReview();
+        if (localGenerationActive) cancelModelImport();
         super.onPause();
     }
 

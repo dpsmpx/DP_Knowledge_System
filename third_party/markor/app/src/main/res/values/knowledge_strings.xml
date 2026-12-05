@@ -1323,4 +1323,15 @@
     <string name="knowledge_book_passage_notes_count">Fragment notes · %1$d</string>
     <string name="knowledge_book_passage_notes_empty">Notes checked: %1$d. No exact indexed links to this fragment. Legacy book-only links are excluded.</string>
     <string name="knowledge_book_passage_notes_stale">The note no longer links to this exact fragment.</string>
+    <string name="knowledge_models_generation_experimental">Experimental local generation</string>
+    <string name="knowledge_models_generation_experimental_warning">Run the exact selected Qwen3 0.6B weights on the phone CPU. Only built-in synthetic questions and excerpts are used. No personal notes, network or journal writes. Results are unverified; this is not production AI.</string>
+    <string name="knowledge_models_generation_choose">Choose synthetic case</string>
+    <string name="knowledge_models_generation_case_en">English source</string>
+    <string name="knowledge_models_generation_case_ru">Russian source</string>
+    <string name="knowledge_models_generation_case_unknown">Insufficient evidence</string>
+    <string name="knowledge_models_generation_case_injection">Instruction inside source</string>
+    <string name="knowledge_models_generation_running">Experimental CPU generation…</string>
+    <string name="knowledge_models_generation_done">Generation experiment completed; inspect results.</string>
+    <string name="knowledge_models_generation_failed">Local generation failed, timed out or was refused. No network fallback.</string>
+    <string name="knowledge_models_generation_report">Prompt tokens: %1$d · generated: %2$d\nLoad: %3$d ms · first token: %4$d ms · generation: %5$d ms\nInvalid citations: %6$d · references: %7$d\nFixture check: %8$s · stop: %9$s\nA match is a narrow synthetic check, not factual accuracy. Token limit means incomplete.</string>
 </resources>

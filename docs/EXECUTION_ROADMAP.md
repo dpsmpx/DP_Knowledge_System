@@ -747,3 +747,21 @@ remains after unlock, snapshot scrubbed; no note text or index exported.
 RU/EN, JVM/static regression and device acceptance. CI pending, physical
 device NOT RUN; private scope checks note link, not a fresh book read
 after leaving reader. No DPLearn changes, main merge or release.
+
+### M4 experimental isolated native generation and B-003 CI correction — 05.12.2026
+HEAD 9c08f2b: Python 47562629946, 865 tests / one outdated static
+backlink signature assertion; Android 47562629924 SUCCESS. Correct the
+assertion to require scoped lookup and retain the whole-book wrapper.
+One grouped M4 delivery: pinned llama.cpp CPU JNI implementation, manual
+separate NDK build and license/revision assets, disabled-by-default
+native candidate and isolated service, read-only exact model FD,
+receiver SHA/size check, memory and time budgets, bounded greedy token
+generation, strict UTF-8/stop result envelope, fixed EN/RU/UNKNOWN/source
+instruction cases, existing citation audit, metrics and foreground-only
+model manager route with cancel. Only two existing pinned Qwen3 0.6B
+weights; no arbitrary model/prompt, note data, cloud fallback or journal
+mutation. Normal APK keeps its existing native ABI inventory; no new
+automatic workflow. Native compilation/device/real weights NOT RUN:
+normal CI tests Java/contracts only. M4 remains partial, next separately
+verify native candidate and then real source-grounded inference. No main
+merge, signed APK or release.
