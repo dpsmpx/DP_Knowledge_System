@@ -66,6 +66,7 @@ public final class KnowledgeMigrationInventory {
 
         final File noBackup = context.getNoBackupFilesDir();
         final Set<String> derived = new HashSet<>();
+        derived.add(KnowledgeDailyBackupFiles.DIRECTORY);
         derived.add("knowledge_index_v1.sqlite");
         derived.add("knowledge_index_v1.sqlite-wal");
         derived.add("knowledge_index_v1.sqlite-shm");

@@ -26,5 +26,8 @@ class ScopedBackupCaptureTests(unittest.TestCase):
         self.assertNotIn("knowledge_workspace_v1", capture)
         self.assertNotIn("WorkManager", capture)
         self.assertNotIn("renameTo(", capture)
-        self.assertFalse((JAVA / "KnowledgeDailyBackupWorker.java").exists(),
-                         "Scheduling must be implemented with explicit scoped authorization")
+        worker = (JAVA / "KnowledgeDailyBackupWorker.java").read_text()
+        self.assertIn("KnowledgeScopedBackupSnapshot.prepare(", worker)
+        self.assertIn("KnowledgeDailyBackup.allowed(context, grant)", worker)
+        self.assertIn("KnowledgeDailyBackup.publish(", worker)
+        self.assertNotIn("knowledge_workspace_v1", worker)

@@ -114,3 +114,12 @@ unbound legacy, no actual scheduler or persistent authorization yet.
 Automated code tests pending. Physical capture, background consent,
 publication/retention, clean restore, SAF and peer sync remain open.
 Do not mark BACKUP-SCOPE-01 resolved or count this as an enabled daily backup.
+
+### BACKUP-SCOPE-01b/c local progress
+
+User opt-in, Keystore, periodic/one-shot WorkManager, revocation,
+scoped private publication/readback and three-copy retention implemented.
+Auto backup pauses when app lock enabled or root differs. Migration does
+not export/import local authorization or retained backup directory.
+Standard CI pending; actual Android execution NOT RUN. No external
+backup, accessible archive browser/restore, peer sync or release yet.

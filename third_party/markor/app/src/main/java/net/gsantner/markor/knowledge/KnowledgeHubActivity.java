@@ -197,7 +197,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private String pendingModelPackageKey;
     private boolean modelImportActive;
     private KnowledgeModelSettingsDialog modelManager;
-    private boolean modelManagerForeground;
+    private volatile boolean modelManagerForeground;
+    private AlertDialog activeDailyBackupDialog;
     private KnowledgeSpecializedReviewSession specializedReview;
     private AlertDialog modelProgressDialog;
     private TextView modelProgressText;
@@ -2095,6 +2096,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (id == R.id.knowledge_backup_export) requestJournalExport();
             else if (id == R.id.knowledge_backup_import) requestJournalImport();
             else if (id == R.id.knowledge_backup_recovery) requestJournalRecovery();
+            else if (id == R.id.knowledge_daily_backup) showDailyBackup();
             else if (id == R.id.knowledge_data_settings_transfer) {
                 startActivity(new Intent(this, KnowledgeSettingsTransferActivity.class));
             } else if (id == R.id.knowledge_data_full_migration) {
@@ -2106,6 +2108,118 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             return true;
         });
         popup.show();
+    }
+
+    /** Existing data tools route. No background permission inferred from app unlock. */
+    private void showDailyBackup() {
+        if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
+        final String grant = KnowledgeDailyBackup.currentGrant(this);
+        final AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_daily_backup_title)
+                .setMessage(KnowledgeDailyBackup.describe(this, boundNotebookRoot))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (grant == null) {
+            builder.setPositiveButton(R.string.knowledge_daily_backup_enable,
+                    (d, w) -> promptDailyBackupPassword());
+        } else {
+            builder.setPositiveButton(R.string.knowledge_daily_backup_now, (d, w) -> {
+                if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
+                try {
+                    KnowledgeDailyBackup.now(this, grant);
+                    Toast.makeText(this, R.string.knowledge_daily_backup_requested, Toast.LENGTH_SHORT).show();
+                } catch (Exception denied) {
+                    Toast.makeText(this, R.string.knowledge_daily_backup_failed, Toast.LENGTH_LONG).show();
+                }
+            });
+            builder.setNeutralButton(R.string.knowledge_daily_backup_disable, (d, w) -> {
+                if (!modelManagerForeground || isAppAccessLocked()) return;
+                try {
+                    KnowledgeDailyBackup.stop(this, grant);
+                    Toast.makeText(this, R.string.knowledge_daily_backup_disabled, Toast.LENGTH_SHORT).show();
+                } catch (Exception denied) {
+                    Toast.makeText(this, R.string.knowledge_daily_backup_failed, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        showDailyBackupDialog(builder);
+    }
+
+    private void showDailyBackupDialog(final AlertDialog.Builder builder) {
+        if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+        final AlertDialog dialog = builder.create();
+        activeDailyBackupDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeDailyBackupDialog == dialog) activeDailyBackupDialog = null;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null)
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void promptDailyBackupPassword() {
+        final int scan = scanGeneration.get();
+        if (!modelManagerForeground || !journalTransferCurrent(scan)
+                || net.gsantner.markor.activity.AppLockManager.isEnabled(this)) {
+            Toast.makeText(this, R.string.knowledge_daily_backup_lock, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final File root = boundNotebookRoot;
+        final long epoch = workspaceSession.selectionEpoch();
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(24, 0, 24, 0);
+        final EditText password = passwordInput(this), confirmation = passwordInput(this);
+        password.setHint(R.string.knowledge_backup_password);
+        confirmation.setHint(R.string.knowledge_backup_password_confirm);
+        password.setSaveEnabled(false);
+        confirmation.setSaveEnabled(false);
+        fields.addView(password);
+        fields.addView(confirmation);
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_daily_backup_title)
+                .setMessage(getString(R.string.knowledge_daily_backup_consent, root.getPath()))
+                .setView(fields).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_daily_backup_enable, (d, w) -> {
+                    final int length = password.length();
+                    if (length < 12 || length > 512 || !android.text.TextUtils.equals(
+                            password.getText(), confirmation.getText())) {
+                        password.setText(""); confirmation.setText("");
+                        Toast.makeText(this, R.string.knowledge_backup_password_invalid, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!modelManagerForeground || !journalTransferCurrent(scan)) {
+                        password.setText(""); confirmation.setText("");
+                        return;
+                    }
+                    final char[] chars = new char[length];
+                    password.getText().getChars(0, length, chars, 0);
+                    password.setText(""); confirmation.setText("");
+                    try {
+                        worker.submit(() -> {
+                            boolean ok = false;
+                            try {
+                                KnowledgeDailyBackup.start(this, root, epoch, chars,
+                                        () -> modelManagerForeground && journalTransferCurrent(scan));
+                                ok = true;
+                            } catch (Exception denied) {
+                                // Fixed diagnostic only; paths and passwords never logged.
+                            } finally { java.util.Arrays.fill(chars, '\0'); }
+                            final boolean success = ok;
+                            runOnUiThread(() -> {
+                                if (!modelManagerForeground || !journalTransferCurrent(scan)) return;
+                                Toast.makeText(this, success ? R.string.knowledge_daily_backup_requested
+                                        : R.string.knowledge_daily_backup_failed, Toast.LENGTH_LONG).show();
+                            });
+                        });
+                    } catch (RuntimeException stopped) { java.util.Arrays.fill(chars, '\0'); }
+                }));
+        if (activeDailyBackupDialog != null) {
+            final AlertDialog passwordDialog = activeDailyBackupDialog;
+            passwordDialog.setOnDismissListener(d -> {
+                password.setText(""); confirmation.setText("");
+                if (activeDailyBackupDialog == passwordDialog) activeDailyBackupDialog = null;
+            });
+        }
     }
 
     private void showWorkspacePage(final int requested) {
@@ -2823,6 +2937,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     @Override
     protected void onPause() {
         modelManagerForeground = false;
+        if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
         closeSpecializedReview();

@@ -1253,4 +1253,23 @@
     <string name="knowledge_book_read_copy">Скопировать цитату</string>
     <string name="knowledge_book_read_return">Вернуться к фрагменту</string>
     <string name="knowledge_book_read_verifying">Проверяю оригинал перед переходом…</string>
+    <string name="knowledge_daily_backup_title">Ежедневное зашифрованное резервирование</string>
+    <string name="knowledge_daily_backup_enable">Включить для этого блокнота</string>
+    <string name="knowledge_daily_backup_now">Создать копию сейчас</string>
+    <string name="knowledge_daily_backup_disable">Отключить</string>
+    <string name="knowledge_daily_backup_disabled">Расписание отключено. Существующие копии сохранены.</string>
+    <string name="knowledge_daily_backup_requested">Задание резервирования запрошено. Проверьте статус после выполнения.</string>
+    <string name="knowledge_daily_backup_failed">Не удалось запустить резервирование. Проверьте выбранный блокнот, блокировку приложения и свободное место.</string>
+    <string name="knowledge_daily_backup_lock">Фоновое резервирование приостанавливается при включённой блокировке DPKS. Фоновое чтение запрещено.</string>
+    <string name="knowledge_daily_backup_consent">Разрешить ежедневные зашифрованные копии только этого блокнота:\n%1$s\n\nWorkManager запускается примерно раз в 24 часа при зарядке, достаточном заряде и свободном месте. Включает файлы блокнота и проверенный журнал при наличии, не всё состояние приложения и не секреты. Три свежие проверенные копии на разрешение в приватном хранилище; удаление приложения уничтожит их. Смена блокнота приостанавливает разрешение. Блокировка DPKS запрещает фоновое чтение. Запомните пароль архива: Keystore не восстановит его после переустановки. Внешний экспорт и восстановление пока недоступны в этом меню.</string>
+    <string name="knowledge_daily_backup_state_off">Отключено — нет разрешения на фоновое чтение.</string>
+    <string name="knowledge_daily_backup_state_on">Разрешено для выбранного блокнота. Выполнение зависит от ограничений Android.</string>
+    <string name="knowledge_daily_backup_state_other">Приостановлено — разрешение относится к другому блокноту. Отключите его и явно разрешите новый.</string>
+    <string name="knowledge_daily_backup_state_no_result">Нет завершённой копии для этого разрешения.</string>
+    <string name="knowledge_daily_backup_state_result">Последняя попытка: %1$s · %2$s\nПоследняя проверенная копия: %3$s · %4$d файлов · %5$d МиБ данных</string>
+    <string name="knowledge_daily_backup_success">Проверенная локальная копия</string>
+    <string name="knowledge_daily_backup_paused">Приостановлено или недоступно</string>
+    <string name="knowledge_daily_backup_error">Ошибка</string>
+    <string name="knowledge_daily_backup_running">Создаётся зашифрованная локальная копия</string>
+    <string name="knowledge_daily_backup_local_only">Только локальные приватные копии. Без SAF, облачного переноса, восстановления или синхронизации. Копии прежних разрешений не удаляются.</string>
 </resources>

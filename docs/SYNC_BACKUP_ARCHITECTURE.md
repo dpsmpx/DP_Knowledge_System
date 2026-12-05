@@ -199,3 +199,25 @@ publication or scheduler enabled. Subsequent stage must define staging
 cleanup, resource/space limits, grant persistence and app-lock/background
 semantics, scope-keyed retention and authenticated SAF readback. #74
 remains open; restore compatibility/peer integration and device QA open.
+
+### BACKUP-SCOPE-01b/c local implementation (05.12.2026)
+
+One user-authorized notebook/generation at a time. Durable preference
+stores the grant plus password encrypted with a device-only Keystore key;
+GCM AAD includes the complete grant, so old ciphertext cannot be
+substituted for another grant. No restored preference can authorize
+a worker. Schedule 24h approximately, charging and sufficient battery/
+storage, independent one-shot work request. App lock enabled pauses all
+background backup reads (including one-shot); do not change lock
+automatically. Root change pauses, not silently reauthorizes. Explicit
+disable durably removes grant and sealed password before cancelling jobs.
+Each generation is stored separately in private no-backup directory;
+verify authenticated archive and copy readback before native no-replace
+publication; retain three only after new verified copy; no cross-grant
+pruning. Dedicated cache staging is cleaned on next authorized capture.
+No guarantee of filesystem transaction with external writers, exact
+daily delivery, power-loss directory durability, or plaintext-cache
+cleanup immediately after process death. App removal loses local copies;
+prior grants may consume disk. UI explains scope and limitations.
+Local archive access/export, SAF readback, compatible clean restore,
+peer protocol and physical QA remain open.

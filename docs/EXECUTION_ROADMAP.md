@@ -340,3 +340,24 @@ JVM integration tests inject a synthetic journal seal, not a replay claim.
 New CI pending; device NOT RUN. Next BACKUP-SCOPE-01b/c: actual opt-in
 settings, durable revocation and scope-separated retention/publication
 with foreground/background lock policy; then adapt restore and peer routes.
+
+### R8 / BACKUP-SCOPE-01b/c local schedule — 05.12.2026
+
+01a HEAD c465f03: Python 47533655620 / Android 47533655660 SUCCESS.
+Existing Data menu gains one daily encrypted backup dialog with explicit
+root/password confirmation, status, now/disable; no new top-level route.
+One persisted generation-bound grant + Keystore AES-GCM sealed password
+(AAD binds grant), opt-in WorkManager 24h, charging/battery/storage
+constraints, user-triggered one-time request, no network. App-lock-enabled
+means background reads are paused even when UI is authenticated.
+Revocation clears durable grant before cancellation; worker checks exact
+grant, scope, epoch and access, then verifies encrypted capture and
+readback of a second private copy, syncs file, publishes via no-replace
+native link under revocation gate. Retain latest + two per grant; previous
+grants preserved; private staging cleanup on next capture. Device-local
+grant/password and backup directory excluded from migration export/import;
+legacy full-backup shared-pref exclusion. Actual scheduled execution,
+Keystore, link durability, OEM background behavior, crash and restore
+NOT RUN. No SAF, backup browser/export/restore or peer merge yet.
+Next 01c: expose verified copies through explicit SAF export and clean
+restore, then 01d peer protocol. New CI pending; no merge or release.

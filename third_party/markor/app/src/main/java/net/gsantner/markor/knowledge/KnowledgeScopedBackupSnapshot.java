@@ -37,7 +37,7 @@ final class KnowledgeScopedBackupSnapshot {
     static Prepared prepare(Context context, File expectedRoot, long epoch, String queuedGrant,
             KnowledgeWorkspaceSession.RootSelection selected, KnowledgeBackupScope.GrantSelection liveGrant,
             KnowledgeWorkspaceOperations.Access access, char[] password) throws Exception {
-        return prepare(context.getNoBackupFilesDir(), context.getCacheDir(), expectedRoot, epoch,
+        return prepare(context.getNoBackupFilesDir(), KnowledgeDailyBackupFiles.staging(context.getCacheDir()), expectedRoot, epoch,
                 queuedGrant, selected, liveGrant, access, password, workspace -> {
                     final JSONObject info = KnowledgePythonBridge.journalExportInfo(context, workspace.getAbsolutePath());
                     if (!"dpksys.backup.v1".equals(info.getString("protocol")))

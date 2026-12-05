@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- DPKS contributors, 2026. SPDX-License-Identifier: Apache-2.0 -->
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/knowledge_daily_backup" android:title="@string/knowledge_daily_backup_title" />
     <item android:id="@+id/knowledge_backup_export" android:title="@string/knowledge_backup_export" />
     <item android:id="@+id/knowledge_backup_import" android:title="@string/knowledge_backup_import" />
     <item android:id="@+id/knowledge_backup_recovery" android:title="@string/knowledge_backup_recovery" />

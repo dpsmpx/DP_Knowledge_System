@@ -44,6 +44,7 @@ class RedesignTests(unittest.TestCase):
                 "knowledge_semantic_search": "promptSemanticQuestion()",
             }),
             (hub, "knowledge_journal_tools", "KnowledgeHubActivity.java", {
+                "knowledge_daily_backup": "showDailyBackup()",
                 "knowledge_backup_export": "requestJournalExport()",
                 "knowledge_backup_import": "requestJournalImport()",
                 "knowledge_backup_recovery": "requestJournalRecovery()",
