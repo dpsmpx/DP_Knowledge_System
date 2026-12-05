@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 public final class KnowledgeOnnxProcessIdentity {
     private static final String PACKAGE_PREFIX = "com.dpsmpx.dpks:dpks_onnx_cpu";
     private static final String E5_PACKAGE_PREFIX = "com.dpsmpx.dpks:dpks_e5_cpu";
+    private static final String GENERATION_PACKAGE_PREFIX = "com.dpsmpx.dpks:dpks_generation_cpu";
 
     private KnowledgeOnnxProcessIdentity() { }
 
@@ -39,11 +40,13 @@ public final class KnowledgeOnnxProcessIdentity {
         }
     }
 
-    /** Both private isolated workers; Android permits only the leading ':' in process names. */
+    /** Private isolated workers; Android permits only the leading ':' in process names. */
     static boolean workerName(final String process) {
         return process != null && (process.equals(PACKAGE_PREFIX)
                 || process.startsWith(PACKAGE_PREFIX + ":")
                 || process.equals(E5_PACKAGE_PREFIX)
-                || process.startsWith(E5_PACKAGE_PREFIX + ":"));
+                || process.startsWith(E5_PACKAGE_PREFIX + ":")
+                || process.equals(GENERATION_PACKAGE_PREFIX)
+                || process.startsWith(GENERATION_PACKAGE_PREFIX + ":"));
     }
 }

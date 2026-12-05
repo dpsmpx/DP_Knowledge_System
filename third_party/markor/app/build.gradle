@@ -17,6 +17,18 @@ if (enable_plugin_kotlin) {
 // Chaquopy 17.2 needs API 24; Android 7.0 and newer are supported.
 rootProject.ext.version_minSdk = 24
 
+// Experimental native generation is a separate, manually built candidate.
+// Normal CI/release never downloads llama.cpp or packages this library.
+def dpksLocalGeneration = project.findProperty('dpksLocalGeneration') == 'true'
+def dpksLlamaOutput = file("${buildDir}/dpks-llama")
+if (dpksLocalGeneration && (!new File(dpksLlamaOutput, 'jniLibs/arm64-v8a/libdpks_llama.so').isFile()
+        || !new File(dpksLlamaOutput, 'assets/dpks-llama-LICENSE.txt').isFile()
+        || !new File(dpksLlamaOutput, 'assets/dpks-llama-revision.txt').isFile()
+        || new File(dpksLlamaOutput, 'assets/dpks-llama-revision.txt').text.trim() !=
+           'd3146f2b56c2db4711ac8391871c9e529d1946d7')) {
+    throw new GradleException('Build the pinned experimental llama.cpp adapter first')
+}
+
 android {
     buildToolsVersion rootProject.ext.version_buildTools
     compileSdkVersion rootProject.ext.version_compileSdk
@@ -33,6 +45,7 @@ android {
         minSdkVersion rootProject.ext.version_minSdk
         targetSdkVersion rootProject.ext.version_compileSdk
         buildConfigField "boolean", "IS_TEST_BUILD", "false"
+        buildConfigField "boolean", "DPKS_LOCAL_GENERATION", "false"
         buildConfigField "boolean", "IS_GPLAY_BUILD", "false"
         buildConfigField "String[]", "DETECTED_ANDROID_LOCALES", "${findUsedAndroidLocales()}"
         buildConfigField "String", "BUILD_DATE", "\"${getBuildDate()}\""
@@ -57,6 +70,8 @@ android {
                     : Integer.parseInt(new Date().format('yyMMdd'))
             versionName = defaultConfig.versionName + "-" + new Date().format('HHmm')
             buildConfigField "boolean", "IS_TEST_BUILD", "true"
+            buildConfigField "boolean", "DPKS_LOCAL_GENERATION", dpksLocalGeneration.toString()
+            manifestPlaceholders = [dpksGenerationEnabled: dpksLocalGeneration.toString()]
         }
         flavorDefault {
         }
@@ -67,6 +82,12 @@ android {
 
     sourceSets {
         main { assets.srcDirs = ['src/main/assets'] }
+        if (dpksLocalGeneration) {
+            flavorAtest {
+                jniLibs.srcDir(new File(dpksLlamaOutput, 'jniLibs'))
+                assets.srcDir(new File(dpksLlamaOutput, 'assets'))
+            }
+        }
         if (enable_plugin_kotlin) {
             main.java.srcDirs += 'src/main/kotlin'
         }
@@ -237,3 +258,8 @@ dependencies {
         }
     }
 }
+
+
+// Exact resolved runtime inventory for the existing integration CI.
+// Release configuration is resolved, not assembled or signed.
+apply from: 'dpks-dependency-evidence.gradle'

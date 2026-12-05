@@ -23,3 +23,10 @@ Python и Android build отменяют **устаревшие запуски �
 **Инцидент 03.12 (PR #299, `434050d`):** Python 47069985561 SUCCESS; Android 47069985716 завершился до компиляции после двух попыток получения `com.chaquo.python:gradle:17.2.0` (Maven Central HTTP 429). В обычном Android CI включён официальный Gradle cache через setup-java; ключ учитывает Gradle scripts, properties, wrapper, version catalog и lockfile. Не кэшируем APK, пользовательские данные или файлы подписи отдельным workflow. Первый запуск или новый ключ по-прежнему может зависеть от Maven Central; кэш не является гарантией от HTTP 429. Не меняем версии, репозитории, проверки, retry/failure policy, ONNX или release workflow. Добавлен статический контракт; подтверждение работы кэша требует успешного CI и последующего совместимого запуска.
 
 **Подтверждение кэша 03.12:** Android CI 47071323189 (HEAD `063453b`) SUCCESS; журнал job 144131196123 подтверждает cache hit и успешное восстановление Gradle Wrapper и Gradle cache. Все этапы JVM/build/APK/privacy/package ID/native ABI выполнены успешно. Это не гарантирует доступность зависимостей при изменении ключа или cache miss.
+
+**05.12.2026:** Experimental llama.cpp build is manual, separately
+packaged only with `-PdpksLocalGeneration=true`; no automatic workflow or
+dependency download. Ordinary PR CI stays one Python/Android pair and
+does not compile the optional native adapter. The ordinary 44-library
+APK inventory is not relaxed. Native candidate needs separate exact
+APK, dependency/license/ABI and device acceptance before promotion.

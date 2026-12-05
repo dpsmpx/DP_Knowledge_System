@@ -570,8 +570,10 @@ class AndroidBookLibraryTests(unittest.TestCase):
                           "MAX_LINK_CANDIDATES_PER_NOTE", "getCanonicalFile()",
                           "KnowledgeBookNoteLink.parseAt(", "CodingErrorAction.REPORT",
                           "Arrays.fill(content, (byte) 0)", "PAGE_SIZE = 40",
-                          "readMatchingNote(note, sha)", "Scan cancelled"):
+                          "readMatchingNote(note, sha, uri)", "Scan cancelled"):
             self.assertIn(invariant, links)
+        self.assertIn("verifiedSharedNote(directory, relative, sha, null)", links)
+        self.assertIn("uri.equals(candidate.uri)", links)
         self.assertNotIn("SharedPreferences", links)
         self.assertNotIn("Intent.EXTRA_TEXT", books)
 

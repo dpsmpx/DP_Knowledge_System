@@ -506,6 +506,31 @@ final class KnowledgeModelFiles {
         }
     }
 
+    /** Registered, content-addressed single weight. The isolated receiver
+     * independently hashes the very descriptor it will execute. */
+    synchronized File generationWeight(final Entry entry) throws IOException {
+        if (!KnowledgeLocalGenerationContract.approved(entry))
+            throw new IOException("Unapproved experimental generation weight");
+        return registeredExperimentWeight(entry);
+    }
+
+    synchronized File rerankingWeight(final Entry entry) throws IOException {
+        if (!KnowledgeLocalRerankBenchmark.approved(entry))
+            throw new IOException("Unapproved experimental reranking weight");
+        return registeredExperimentWeight(entry);
+    }
+
+    private File registeredExperimentWeight(final Entry entry) throws IOException {
+        for (final Entry current : installed()) {
+            if (current.role == entry.role && current.format == entry.format
+                    && current.sha256.equals(entry.sha256) && current.bytes == entry.bytes) {
+                final File file = modelFile(entry.sha256, entry.format);
+                if (file.isFile() && file.length() == entry.bytes) return file;
+            }
+        }
+        throw new IOException("Experimental weight no longer installed");
+    }
+
     synchronized boolean delete(final Entry entry) throws IOException {
         if (entry == null) return false;
         final File metadata = metadataFile(entry.sha256, entry.role);

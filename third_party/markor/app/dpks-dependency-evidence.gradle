@@ -1,0 +1,93 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+
+// No publishing, signing, POM downloads or additional Gradle invocation.
+tasks.register('dpksDependencyEvidence') {
+    group = 'verification'
+    description = 'Resolve both DPKS runtime graphs and inventory source artifacts'
+    doLast {
+        def variants = [:]
+        def artifactCache = [:]
+        def digestFile = { File f ->
+            def md = MessageDigest.getInstance('SHA-256')
+            f.withInputStream { input ->
+                byte[] buffer = new byte[65536]
+                int n
+                while ((n = input.read(buffer)) != -1) {
+                    if (n > 0) md.update(buffer, 0, n)
+                }
+            }
+            md.digest().encodeHex().toString()
+        }
+        def inspect = { File f ->
+            if (!f.isFile()) throw new GradleException('Dependency artifact is not a regular file')
+            def notices = [], nested = []
+            if (f.name.toLowerCase(Locale.ROOT).endsWith('.aar') ||
+                    f.name.toLowerCase(Locale.ROOT).endsWith('.jar') ||
+                    f.name.toLowerCase(Locale.ROOT).endsWith('.zip')) {
+                new ZipFile(f).withCloseable { archive ->
+                    archive.entries().each { entry ->
+                        if (!entry.directory) {
+                            String name = entry.name
+                            String leaf = name.substring(name.lastIndexOf('/') + 1)
+                            if (leaf ==~ /(?i).*(license|licence|notice|copyright).*/) notices.add(name)
+                            if (name.endsWith('.jar') || name.endsWith('.so')) nested.add(name)
+                        }
+                    }
+                }
+            }
+            [filename: f.name, bytes: f.length(), sha256: digestFile(f),
+             notice_candidates: notices.unique().sort(), nested_libraries: nested.unique().sort()]
+        }
+        ['flavorAtestDebugRuntimeClasspath', 'flavorAtestReleaseRuntimeClasspath'].each { name ->
+            def configuration = configurations.getByName(name)
+            def result = configuration.incoming.resolutionResult
+            def components = result.allComponents.collect { item ->
+                def id = item.id
+                def row = [id: id.displayName]
+                if (id instanceof ModuleComponentIdentifier) {
+                    row.putAll([group: id.group, module: id.module, version: id.version])
+                }
+                row
+            }.sort { it.id }
+            def edges = result.allDependencies.collect { dep ->
+                if (!(dep instanceof ResolvedDependencyResult)) {
+                    throw new GradleException('Unresolved DPKS runtime dependency')
+                }
+                [from: dep.from.id.displayName, requested: dep.requested.displayName,
+                 selected: dep.selected.id.displayName, constraint: dep.constraint]
+            }.sort { a, b -> (a.from <=> b.from) ?: (a.selected <=> b.selected) ?: (a.requested <=> b.requested) ?: (a.constraint <=> b.constraint) }
+            // Gradle file dependencies (including generated runtime artifacts)
+            // may not be nodes in ResolutionResult. Do not invent Maven
+            // coordinates or publish opaque IDs containing runner paths.
+            def known = components.collect { it.id } as Set
+            def artifacts = configuration.incoming.artifacts.artifacts.collect { artifact ->
+                File f = artifact.file
+                def detail = artifactCache.computeIfAbsent(f) { inspect(f) }
+                def id = artifact.id.componentIdentifier
+                def identifier = id.displayName
+                if (!known.contains(identifier)) {
+                    if (id instanceof ModuleComponentIdentifier || id instanceof ProjectComponentIdentifier)
+                        throw new GradleException('Resolved module/project artifact missing from runtime graph')
+                    identifier = "file:" + detail.filename + ":" + detail.sha256
+                    if (known.add(identifier))
+                        components.add([id: identifier, kind: 'artifact_only'])
+                }
+                [component: identifier] + detail
+            }.unique { a -> [a.component, a.filename, a.sha256] }.sort { a, b ->
+                (a.component <=> b.component) ?: (a.filename <=> b.filename) ?: (a.sha256 <=> b.sha256)
+            }
+            components.sort { it.id }
+            variants[name] = [components: components, edges: edges, artifacts: artifacts]
+        }
+        File output = layout.buildDirectory.file('reports/dpks-dependency-evidence.json').get().asFile
+        output.parentFile.mkdirs()
+        output.setText(JsonOutput.prettyPrint(JsonOutput.toJson(
+                [format: 'dpks.gradle-runtime-evidence.v1', source_commit: rootProject.ext.getGitHash, variants: variants])) + '\n', 'UTF-8')
+    }
+}

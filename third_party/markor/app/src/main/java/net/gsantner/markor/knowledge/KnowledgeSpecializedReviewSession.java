@@ -17,8 +17,10 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.model.AppSettings;
 
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -27,11 +29,15 @@ import java.util.function.BooleanSupplier;
 /** One transient human-review flow; no decision or source authority. */
 final class KnowledgeSpecializedReviewSession {
     private final Activity activity;
+    private final long selectionEpoch;
+    private final KnowledgeWorkspaceSession workspace;
     private final BooleanSupplier access;
     private volatile boolean closed;
     private AlertDialog current;
 
-    KnowledgeSpecializedReviewSession(final Activity activity, final BooleanSupplier access) {
+    KnowledgeSpecializedReviewSession(final Activity activity, final long selectionEpoch, final KnowledgeWorkspaceSession workspace, final BooleanSupplier access) {
+        this.workspace = workspace;
+        this.selectionEpoch = selectionEpoch;
         this.activity = activity;
         this.access = access;
     }
@@ -43,17 +49,30 @@ final class KnowledgeSpecializedReviewSession {
         if (activity instanceof KnowledgeDocumentActivity) {
             return ((KnowledgeDocumentActivity) activity).beginSpecializedReview(notebook);
         }
-        return new KnowledgeSpecializedReviewSession(activity, () -> false);
+        return new KnowledgeSpecializedReviewSession(activity, -1L, null, () -> false);
     }
+
+    KnowledgeWorkspaceSession workspace() { return workspace; }
 
     /** UI thread only: also checks current foreground, lock and selected notebook. */
     boolean allowed() {
-        return !closed && !activity.isFinishing() && !activity.isDestroyed() && access.getAsBoolean();
+        return isOpen() && !activity.isFinishing() && !activity.isDestroyed() && access.getAsBoolean();
     }
 
     /** Worker-side cancellation gate: do not touch views or lifecycle off the UI thread. */
     boolean isOpen() {
-        return !closed;
+        return !closed && KnowledgeWorkspaceOperations.isSelectionCurrent(selectionEpoch);
+    }
+
+    /** Worker-only: recheck closure after waiting on the workspace monitor.
+     * The operation receives the path only for synchronous use. */
+    <T> T runWorkspace(final KnowledgeWorkspaceSession workspace,
+            final KnowledgeWorkspaceSession.Operation<T, Exception> operation) throws Exception {
+        if (workspace == null || workspace != this.workspace) throw new IOException("Review route unavailable");
+        return workspace.withPath(() -> AppSettings.get(activity).getNotebookDirectory(), path -> {
+            if (!isOpen()) throw new IOException("Review session closed");
+            return operation.run(path);
+        });
     }
 
     boolean canAct(final DialogInterface dialog) {

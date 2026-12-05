@@ -12,6 +12,7 @@ package net.gsantner.opoc.util;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 import android.text.TextUtils;
 import android.util.Log;
 import android.widget.Toast;
@@ -172,19 +173,26 @@ public class GsBackupUtils {
      */
     @SuppressLint("ApplySharedPref")
     public static void loadBackup(final Context context, final File backupFileContainingJson) {
+        loadBackup(context, backupFileContainingJson, null);
+    }
+
+    /** Preserve a caller-specified local-only preference on every imported group. */
+    @SuppressLint("ApplySharedPref")
+    public static void loadBackup(final Context context, final File backupFileContainingJson,
+                                  final String localOnlyKey) {
         try {
             final JSONObject json = new JSONObject(GsFileUtils.readTextFileFast(backupFileContainingJson).first);
             final List<SharedPreferences.Editor> editors = new ArrayList<>();
             for (Iterator<String> it = json.keys(); it.hasNext(); ) {
                 final String prefName = it.next();
                 final SharedPreferences sp = context.getSharedPreferences(prefName, Context.MODE_PRIVATE);
-                final SharedPreferences.Editor edit = sp.edit();
+                final SharedPreferences.Editor edit = GsPreferenceWriteBarrier.editor(sp.edit());
                 final Object _pref = json.get(prefName);
                 if (_pref instanceof JSONObject) {
                     final JSONObject prefJson = (JSONObject) _pref;
                     for (Iterator<String> pit = prefJson.keys(); pit.hasNext(); ) {
                         final String key = pit.next();
-                        if (isPrefKeyAllowBackup(key)) {
+                        if (!key.equals(localOnlyKey) && isPrefKeyAllowBackup(key)) {
                             final Object value = prefJson.get(key);
                             if (value instanceof Integer) {
                                 edit.putInt(key, (Integer) value);

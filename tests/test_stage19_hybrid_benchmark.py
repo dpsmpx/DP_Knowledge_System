@@ -10,7 +10,7 @@ import unittest
 from scripts.benchmark_stage19_hybrid import (
     DIMENSIONS, LSH_BITS, LSH_SAMPLES, LSH_TABLES,
     MAX_SEMANTIC_CANDIDATES, NEGATIVE_CASE, RRF_K, SYNONYM_CASE,
-    basis, benchmark, build_synthetic_embeddings, lsh_buckets, lsh_probes,
+    aggregate_quality, basis, benchmark, build_synthetic_embeddings, lsh_buckets, lsh_probes,
     rrf_combine, search_semantic_mirror, synthetic_angular_noise_probe,
     synthetic_multichunk_cap_probe,
 )
@@ -171,6 +171,7 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
     def test_labeled_diverse_queries_expose_gain_and_false_positive_cost(self):
         data = benchmark(512, 2)
         self.assertEqual(512, data['embeddings'])
+        self.assert_partial_coverage(data, 512)
         self.assertEqual(7, len(data['queries']))
         self.assertEqual(synthetic_multichunk_cap_probe(), data['multichunk_cap_probe'])
         self.assertEqual(synthetic_angular_noise_probe(), data['angular_noise_probe'])
@@ -198,13 +199,52 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
         self.assertNotIn('.md', json.dumps(data))  # no synthetic note paths in output
         self.assertIn('not a model evaluation', ' '.join(data['limitations']))
         for stage in ('lexical_lookup', 'legacy_semantic_lookup',
-                      'semantic_lookup', 'rrf_fusion'):
+                      'semantic_lookup', 'rrf_fusion', 'hybrid_lookup_total'):
             self.assertGreaterEqual(data[stage]['p95_ms'], data[stage]['p50_ms'])
+
+    def test_aggregate_quality_does_not_count_no_gold_as_perfect_recall(self):
+        channels = ('lexical', 'legacy_semantic', 'synthetic_semantic', 'rrf_hybrid')
+        positive = {'recall_at_6': .5, 'precision_at_6': .5,
+                    'false_positive_at_6': 3}
+        negative = {'recall_at_6': None, 'precision_at_6': 0.,
+                    'false_positive_at_6': 2}
+        report = aggregate_quality([
+            {'known_relevant': 4, **dict.fromkeys(channels, positive)},
+            {'known_relevant': 0, **dict.fromkeys(channels, negative)},
+        ])
+        for channel in channels:
+            self.assertEqual(.5, report[channel]['macro_recall_at_6'])
+            self.assertEqual(.25, report[channel]['macro_precision_at_6'])
+            self.assertEqual(2, report[channel]['no_gold_false_positives_at_6'])
+            self.assertIsNone(aggregate_quality([])[channel]['macro_recall_at_6'])
+
+    def assert_partial_coverage(self, data, notes):
+        self.assertEqual(1., data['embedding_coverage'])
+        partial = data['partial_embedding_coverage']
+        self.assertEqual(notes // 2, partial['completed_embeddings'])
+        self.assertEqual(.5, partial['embedding_coverage'])
+        self.assertEqual('NOT_RUN', data['real_local_model']['status'])
+        self.assertEqual('NOT_RUN', data['android_device']['status'])
+        for full, row in zip(data['queries'], partial['queries']):
+            self.assertEqual(full['case'], row['case'])
+            self.assertEqual(full['known_relevant'], row['known_relevant'])
+            self.assertEqual(full['lexical'], row['lexical'])
+            if row['known_relevant']:
+                self.assertLessEqual(row['synthetic_semantic']['true_positive_at_6'],
+                                     row['gold_with_completed_embedding'])
+        self.assertEqual(0, partial['queries'][5]['gold_with_completed_embedding'])
+        self.assertEqual(0, partial['queries'][5]['rrf_hybrid']['recall_at_6'])
+        self.assertEqual(6, data['aggregate_quality']['rrf_hybrid']['positive_queries'])
+        self.assertEqual(1, data['aggregate_quality']['rrf_hybrid']['no_gold_queries'])
+        for percentile in ('p50_ms', 'p95_ms'):
+            self.assertGreaterEqual(data['hybrid_lookup_total'][percentile],
+                                    data['lexical_lookup'][percentile])
 
     def test_large_corpus_preserves_labels_without_real_vectors_or_external_io(self):
         data = benchmark(20_000, 2)
         self.assertEqual(20_000, data['synthetic_notes'])
         self.assertEqual(20_000, data['embeddings'])
+        self.assert_partial_coverage(data, 20_000)
         self.assertEqual(1, data['queries'][0]['rrf_hybrid']['recall_at_6'])
         self.assertEqual(0, data['queries'][5]['lexical']['recall_at_6'])
         self.assertEqual(1, data['queries'][5]['rrf_hybrid']['recall_at_6'])

@@ -56,3 +56,47 @@ DPKS-компоненты и правообладателей. Этот экра
 статический контракт. Полный аудит third-party license/NOTICE и signing ID
 кандидата **открыт** до проверки фактической поставки. Зелёный CI,
 синтетический APK и этот документ не заменяют release QA.
+
+### Exact debug APK evidence inventory (05.12.2026)
+Normal Android CI now adds APK_INVENTORY.json alongside SOURCE_COMMIT
+and SHA256SUMS, describing the actual debug APK digest, compressed and
+uncompressed entry totals, JNI ABI inventory and byte counts, Chaquopy
+payload counts, and candidate notice/license entry names. This is
+metadata-only and runs after existing package/privacy/native gates
+without an extra workflow. It does not inspect license text, resolve
+transitive Gradle dependencies, establish rights or verify the final
+signed APK; the mandatory release audit above remains OPEN.
+
+### Resolved runtime dependency evidence
+The normal Android CI now invokes :app:dpksDependencyEvidence in the
+same Gradle build. Both flavorAtestDebugRuntimeClasspath and
+flavorAtestReleaseRuntimeClasspath must resolve. The task emits selected
+component IDs, module coordinates, graph edges, requested selectors,
+artifact filenames, SHA-256, sizes, archive notice candidates and nested
+JAR/native member names; no cache paths or credentials. The subsequent
+Python verifier binds these records to APK_INVENTORY.json and writes
+DEPENDENCY_EVIDENCE.json to the same debug QA artifact, including
+debug/release graph differences, components without artifacts and
+archives without notice candidates. These are review queues, not proof
+of missing legal notices or sufficient license compliance.
+The release graph is resolution evidence only, not a minified release
+APK or signed binary. Chaquopy pip wheels, Python stdlib, native
+transitive notices, embedded resources and original source obligations
+still require manual review; the existing APK native/Python metadata
+is not a wheel SBOM. The inherited Gradle exclusions for LGPL and W3C
+license entries are a specific review item; do not remove or claim
+compliance without inspecting the actual dependency obligations.
+No license signoff, no additional workflow, no automatic release.
+
+### File dependencies and Python payload coverage
+Gradle opaque file dependencies can lack a ResolutionResult node.
+Inventory these separately by filename and SHA-256, not as invented
+Maven coordinates. Missing graph modules/projects still fail. The
+Gradle source commit must equal APK metadata. Fixed variant-specific
+diagnostics identify rejected evidence without printing local paths.
+APK inventory additionally inspects ZIP-compatible Chaquopy payloads
+within a 64 MiB uncompressed entry limit; records wheel metadata
+filenames, candidate notices and native member counts, with explicit
+unreadable/size/entry-limit statuses. No extraction, package execution
+or license clearance. Complete Python/native license review is still
+open, including unavailable metadata and nested notices.

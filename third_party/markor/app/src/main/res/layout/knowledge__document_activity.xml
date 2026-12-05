@@ -245,6 +245,21 @@
                     android:orientation="vertical" />
 
                 <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="4dp"
+                    android:accessibilityHeading="true"
+                    android:text="@string/knowledge_evidence_title"
+                    android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+                <LinearLayout
+                    android:id="@+id/knowledge_editor_context_evidence_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical" />
+
+                <TextView
                     android:id="@+id/knowledge_editor_context_warning"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"

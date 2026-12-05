@@ -12,6 +12,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -31,6 +32,7 @@ import net.gsantner.markor.R;
 import net.gsantner.markor.frontend.MarkorDialogFactory;
 import net.gsantner.markor.frontend.filebrowser.MarkorFileBrowserFactory;
 import net.gsantner.markor.model.AppSettings;
+import net.gsantner.markor.knowledge.KnowledgeWorkspaceOperations;
 import net.gsantner.markor.util.BackupUtils;
 import net.gsantner.markor.util.MarkorContextUtils;
 import net.gsantner.markor.widget.TodoWidgetProvider;
@@ -41,6 +43,10 @@ import net.gsantner.opoc.frontend.settings.GsFontPreferenceCompat;
 import net.gsantner.opoc.util.GsContextUtils;
 
 import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.text.SimpleDateFormat;
 import java.util.Locale;
 
@@ -71,6 +77,10 @@ public class SettingsActivity extends MarkorBaseActivity {
     public static int activityRetVal = RESULT.NOCHANGE;
 
     protected Toolbar toolbar;
+    private final ExecutorService rootWorker = Executors.newSingleThreadExecutor();
+    private final AtomicInteger rootRequest = new AtomicInteger();
+    private volatile boolean rootForeground;
+    private boolean rootPending;
 
     @Override
     public void onCreate(Bundle b) {
@@ -110,6 +120,67 @@ public class SettingsActivity extends MarkorBaseActivity {
             t.addToBackStack(tag);
         }
         t.replace(R.id.settings__activity__fragment_placeholder, prefFrag, tag).commit();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        rootForeground = true;
+    }
+
+    @Override
+    protected void onPause() {
+        rootForeground = false;
+        rootRequest.incrementAndGet();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        rootForeground = false;
+        rootRequest.incrementAndGet();
+        rootWorker.shutdownNow();
+        super.onDestroy();
+    }
+
+    private boolean rootRequestCurrent(final int generation) {
+        return rootForeground && rootRequest.get() == generation
+                && !isAppAccessLocked() && !isFinishing() && !isDestroyed();
+    }
+
+    /** Do not wait for the journal/SAF monitor on the UI thread. */
+    private void changeNotebook(final File expected, final long expectedEpoch, final File requested, final Runnable refresh) {
+        if (rootPending) {
+            Toast.makeText(this, R.string.knowledge_notebook_change_pending, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final int generation = rootRequest.incrementAndGet();
+        if (!rootRequestCurrent(generation)) return;
+        rootPending = true;
+        Toast.makeText(this, R.string.knowledge_notebook_change_pending, Toast.LENGTH_SHORT).show();
+        rootWorker.submit(() -> {
+            boolean changed = false;
+            try {
+                changed = KnowledgeWorkspaceOperations.changeSelectedRoot(expected, expectedEpoch, requested,
+                        _appSettings::getNotebookDirectory, () -> rootRequestCurrent(generation),
+                        root -> {
+                            _appSettings.setNotebookDirectory(root);
+                            _appSettings.setRecreateMainRequired(true);
+                        });
+            } catch (RuntimeException ignored) {
+                // No path or preference contents in diagnostics.
+            }
+            final boolean success = changed;
+            runOnUiThread(() -> {
+                rootPending = false;
+                if (!rootRequestCurrent(generation)) return;
+                if (success) {
+                    refresh.run();
+                } else {
+                    Toast.makeText(this, R.string.knowledge_notebook_change_failed, Toast.LENGTH_LONG).show();
+                }
+            });
+        });
     }
 
     @Override
@@ -303,7 +374,7 @@ public class SettingsActivity extends MarkorBaseActivity {
                     new SimpleDateFormat(prefs.getString(key, ""), Locale.getDefault());
                 } catch (IllegalArgumentException e) {
                     Toast.makeText(getContext(), e.getLocalizedMessage() + "\n\n" + getString(R.string.loading_default_value), Toast.LENGTH_SHORT).show();
-                    prefs.edit().putString(key, "").commit();
+                    GsPreferenceWriteBarrier.editor(prefs.edit()).putString(key, "").commit();
                 }
             } else if (eq(key, R.string.pref_key__share_into_format)) {
                 try {
@@ -351,12 +422,29 @@ public class SettingsActivity extends MarkorBaseActivity {
                 }
 
                 case R.string.pref_key__notebook_directory: {
+                    final Activity host = getActivity();
+                    final boolean dpks = host instanceof SettingsActivity && AppLockManager.isDpks(host);
+                    final long expectedEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
+                    final File expected;
+                    try {
+                        expected = _appSettings.getNotebookDirectory().getCanonicalFile();
+                    } catch (IOException | SecurityException invalid) {
+                        Toast.makeText(host, R.string.knowledge_notebook_change_failed, Toast.LENGTH_LONG).show();
+                        return true;
+                    }
                     MarkorFileBrowserFactory.showFolderDialog(new GsFileBrowserOptions.SelectionListenerAdapter() {
                         @Override
                         public void onFsViewerSelected(String request, File file, final Integer lineNumber) {
-                            _appSettings.setNotebookDirectory(file);
-                            _appSettings.setRecreateMainRequired(true);
-                            doUpdatePreferences();
+                            if (dpks) {
+                                if (getActivity() != host) return;
+                                ((SettingsActivity) host).changeNotebook(expected, expectedEpoch, file, () -> {
+                                    if (getActivity() == host) doUpdatePreferences();
+                                });
+                            } else {
+                                _appSettings.setNotebookDirectory(file);
+                                _appSettings.setRecreateMainRequired(true);
+                                doUpdatePreferences();
+                            }
                         }
 
                         @Override

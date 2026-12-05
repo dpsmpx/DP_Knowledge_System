@@ -13,5 +13,12 @@
             android:exported="false"
             android:isolatedProcess="true"
             android:process=":dpks_e5_cpu" />
+        <!-- Disabled unless the separate experimental native candidate is built. -->
+        <service
+            android:name=".knowledge.KnowledgeLocalGenerationService"
+            android:enabled="${dpksGenerationEnabled}"
+            android:exported="false"
+            android:isolatedProcess="true"
+            android:process=":dpks_generation_cpu" />
     </application>
 </manifest>

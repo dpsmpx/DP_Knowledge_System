@@ -54,6 +54,7 @@ final class KnowledgeModelSettingsDialog {
     interface E5BuildRequest { void pick(KnowledgeModelFiles.Entry entry); }
     interface E5FdVerifyRequest { void verify(KnowledgeModelFiles.Entry entry); }
     interface E5LocalSmokeRequest { void run(KnowledgeModelFiles.Entry entry); }
+    interface LocalGenerationRequest { void run(KnowledgeModelFiles.Entry entry, int fixture); }
     interface SmokeRequest { void run(); }
     interface FdSmokeRequest { void run(); }
     interface BenchmarkRequest { void run(KnowledgeModelPolicy.Role role); }
@@ -75,6 +76,9 @@ final class KnowledgeModelSettingsDialog {
     private final E5BuildRequest e5PackageBuilder;
     private final E5FdVerifyRequest e5FdVerifier;
     private final E5LocalSmokeRequest e5LocalSmoke;
+    private final E5LocalSmokeRequest e5RetrievalBenchmark;
+    private final E5LocalSmokeRequest e5ComparativeBenchmark;
+    private final LocalGenerationRequest localGeneration;
     private final SmokeRequest smokeTester;
     private final FdSmokeRequest fdSmokeTester;
     private final BenchmarkRequest benchmarkRunner;
@@ -105,7 +109,10 @@ final class KnowledgeModelSettingsDialog {
                                  final E5GraphRequest e5Graph,
                                  final E5BuildRequest e5Build,
                                  final E5FdVerifyRequest e5FdVerify,
-                                 final E5LocalSmokeRequest localSmoke) {
+                                 final E5LocalSmokeRequest localSmoke,
+                                 final E5LocalSmokeRequest retrievalBenchmark,
+                                 final LocalGenerationRequest generationRequest,
+                                 final E5LocalSmokeRequest comparativeBenchmark) {
         context = activity;
         files = modelFiles;
         packages = modelPackages;
@@ -119,6 +126,9 @@ final class KnowledgeModelSettingsDialog {
         e5PackageBuilder = e5Build;
         e5FdVerifier = e5FdVerify;
         e5LocalSmoke = localSmoke;
+        e5RetrievalBenchmark = retrievalBenchmark;
+        localGeneration = generationRequest;
+        e5ComparativeBenchmark = comparativeBenchmark;
         smokeTester = smoke;
         fdSmokeTester = fdSmoke;
         benchmarkRunner = benchmark;
@@ -887,7 +897,19 @@ final class KnowledgeModelSettingsDialog {
             if (KnowledgeE5LocalClient.available()) {
                 addDetailAction(body, page, entry, R.string.knowledge_models_e5_local_smoke,
                         () -> confirmLocalE5Run(entry));
+                addDetailAction(body, page, entry, R.string.knowledge_models_e5_retrieval,
+                        () -> confirmE5RetrievalBenchmark(entry));
+                addDetailAction(body, page, entry, R.string.knowledge_models_comparative,
+                        () -> confirmComparativeBenchmark(entry));
             }
+        }
+        if (KnowledgeLocalGenerationClient.available() && KnowledgeLocalGenerationContract.approved(entry)) {
+            addDetailAction(body, page, entry, R.string.knowledge_models_generation_experimental,
+                    () -> confirmLocalGeneration(entry));
+        }
+        if (KnowledgeLocalGenerationClient.available() && KnowledgeLocalRerankBenchmark.approved(entry)) {
+            addDetailAction(body, page, entry, R.string.knowledge_models_rerank_experimental,
+                    () -> confirmLocalRerank(entry));
         }
         addDetailAction(body, page, entry, R.string.knowledge_models_package_help,
                 () -> managedBuilder().setMessage(R.string.knowledge_models_package_import_help)
@@ -897,6 +919,33 @@ final class KnowledgeModelSettingsDialog {
                 () -> confirmRemovePackage(entry));
         addDetailAction(body, page, entry, R.string.knowledge_models_delete,
                 () -> confirmDelete(entry));
+    }
+
+    private void confirmLocalGeneration(final KnowledgeModelFiles.Entry entry) {
+        managedBuilder().setTitle(R.string.knowledge_models_generation_experimental)
+                .setMessage(R.string.knowledge_models_generation_experimental_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_generation_choose, (d, w) -> {
+                    if (!stillInstalled(entry)) return;
+                    managedBuilder().setTitle(R.string.knowledge_models_generation_choose)
+                            .setItems(new String[]{
+                                    context.getString(R.string.knowledge_models_generation_case_en),
+                                    context.getString(R.string.knowledge_models_generation_case_ru),
+                                    context.getString(R.string.knowledge_models_generation_case_unknown),
+                                    context.getString(R.string.knowledge_models_generation_case_injection)},
+                                    (choice, index) -> localGeneration.run(entry, index))
+                            .setNegativeButton(android.R.string.cancel, null).show();
+                }).show();
+    }
+
+    private void confirmLocalRerank(final KnowledgeModelFiles.Entry entry) {
+        managedBuilder().setTitle(R.string.knowledge_models_rerank_experimental)
+                .setMessage(R.string.knowledge_models_rerank_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_rerank_experimental, (d, w) -> {
+                    if (stillInstalled(entry))
+                        localGeneration.run(entry, KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE);
+                }).show();
     }
 
     /** Exact real weights only, opt-in synthetic text, no vault or indexing. */
@@ -916,6 +965,36 @@ final class KnowledgeModelSettingsDialog {
                 .setPositiveButton(R.string.knowledge_models_e5_local_smoke,
                         (dialog, which) -> e5LocalSmoke.run(entry))
                 .show();
+    }
+
+    private void confirmComparativeBenchmark(final KnowledgeModelFiles.Entry entry) {
+        try {
+            if (packages.installed(entry) == null) throw new IOException("Missing package");
+        } catch (IOException unavailable) {
+            managedBuilder().setMessage(R.string.knowledge_models_onnx_session_requires_package)
+                    .setPositiveButton(android.R.string.ok,null).show();
+            return;
+        }
+        managedBuilder().setTitle(R.string.knowledge_models_comparative)
+                .setMessage(R.string.knowledge_models_comparative_warning)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.knowledge_models_comparative,
+                        (dialog,which)->e5ComparativeBenchmark.run(entry)).show();
+    }
+
+    private void confirmE5RetrievalBenchmark(final KnowledgeModelFiles.Entry entry) {
+        try {
+            if (packages.installed(entry) == null) throw new IOException("Missing package");
+        } catch (IOException unavailable) {
+            managedBuilder().setMessage(R.string.knowledge_models_onnx_session_requires_package)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        managedBuilder().setTitle(R.string.knowledge_models_e5_retrieval)
+                .setMessage(R.string.knowledge_models_e5_retrieval_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_e5_retrieval,
+                        (dialog, which) -> e5RetrievalBenchmark.run(entry)).show();
     }
 
     /** The verify-only FD route requires its own consent before any weight IO. */

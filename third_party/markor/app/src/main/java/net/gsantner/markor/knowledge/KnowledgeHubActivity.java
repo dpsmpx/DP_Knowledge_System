@@ -59,6 +59,7 @@ import net.gsantner.markor.activity.MarkorBaseActivity;
 import net.gsantner.markor.activity.SettingsActivity;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -178,6 +179,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeLocalIndex index;
     private File notebook;
     private File boundNotebookRoot;
+    private KnowledgeWorkspaceSession workspaceSession;
+    private volatile boolean workspaceSessionClosed;
     private ArrayAdapter<String> adapter;
     private TextView status;
     private TextView analysisStatus;
@@ -194,8 +197,38 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private KnowledgeModelPolicy.Role pendingModelImportRole;
     private String pendingModelPackageKey;
     private boolean modelImportActive;
+    private boolean localGenerationActive;
     private KnowledgeModelSettingsDialog modelManager;
-    private boolean modelManagerForeground;
+    private volatile boolean modelManagerForeground;
+    private AlertDialog activeDailyBackupDialog;
+    private static final int REQUEST_DAILY_BACKUP_EXPORT = 40027;
+    private static final int REQUEST_PEER_TRANSFER = 40028;
+    private PeerTransfer pendingPeerTransfer;
+
+    private static final class PeerTransfer {
+        final File root;
+        final String scope;
+        final int scan;
+        final long selection;
+        final boolean export;
+        final boolean retain;
+        byte[] ciphertext;
+        Uri uri;
+        boolean pickerActive;
+        PeerTransfer(File root, String scope, int scan, long selection, boolean export, boolean retain) {
+            this.root = root; this.scope = scope; this.scan = scan;
+            this.selection = selection; this.export = export; this.retain = retain;
+        }
+        void clear() {
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
+            ciphertext = null;
+        }
+    }
+    private KnowledgeDailyBackupExport.Seal pendingDailyArchive;
+    private Uri pendingDailyArchiveUri;
+    private int pendingDailyScan = -1;
+    private final java.util.concurrent.atomic.AtomicInteger dailyExportEpoch =
+            new java.util.concurrent.atomic.AtomicInteger();
     private KnowledgeSpecializedReviewSession specializedReview;
     private AlertDialog modelProgressDialog;
     private TextView modelProgressText;
@@ -236,6 +269,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     // Prepared only after verifying and encrypting the existing journal.
     // No SAF destination is created for an empty or unreadable journal.
     private byte[] pendingExportEnvelope;
+    private int pendingExportScan = -1;
+    private int pendingImportScan = -1;
     private boolean deferredInitialKnowledgeSetup;
     private Bundle deferredInitialKnowledgeState;
 
@@ -295,8 +330,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             }
         });
 
+        final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
         notebook = _appSettings.getNotebookDirectory();
         boundNotebookRoot = KnowledgeVaultBinding.capture(notebook);
+        workspaceSession = KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
         index = new KnowledgeLocalIndex(this);
         modelFiles = new KnowledgeModelFiles(new File(getFilesDir(), "dpks-models-v1"));
         modelPackages = new KnowledgeModelPackageStore(
@@ -326,7 +363,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             this::runOnnxFdSmoke, this::runSyntheticModelBenchmark,
                             this::inspectOnnxCpuSession, this::runE5TokenizerGoldenQa,
                             this::runE5OnnxMetadataCheck, this::pickOfficialE5Companions,
-                            this::verifyE5FdOnly, this::runLocalE5Smoke);
+                            this::verifyE5FdOnly, this::runLocalE5Smoke, this::runLocalE5RetrievalBenchmark,
+                            this::runLocalGenerationFixture, this::runComparativeE5Benchmark);
                     modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive
                             && !isAppAccessLocked() && !isFinishing() && !isDestroyed());
                     modelManager.setExternalPreferences(getPreferences(MODE_PRIVATE));
@@ -459,12 +497,15 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.knowledge_diagnostics)
                         .setItems(new String[]{getString(R.string.knowledge_diagnostics),
-                                        getString(R.string.knowledge_index_health)},
+                                        getString(R.string.knowledge_index_health),
+                                        getString(R.string.knowledge_workspace_manage)},
                                 (dialog, which) -> {
                                     if (which == 0) {
                                         showKnowledgeDiagnostics();
-                                    } else {
+                                    } else if (which == 1) {
                                         showIndexHealth();
+                                    } else if (!isAppAccessLocked()) {
+                                        startActivity(new Intent(this, KnowledgeMigrationActivity.class));
                                     }
                                 }).show());
         qaRunButton = findViewById(R.id.knowledge_qa_run_all);
@@ -483,7 +524,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         findViewById(R.id.knowledge_journal_tools).setOnClickListener(this::showJournalTools);
         findViewById(R.id.knowledge_open_guide).setOnClickListener(view -> showKnowledgeGuide());
         findViewById(R.id.knowledge_open_privacy_setup).setOnClickListener(view ->
-                AppSetupDialog.show(this, false));
+                AppSetupDialog.showPrivacyOnly(this));
         findViewById(R.id.knowledge_open_editor_preferences).setOnClickListener(view -> {
             if (!isAppAccessLocked()) SettingsActivity.openEditorSettings(this);
         });
@@ -1028,6 +1069,266 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         restoreModelButton();
                         modelStatus.setText(R.string.knowledge_models_e5_local_smoke_failed);
                     }
+                });
+            } finally {
+                client.close();
+                localE5Client.compareAndSet(client, null);
+            }
+        });
+    }
+
+    /** Explicit real-weight retrieval quality test, separate from the four-vector smoke. */
+    /** Experimental real-weight generation; only built-in synthetic sources. */
+    private void runLocalGenerationFixture(final KnowledgeModelFiles.Entry entry, final int fixture) {
+        if (fixture == KnowledgeLocalRerankBenchmark.REQUEST_FIXTURE) {
+            runLocalRerankBenchmark(entry);
+            return;
+        }
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeLocalGenerationClient.available()
+                || !KnowledgeLocalGenerationContract.approved(entry)
+                || !KnowledgeLocalGenerationContract.validFixture(fixture)) return;
+        modelImportActive = true;
+        localGenerationActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_generation_running);
+        runningModelImport = modelWorker.submit(() -> {
+            try {
+                final KnowledgeLocalGenerationContract.Report report =
+                        KnowledgeLocalGenerationClient.run(this, modelFiles, entry, fixture);
+                final String summary = getString(R.string.knowledge_models_generation_report,
+                        report.promptTokens, report.generatedTokens, report.loadMillis,
+                        report.firstTokenMillis, report.generationMillis,
+                        report.audit.invalidReferences, report.audit.referenceCount,
+                        report.fixtureMatched ? "MATCH" : "NO MATCH",
+                        report.complete ? "EOS" : "TOKEN LIMIT")
+                        + "\n\nSHA-256: " + entry.sha256 + "\n\n" + report.answer;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_generation_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_generation_experimental)
+                            .setMessage(summary).setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_generation_failed);
+                });
+            }
+        });
+    }
+
+    /** Separate opt-in M5 experiment; never changes the active search provider. */
+    private void runLocalRerankBenchmark(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeLocalGenerationClient.available()
+                || !KnowledgeLocalRerankBenchmark.approved(entry)) return;
+        modelImportActive = true;
+        localGenerationActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_rerank_running);
+        runningModelImport = modelWorker.submit(() -> {
+            try {
+                final KnowledgeLocalRerankBenchmark.Report report =
+                        KnowledgeLocalGenerationClient.runRerank(this, modelFiles, entry);
+                final String summary = getString(R.string.knowledge_models_rerank_report,
+                        report.queries, report.pairs, report.baseline.ndcg3, report.reranked.ndcg3,
+                        report.baseline.recall2, report.reranked.recall2,
+                        report.baseline.mrr4, report.reranked.mrr4,
+                        report.baseline.top1, report.reranked.top1,
+                        report.loadMillis, report.p50Millis, report.p95Millis)
+                        + "\n\n" + getString(report.regressed
+                            ? R.string.knowledge_models_rerank_regressed
+                            : R.string.knowledge_models_rerank_not_regressed)
+                        + "\nSHA-256: " + entry.sha256
+                        + "\nCorpus SHA-256: " + report.corpusSha256;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_rerank_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_rerank_experimental)
+                            .setMessage(summary).setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    localGenerationActive = false;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_rerank_failed);
+                });
+            }
+        });
+    }
+
+    private void runComparativeE5Benchmark(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeE5LocalClient.available() || entry == null
+                || entry.role != KnowledgeModelPolicy.Role.EMBEDDING) return;
+        modelImportActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_comparative_running);
+        runningModelImport = modelWorker.submit(() -> {
+            final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
+            try {
+                if (!localE5Client.compareAndSet(null, client))
+                    throw new IOException("Another E5 CPU session is active");
+                final long started = SystemClock.elapsedRealtime();
+                client.open(modelPackages, entry);
+                final long loadMs = SystemClock.elapsedRealtime() - started;
+                final KnowledgeModelPackageStore.E5AuditedMetadata evidence = client.openedEvidence();
+                if (evidence == null) throw new IOException("E5 model evidence unavailable");
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizer = modelPackages.e5Tokenizer(entry);
+                final KnowledgeComparativeRetrievalRunner.Report report;
+                try (KnowledgeE5SentencePiece.Session tokens = KnowledgeE5SentencePiece.open(
+                        this, tokenizer.file, tokenizer.bytes, tokenizer.sha256)) {
+                    report = KnowledgeComparativeRetrievalRunner.run(this,
+                            (purpose, text) -> client.embed(tokens.encode(purpose, text)),
+                            () -> modelGeneration.get() == operation);
+                }
+                if (modelGeneration.get() != operation || !evidence.manifestSha256.equals(
+                        modelPackages.installedManifestSha256(entry))) throw new IOException("Model changed");
+                final String summary = getString(R.string.knowledge_models_comparative_header,
+                        report.documents, report.queries, report.fts.answerable, report.fts.noGold,
+                        loadMs, report.indexMs, report.embeddingMs)
+                        + "\n\n" + comparativeMetrics("FTS4", report.fts)
+                        + "\n\n" + comparativeMetrics("E5 / LSH", report.semantic)
+                        + "\n\n" + comparativeMetrics("RRF", report.hybrid)
+                        + "\n\n" + comparativeMetrics("FTS4 / 12", report.fts12)
+                        + "\n\n" + comparativeMetrics("M6 / FTS4 / 12", report.personalized)
+                        + "\n\n" + getString(R.string.knowledge_models_comparative_m6,
+                                report.trainCount,report.validationCount,report.trainingMs,
+                                report.trainingComparison.baseline.f1,report.trainingComparison.trained.f1,
+                                report.paired.candidateRecall,report.paired.wins,report.paired.ties,report.paired.losses)
+                        + "\n" + getString(report.paired.regressed || report.trainingComparison.regressed
+                                ? R.string.knowledge_models_comparative_m6_regressed
+                                : R.string.knowledge_models_comparative_m6_not_regressed)
+                        + "\nTraining corpus SHA-256: " + report.trainingSha256
+                        + "\n\n" + getString(R.string.knowledge_models_comparative_limits)
+                        + "\n\nSHA-256: " + entry.sha256
+                        + "\nManifest SHA-256: " + evidence.manifestSha256
+                        + "\nCorpus SHA-256: " + report.corpusSha256
+                        + "\nAndroid API " + android.os.Build.VERSION.SDK_INT;
+                client.close();
+                localE5Client.compareAndSet(client, null);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_comparative_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_comparative)
+                            .setMessage(summary)
+                            .setNeutralButton(R.string.knowledge_models_e5_retrieval_copy, (d,w)->{
+                                if (!modelManagerForeground || isAppAccessLocked()
+                                        || modelGeneration.get() != operation) return;
+                                final ClipboardManager clipboard = (ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("DPKS M7 comparative retrieval",summary));
+                            }).setPositiveButton(android.R.string.ok,null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_comparative_failed);
+                });
+            } finally {
+                client.close();
+                localE5Client.compareAndSet(client,null);
+            }
+        });
+    }
+
+    private String comparativeMetrics(String name, KnowledgeComparativeRetrieval.Metrics metrics) {
+        return name + "\n" + getString(R.string.knowledge_models_comparative_metrics,
+                metrics.recall5, metrics.precision5, metrics.mrr5, metrics.ndcg5,
+                metrics.p50us / 1000.0, metrics.p95us / 1000.0,
+                metrics.noGoldWithHits, metrics.noGold);
+    }
+
+    private void runLocalE5RetrievalBenchmark(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeE5LocalClient.available() || entry == null
+                || entry.role != KnowledgeModelPolicy.Role.EMBEDDING) return;
+        modelImportActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_e5_retrieval_running);
+        runningModelImport = modelWorker.submit(() -> {
+            final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
+            try {
+                if (!localE5Client.compareAndSet(null, client))
+                    throw new IOException("Another E5 CPU session is active");
+                final long started = SystemClock.elapsedRealtime();
+                client.open(modelPackages, entry);
+                final long loadMs = SystemClock.elapsedRealtime() - started;
+                final KnowledgeModelPackageStore.E5AuditedMetadata evidence = client.openedEvidence();
+                if (evidence == null) throw new IOException("E5 model evidence unavailable");
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizer = modelPackages.e5Tokenizer(entry);
+                final KnowledgeE5RetrievalBenchmark.Report report;
+                try (KnowledgeE5SentencePiece.Session tokens = KnowledgeE5SentencePiece.open(
+                        this, tokenizer.file, tokenizer.bytes, tokenizer.sha256)) {
+                    report = KnowledgeE5RetrievalBenchmark.run(
+                            (purpose, text) -> client.embed(tokens.encode(purpose, text)),
+                            () -> modelGeneration.get() == operation);
+                }
+                final String pss = KnowledgeE5RuntimeTimings.workerPssMiB(client.openMemory(), client.lastMemory());
+                final String hwm = KnowledgeE5RuntimeTimings.workerVmHwmMiB(client.openMemory(), client.lastMemory());
+                if (modelGeneration.get() != operation || !evidence.manifestSha256.equals(
+                        modelPackages.installedManifestSha256(entry))) throw new IOException("Model changed");
+                final String summary = getString(R.string.knowledge_models_e5_retrieval_report,
+                        report.queries, report.passages, report.samples, report.recall5 * 100.0,
+                        report.recall10 * 100.0, report.mrr10, report.precision5 * 100.0,
+                        loadMs, report.passageP50Ms, report.passageP95Ms,
+                        report.queryP50Ms, report.queryP95Ms, pss, hwm)
+                        + "\n\n" + entry.name + "\nSHA-256: " + entry.sha256
+                        + "\nManifest SHA-256: " + evidence.manifestSha256
+                        + "\nCorpus SHA-256: " + report.corpusSha256
+                        + "\nBackend: E5 ONNX CPU · Android API " + android.os.Build.VERSION.SDK_INT;
+                client.close();
+                localE5Client.compareAndSet(client, null);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_e5_retrieval_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_e5_retrieval)
+                            .setMessage(summary)
+                            .setNeutralButton(R.string.knowledge_models_e5_retrieval_copy, (d, w) -> {
+                                if (!modelManagerForeground || isAppAccessLocked()
+                                        || modelGeneration.get() != operation) return;
+                                final ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("DPKS E5 retrieval benchmark", summary));
+                            })
+                            .setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_e5_retrieval_failed);
                 });
             } finally {
                 client.close();
@@ -1943,6 +2244,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     private void cancelModelImport() {
         final boolean wasBenchmark = modelBenchmarkActive;
+        localGenerationActive = false;
         modelGeneration.incrementAndGet();
         if (onnxSmokeClient != null) onnxSmokeClient.cancel();
         if (onnxSessionClient != null) onnxSessionClient.cancel();
@@ -1966,19 +2268,19 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (isAppAccessLocked()) return true;
             final int id = item.getItemId();
             if (id == R.id.knowledge_entity_matching) {
-                new KnowledgeEntityReviewDialog(this, workspacePath(), notebook,
+                new KnowledgeEntityReviewDialog(this, notebook,
                         decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
             } else if (id == R.id.knowledge_source_lineage) {
-                new KnowledgeSourceReviewDialog(this, workspacePath(), notebook,
+                new KnowledgeSourceReviewDialog(this, notebook,
                         decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
             } else if (id == R.id.knowledge_source_assessment) {
-                new KnowledgeSourceAssessmentDialog(this, workspacePath(), notebook,
+                new KnowledgeSourceAssessmentDialog(this, notebook,
                         decisionWorker, this::openIndexedNote, () -> loadDecisionPage(0)).show();
             } else if (id == R.id.knowledge_version_reviews) {
-                new KnowledgeVersionReviewDialog(this, workspacePath(), notebook,
+                new KnowledgeVersionReviewDialog(this, notebook,
                         decisionWorker, null, null, () -> loadDecisionPage(0)).history();
             } else if (id == R.id.knowledge_policy_registry) {
-                new KnowledgePolicyRegistryDialog(this, workspacePath(), notebook,
+                new KnowledgePolicyRegistryDialog(this, notebook,
                         decisionWorker, () -> loadDecisionPage(0)).show();
             } else return false;
             return true;
@@ -1996,6 +2298,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (id == R.id.knowledge_ask) promptKnowledgeQuery();
             else if (id == R.id.knowledge_llm_ask) promptLlmQuestion();
             else if (id == R.id.knowledge_semantic_search) promptSemanticQuestion();
+            else if (id == R.id.knowledge_personalization) new KnowledgePersonalizationDialog(this, notebook, worker).show();
             else return false;
             return true;
         });
@@ -2012,10 +2315,889 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (id == R.id.knowledge_backup_export) requestJournalExport();
             else if (id == R.id.knowledge_backup_import) requestJournalImport();
             else if (id == R.id.knowledge_backup_recovery) requestJournalRecovery();
+            else if (id == R.id.knowledge_daily_backup) showDailyBackup();
+            else if (id == R.id.knowledge_data_settings_transfer) {
+                startActivity(new Intent(this, KnowledgeSettingsTransferActivity.class));
+            } else if (id == R.id.knowledge_data_full_migration) {
+                startActivity(new Intent(this, KnowledgeMigrationActivity.class));
+            } else if (id == R.id.knowledge_data_updates) {
+                startActivity(new Intent(this, KnowledgeAppUpdateActivity.class));
+            }
             else return false;
             return true;
         });
         popup.show();
+    }
+
+    /** Existing data tools route. No background permission inferred from app unlock. */
+    private void showDailyBackup() {
+        if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
+        final String grant = KnowledgeDailyBackup.currentGrant(this);
+        final android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(24, 0, 24, 0);
+        final TextView description = new TextView(this);
+        description.setText(KnowledgeDailyBackup.describe(this, boundNotebookRoot));
+        content.addView(description);
+        final Button archives = new Button(this);
+        archives.setText(R.string.knowledge_daily_archive_list);
+        archives.setOnClickListener(v -> {
+            if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+            showDailyArchives();
+        });
+        content.addView(archives);
+        final Button restore = new Button(this);
+        restore.setText(R.string.knowledge_daily_archive_restore);
+        restore.setOnClickListener(v -> {
+            if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
+            if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+            startActivity(new Intent(this, KnowledgeMigrationActivity.class));
+        });
+        content.addView(restore);
+        final Button peers = new Button(this);
+        peers.setText(R.string.knowledge_peer_title);
+        peers.setOnClickListener(v -> {
+            if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+            showScopedPeers();
+        });
+        content.addView(peers);
+        final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(content);
+        final AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_daily_backup_title)
+                .setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (grant == null) {
+            builder.setPositiveButton(R.string.knowledge_daily_backup_enable,
+                    (d, w) -> promptDailyBackupPassword());
+        } else {
+            builder.setPositiveButton(R.string.knowledge_daily_backup_now, (d, w) -> {
+                if (!modelManagerForeground || !journalTransferCurrent(scanGeneration.get())) return;
+                try {
+                    KnowledgeDailyBackup.now(this, grant);
+                    Toast.makeText(this, R.string.knowledge_daily_backup_requested, Toast.LENGTH_SHORT).show();
+                } catch (Exception denied) {
+                    Toast.makeText(this, R.string.knowledge_daily_backup_failed, Toast.LENGTH_LONG).show();
+                }
+            });
+            builder.setNeutralButton(R.string.knowledge_daily_backup_disable, (d, w) -> {
+                if (!modelManagerForeground || isAppAccessLocked()) return;
+                try {
+                    KnowledgeDailyBackup.stop(this, grant);
+                    Toast.makeText(this, R.string.knowledge_daily_backup_disabled, Toast.LENGTH_SHORT).show();
+                } catch (Exception denied) {
+                    Toast.makeText(this, R.string.knowledge_daily_backup_failed, Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+        showDailyBackupDialog(builder);
+    }
+
+    private boolean peerCurrent(final int scan, final int epoch, final long selection, final File root) {
+        return dailyExportCurrent(scan, epoch) && KnowledgeWorkspaceOperations.isSelectionCurrent(selection)
+                && KnowledgeVaultBinding.matches(root, _appSettings.getNotebookDirectory());
+    }
+
+    private void showScopedPeers() {
+        final int scan = scanGeneration.get(), epoch = dailyExportEpoch.incrementAndGet();
+        final long selection = KnowledgeWorkspaceOperations.selectionEpoch();
+        final File root = boundNotebookRoot;
+        final KnowledgeWorkspaceOperations.Access access = () -> peerCurrent(scan, epoch, selection, root);
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final KnowledgeScopedPeerIdentity.State state;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    state = KnowledgeScopedPeerIdentity.inspect(this, root, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    final String[] items = {getString(R.string.knowledge_peer_invite),
+                            getString(R.string.knowledge_peer_pair), getString(R.string.knowledge_peer_manage),
+                            getString(R.string.knowledge_peer_export), getString(R.string.knowledge_peer_import),
+                            getString(R.string.knowledge_peer_receive), getString(R.string.knowledge_peer_inbox)};
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(getString(R.string.knowledge_peer_scope, root.getAbsolutePath(), state.peers.length))
+                            .setItems(items, (d, w) -> {
+                                if (!access.allowed()) return;
+                                if (w == 0) showScopedPeerInvitation(root, state.scope, access, scan, epoch);
+                                else if (w == 1) promptScopedPeer(root, state.scope, access, scan, epoch);
+                                else if (w == 2) manageScopedPeers(root, state, access, scan, epoch);
+                                else if (w == 6) showPeerInbox(root, state.scope, access);
+                                else requestPeerTransfer(new PeerTransfer(root, state.scope, scan, selection, w == 3, w == 5));
+                            })
+                            .setNegativeButton(android.R.string.cancel, null));
+                });
+            } catch (Exception denied) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void showScopedPeerInvitation(final File root, final String scope,
+            final KnowledgeWorkspaceOperations.Access access, final int scan, final int epoch) {
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final KnowledgeScopedPeerIdentity.Invitation invitation;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    invitation = KnowledgeScopedPeerIdentity.invite(this, root, scope, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    final TextView message = new TextView(this);
+                    message.setPadding(24, 16, 24, 16);
+                    message.setTextIsSelectable(true);
+                    message.setText(getString(R.string.knowledge_peer_invitation_detail,
+                            invitation.text, invitation.code, invitation.fingerprint));
+                    final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+                    scroll.addView(message);
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_invite).setView(scroll)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_copy, (d, w) -> {
+                                if (!access.allowed()) return;
+                                final ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("DPKS peer invitation", invitation.text));
+                            }));
+                });
+            } catch (Exception denied) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void promptScopedPeer(final File root, final String scope,
+            final KnowledgeWorkspaceOperations.Access access, final int scan, final int epoch) {
+        if (!access.allowed()) return;
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(24, 0, 24, 0);
+        final android.widget.EditText invite = new android.widget.EditText(this);
+        invite.setHint(R.string.knowledge_peer_invite_hint);
+        invite.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2500)});
+        final android.widget.EditText code = new android.widget.EditText(this);
+        code.setHint(R.string.knowledge_peer_code_hint);
+        code.setSingleLine(true);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(12)});
+        fields.addView(invite);
+        fields.addView(code);
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_pair)
+                .setMessage(R.string.knowledge_peer_pair_warning).setView(fields)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_peer_pair, (d, w) -> {
+                    if (!access.allowed()) return;
+                    final String invitation = invite.getText().toString().trim();
+                    final String verifiedCode = code.getText().toString().trim();
+                    worker.submit(() -> {
+                        try {
+                            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                KnowledgeScopedPeerIdentity.pair(this, root, scope, invitation, verifiedCode, access);
+                            }
+                            runOnUiThread(() -> {
+                                if (!access.allowed()) return;
+                                Toast.makeText(this, R.string.knowledge_peer_paired, Toast.LENGTH_SHORT).show();
+                                showScopedPeers();
+                            });
+                        } catch (Exception denied) { scopedPeerFailure(access); }
+                    });
+                }));
+    }
+
+    private void manageScopedPeers(final File root, final KnowledgeScopedPeerIdentity.State state,
+            final KnowledgeWorkspaceOperations.Access access, final int scan, final int epoch) {
+        if (!access.allowed()) return;
+        if (state.peers.length == 0) {
+            showDailyBackupDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_peer_manage).setMessage(R.string.knowledge_peer_empty)
+                    .setPositiveButton(android.R.string.ok, null));
+            return;
+        }
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_manage)
+                .setItems(state.peers, (d, w) -> {
+                    if (!access.allowed()) return;
+                    final String fingerprint = state.peers[w];
+                    final String grant = state.grants[w];
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_revoke)
+                            .setMessage(getString(R.string.knowledge_peer_revoke_confirm, fingerprint))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_revoke, (confirm, which) -> {
+                                if (!access.allowed()) return;
+                                worker.submit(() -> {
+                                    try {
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            KnowledgeScopedPeerIdentity.revoke(this, root, state.scope, fingerprint, grant, access);
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (!access.allowed()) return;
+                                            Toast.makeText(this, R.string.knowledge_peer_revoked, Toast.LENGTH_SHORT).show();
+                                            showScopedPeers();
+                                        });
+                                    } catch (Exception denied) { scopedPeerFailure(access); }
+                                });
+                            }));
+                }).setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void clearPeerTransfer() {
+        if (pendingPeerTransfer != null) pendingPeerTransfer.clear();
+        pendingPeerTransfer = null;
+    }
+
+    private boolean peerTransferCurrent(final PeerTransfer transfer, final int epoch) {
+        return peerCurrent(transfer.scan, epoch, transfer.selection, transfer.root);
+    }
+
+    private void requestPeerTransfer(final PeerTransfer transfer) {
+        final int epoch = dailyExportEpoch.incrementAndGet();
+        if (!peerTransferCurrent(transfer, epoch)) return;
+        clearPeerTransfer();
+        if (transfer.export) promptPeerTransferPassword(transfer, epoch);
+        else showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(transfer.retain ? R.string.knowledge_peer_receive : R.string.knowledge_peer_import)
+                .setMessage(transfer.retain ? R.string.knowledge_peer_receive_warning : R.string.knowledge_peer_import_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(transfer.retain ? R.string.knowledge_peer_receive : R.string.knowledge_peer_import, (d, w) -> {
+                    if (peerTransferCurrent(transfer, epoch)) launchPeerPicker(transfer);
+                }));
+    }
+
+    private void launchPeerPicker(final PeerTransfer transfer) {
+        clearPeerTransfer();
+        pendingPeerTransfer = transfer;
+        transfer.pickerActive = true;
+        final Intent intent = new Intent(transfer.export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        if (transfer.export) intent.putExtra(Intent.EXTRA_TITLE, "DPKS_Peer_Journal.dpksb");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | (transfer.export ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0));
+        try { startActivityForResult(intent, REQUEST_PEER_TRANSFER); }
+        catch (RuntimeException unavailable) {
+            clearPeerTransfer();
+            Toast.makeText(this, R.string.knowledge_peer_transfer_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void promptPeerTransferPassword(final PeerTransfer transfer, final int epoch) {
+        if (!peerTransferCurrent(transfer, epoch)) return;
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(24, 0, 24, 0);
+        final EditText password = passwordInput(this), confirmation = passwordInput(this);
+        password.setHint(R.string.knowledge_backup_password);
+        confirmation.setHint(R.string.knowledge_backup_password_confirm);
+        fields.addView(password);
+        if (transfer.export) fields.addView(confirmation);
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(transfer.export ? R.string.knowledge_peer_export : R.string.knowledge_peer_import)
+                .setMessage(transfer.export ? R.string.knowledge_peer_export_warning
+                        : transfer.retain ? R.string.knowledge_peer_receive_warning : R.string.knowledge_peer_import_warning)
+                .setView(fields).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(transfer.export ? R.string.knowledge_peer_export : R.string.knowledge_peer_import,
+                        (d, w) -> {
+                            if (!peerTransferCurrent(transfer, epoch)) return;
+                            final String first = password.getText().toString();
+                            if (first.length() < 12 || first.length() > 512
+                                    || (transfer.export && !first.equals(confirmation.getText().toString()))) {
+                                Toast.makeText(this, R.string.knowledge_backup_password_invalid, Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            final char[] chars = first.toCharArray();
+                            password.setText(""); confirmation.setText("");
+                            worker.submit(() -> preparePeerTransfer(transfer, epoch, chars));
+                        }));
+    }
+
+    private void preparePeerTransfer(final PeerTransfer transfer, final int epoch, final char[] password) {
+        final KnowledgeWorkspaceOperations.Access access = () -> peerTransferCurrent(transfer, epoch);
+        try {
+            if (transfer.export) {
+                final byte[] encrypted;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    encrypted = KnowledgePeerTransport.export(this, transfer.root, transfer.scope, password, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) { Arrays.fill(encrypted, (byte) 0); return; }
+                    transfer.ciphertext = encrypted;
+                    launchPeerPicker(transfer);
+                });
+            } else {
+                final KnowledgePeerTransport.Preview preview;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    try (InputStream input = getContentResolver().openInputStream(transfer.uri)) {
+                        if (input == null) throw new IOException("Peer archive unavailable");
+                        preview = KnowledgePeerTransport.inspect(this, transfer.root, transfer.scope, input, password, access, transfer.retain);
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_preview_title)
+                            .setMessage(getString(R.string.knowledge_peer_preview, preview.fingerprint,
+                                    preview.count, preview.head, preview.sha) + "\n\n"
+                                    + getString(preview.retention == 1 ? R.string.knowledge_peer_saved
+                                    : preview.retention == 2 ? R.string.knowledge_peer_duplicate
+                                    : R.string.knowledge_peer_not_saved))
+                            .setPositiveButton(android.R.string.ok, null));
+                });
+            }
+        } catch (Exception denied) { peerTransferFailure(access); }
+        finally { Arrays.fill(password, '\0'); }
+    }
+
+    private void startPeerTransferIfReady() {
+        if (!modelManagerForeground || pendingPeerTransfer == null
+                || pendingPeerTransfer.pickerActive || pendingPeerTransfer.uri == null) return;
+        final PeerTransfer transfer = pendingPeerTransfer;
+        pendingPeerTransfer = null;
+        final int epoch = dailyExportEpoch.incrementAndGet();
+        final KnowledgeWorkspaceOperations.Access access = () -> peerTransferCurrent(transfer, epoch);
+        if (!access.allowed()) { transfer.clear(); return; }
+        if (!transfer.export) { promptPeerTransferPassword(transfer, epoch); return; }
+        worker.submit(() -> {
+            try {
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    KnowledgeScopedPeerIdentity.requireScope(this, transfer.root, transfer.scope, access);
+                    if (transfer.ciphertext == null) throw new IOException("Missing prepared peer archive");
+                    KnowledgePortableExportDestination.writeAndVerify(new KnowledgeJournalExportWriter.Destination() {
+                        @Override public OutputStream openWrite() throws IOException {
+                            return getContentResolver().openOutputStream(transfer.uri, "wt");
+                        }
+                        @Override public InputStream openRead() throws IOException {
+                            return getContentResolver().openInputStream(transfer.uri);
+                        }
+                    }, access, output -> output.write(transfer.ciphertext));
+                    KnowledgeScopedPeerIdentity.requireScope(this, transfer.root, transfer.scope, access);
+                }
+                runOnUiThread(() -> {
+                    if (access.allowed()) Toast.makeText(this, R.string.knowledge_peer_exported, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception denied) { peerTransferFailure(access); }
+            finally { transfer.clear(); }
+        });
+    }
+
+    private void showPeerInbox(final File root, final String scope,
+            final KnowledgeWorkspaceOperations.Access access) {
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final String[] records;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    records = KnowledgeScopedPeerInbox.list(this, root, scope, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_inbox)
+                            .setNegativeButton(android.R.string.cancel, null);
+                    if (records.length == 0) dialog.setMessage(R.string.knowledge_peer_inbox_empty);
+                    else dialog.setItems(records, (d, w) -> showPeerRecord(root, scope, records[w], access));
+                    showDailyBackupDialog(dialog);
+                });
+            } catch (Exception denied) { peerTransferFailure(access); }
+        });
+    }
+
+    private void showPeerRecord(final File root, final String scope, final String record,
+            final KnowledgeWorkspaceOperations.Access access) {
+        if (!access.allowed()) return;
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_inbox)
+                .setMessage(record)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_peer_compare, (d, w) ->
+                        reviewPeerBranch(root, scope, record, "", "", 0, -1, access))
+                .setNeutralButton(R.string.knowledge_peer_delete_branch, (d, w) -> {
+                    if (!access.allowed()) return;
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_delete_branch)
+                            .setMessage(getString(R.string.knowledge_peer_delete_warning, record))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_delete_branch, (confirm, which) -> {
+                                if (!access.allowed()) return;
+                                worker.submit(() -> {
+                                    try {
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            KnowledgeScopedPeerInbox.delete(this, root, scope, record, access);
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (access.allowed()) showPeerInbox(root, scope, access);
+                                        });
+                                    } catch (Exception denied) { peerTransferFailure(access); }
+                                });
+                            }));
+                }));
+    }
+
+    private void reviewPeerBranch(final File root, final String scope, final String record,
+            final String localSha, final String remoteSha, final int offset, final int detailSeq,
+            final KnowledgeWorkspaceOperations.Access access) {
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final JSONObject result;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    result = KnowledgeScopedPeerInbox.compare(this, root, scope, record, localSha,
+                            remoteSha, offset, detailSeq, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    try { showPeerComparison(root, scope, record, result, offset, detailSeq, access); }
+                    catch (Exception denied) { peerTransferFailure(access); }
+                });
+            } catch (Exception denied) { peerTransferFailure(access); }
+        });
+    }
+
+    private int peerRelationLabel(final String relation) {
+        switch (relation) {
+            case "identical": return R.string.knowledge_peer_relation_identical;
+            case "local_prefix": return R.string.knowledge_peer_relation_local_prefix;
+            case "remote_prefix": return R.string.knowledge_peer_relation_remote_prefix;
+            case "diverged": return R.string.knowledge_peer_relation_diverged;
+            case "unrelated": return R.string.knowledge_peer_relation_unrelated;
+            default: throw new IllegalArgumentException("Unexpected peer relation");
+        }
+    }
+
+    private void showPeerComparison(final File root, final String scope, final String record,
+            final JSONObject result, final int offset, final int detailSeq,
+            final KnowledgeWorkspaceOperations.Access access) throws Exception {
+        if (!access.allowed()) return;
+        final String localSha = result.getString("local_sha256"), remoteSha = result.getString("remote_sha256");
+        if (detailSeq >= 0) {
+            final JSONObject event = result.getJSONObject("detail");
+            final TextView message = new TextView(this);
+            message.setPadding(24, 16, 24, 16);
+            message.setTextIsSelectable(true);
+            final String reviewed = event.optString("review_state", "");
+            final String labelSummary = event.optBoolean("can_adopt_label")
+                    ? "\n\n" + getString(R.string.knowledge_peer_label_values,
+                        event.optString("label_key"), event.isNull("local_label") ? getString(R.string.knowledge_peer_no_label)
+                                : event.getString("local_label"), event.getString("incoming_label")) : "";
+            final String statementSummary = event.optBoolean("can_adopt_statement")
+                    ? "\n\n" + getString(R.string.knowledge_peer_statement_values,
+                        event.optString("statement_role"), event.optString("statement_source"),
+                        event.optString("statement_text"), event.optString("statement_ksf"))
+                    : event.optBoolean("statement_blocked") ? "\n\n" + getString(R.string.knowledge_peer_statement_blocked) : "";
+            final String retractSummary = event.optBoolean("can_adopt_retract")
+                    ? "\n\n" + getString(R.string.knowledge_peer_retract_values,
+                        event.optString("retract_target"), event.optString("retract_ksf"))
+                    : event.optBoolean("retract_blocked") ? "\n\n" + getString(R.string.knowledge_peer_retract_blocked) : "";
+            final String groupSummary = event.optBoolean("can_adopt_group")
+                    ? "\n\n" + getString(R.string.knowledge_peer_group_values,
+                        peerGroupText(event.getJSONArray("group_before")),
+                        peerGroupText(event.getJSONArray("group_after")))
+                    : event.optBoolean("group_blocked") ? "\n\n" + getString(R.string.knowledge_peer_group_blocked) : "";
+            final String aliasSummary = event.optBoolean("can_adopt_alias")
+                    ? "\n\n" + getString(R.string.knowledge_peer_alias_values,
+                        event.optString("alias"), event.optString("canonical"))
+                    : event.optBoolean("alias_blocked") ? "\n\n" + getString(R.string.knowledge_peer_alias_blocked) : "";
+            message.setText(getString(R.string.knowledge_peer_detail_warning) + "\n\n"
+                    + (event.optBoolean("review_only") ? getString(R.string.knowledge_peer_review_only) + "\n\n" : "")
+                    + (event.optBoolean("truncated") ? getString(R.string.knowledge_peer_detail_truncated) + "\n" : "")
+                    + event.getString("event_json") + labelSummary + statementSummary + retractSummary + groupSummary + aliasSummary + "\n\n"
+                    + getString(peerReviewStateLabel(reviewed)));
+            final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(message);
+            showDailyBackupDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_peer_event_detail).setView(scroll)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setNeutralButton(R.string.knowledge_peer_back_page, (d, w) ->
+                            reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, -1, access))
+                    .setPositiveButton(R.string.knowledge_peer_decide, (d, w) ->
+                            choosePeerReview(root, scope, record, localSha, remoteSha,
+                                    result.optString("peer_grant"), offset, detailSeq, event, access)));
+            return;
+        }
+        final JSONObject counts = result.getJSONObject("review_counts");
+        final JSONObject operationCounts = result.getJSONObject("operation_counts");
+        final String summary = getString(R.string.knowledge_peer_operation_counts,
+                operationCounts.getInt("adoption_candidate"), operationCounts.getInt("review_only")) + "\n"
+                + getString(R.string.knowledge_peer_review_counts,
+                counts.getInt("unreviewed"), counts.getInt("hold"), counts.getInt("terminal")) + "\n\n"
+                + getString(R.string.knowledge_peer_comparison_summary,
+                getString(peerRelationLabel(result.getString("relation"))),
+                result.getInt("common_events"), result.getInt("local_only"), result.getInt("remote_only"),
+                result.getInt("possible_conflict_events"))
+                + "\n" + getString(result.getBoolean("has_unclassified_operations")
+                ? R.string.knowledge_peer_unknown_operations : R.string.knowledge_peer_overlap_only)
+                + "\n\n" + getString(R.string.knowledge_peer_no_merge);
+        final JSONArray events = result.getJSONArray("events");
+        final android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(24, 16, 24, 8);
+        final TextView heading = new TextView(this);
+        heading.setText(summary);
+        content.addView(heading);
+        for (int i = 0; i < events.length(); i++) {
+            final JSONObject event = events.getJSONObject(i);
+            final int seq = event.getInt("seq");
+            final Button row = new Button(this);
+            row.setAllCaps(false);
+            row.setText(getString(R.string.knowledge_peer_event_row, seq, event.getString("operation"),
+                    getString(event.getBoolean("possible_conflict")
+                            ? R.string.knowledge_peer_possible_conflict : R.string.knowledge_peer_review_required))
+                    + "\n" + getString(peerReviewStateLabel(event.optString("review_state", ""))));
+            row.setOnClickListener(v -> reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, seq, access));
+            content.addView(row);
+        }
+        final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(content);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_compare).setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (offset > 0) dialog.setNeutralButton(R.string.knowledge_peer_back_page, (d, w) ->
+                reviewPeerBranch(root, scope, record, localSha, remoteSha, Math.max(0, offset - 40), -1, access));
+        if (result.getBoolean("has_more")) dialog.setPositiveButton(R.string.knowledge_peer_next_page, (d, w) ->
+                reviewPeerBranch(root, scope, record, localSha, remoteSha, offset + 40, -1, access));
+        showDailyBackupDialog(dialog);
+    }
+
+    private String peerGroupText(final JSONArray values) throws JSONException {
+        if (values.length() == 0) return getString(R.string.knowledge_peer_group_empty);
+        final StringBuilder text = new StringBuilder();
+        for (int i = 0; i < values.length(); i++) {
+            if (i > 0) text.append("\n\n");
+            text.append(i + 1).append(". ").append(values.getString(i));
+        }
+        return text.toString();
+    }
+
+    private int peerReviewStateLabel(final String verdict) {
+        switch (verdict) {
+            case "hold": return R.string.knowledge_peer_hold;
+            case "reject": return R.string.knowledge_peer_reject;
+            case "keep_local": return R.string.knowledge_peer_keep_local;
+            case "adopt_label": return R.string.knowledge_peer_adopt_label;
+            case "adopt_statement": return R.string.knowledge_peer_adopt_statement;
+            case "adopt_retract": return R.string.knowledge_peer_adopt_retract;
+            case "adopt_revise": return R.string.knowledge_peer_adopt_revise;
+            case "adopt_split": return R.string.knowledge_peer_adopt_split;
+            case "adopt_merge": return R.string.knowledge_peer_adopt_merge;
+            case "adopt_batch": return R.string.knowledge_peer_adopt_batch;
+            case "adopt_alias": return R.string.knowledge_peer_adopt_alias;
+            default: return R.string.knowledge_peer_unreviewed;
+        }
+    }
+
+    private void choosePeerReview(final File root, final String scope, final String record,
+            final String localSha, final String remoteSha, final String grant, final int offset,
+            final int seq, final JSONObject event, final KnowledgeWorkspaceOperations.Access access) {
+        if (!access.allowed()) return;
+        final String state = event.optString("review_state", "");
+        if (!state.isEmpty() && !"hold".equals(state)) {
+            showDailyBackupDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_peer_decide)
+                    .setMessage(peerReviewStateLabel(state))
+                    .setPositiveButton(android.R.string.ok, null));
+            return;
+        }
+        final String[] choices = event.optBoolean("can_adopt_label")
+                ? new String[]{"hold", "reject", "keep_local", "adopt_label"}
+                : event.optBoolean("can_adopt_statement")
+                ? new String[]{"hold", "reject", "keep_local", "adopt_statement"}
+                : event.optBoolean("can_adopt_retract")
+                ? new String[]{"hold", "reject", "keep_local", "adopt_retract"}
+                : event.optBoolean("can_adopt_alias")
+                ? new String[]{"hold", "reject", "keep_local", "adopt_alias"}
+                : event.optBoolean("can_adopt_group")
+                ? new String[]{"hold", "reject", "keep_local", event.optString("group_verdict")}
+                : new String[]{"hold", "reject", "keep_local"};
+        final String[] labels = new String[choices.length];
+        for (int i = 0; i < choices.length; i++) labels[i] = getString(peerReviewStateLabel(choices[i]));
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_decide).setItems(labels, (d, which) -> {
+                    if (!access.allowed()) return;
+                    final String verdict = choices[which];
+                    final String warning = getString("adopt_label".equals(verdict)
+                            ? R.string.knowledge_peer_adopt_warning : "adopt_statement".equals(verdict)
+                            ? R.string.knowledge_peer_statement_warning : "adopt_retract".equals(verdict)
+                            ? R.string.knowledge_peer_retract_warning : "adopt_alias".equals(verdict)
+                            ? R.string.knowledge_peer_alias_warning : verdict.equals(event.optString("group_verdict"))
+                            ? ("adopt_batch".equals(verdict) ? R.string.knowledge_peer_batch_warning
+                                    : R.string.knowledge_peer_structure_warning) : R.string.knowledge_peer_receipt_warning);
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(labels[which]).setMessage(warning)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_peer_decide, (confirm, w) -> {
+                                if (!access.allowed()) return;
+                                worker.submit(() -> {
+                                    try {
+                                        final JSONObject result;
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            result = KnowledgeScopedPeerInbox.review(this, root, scope, record,
+                                                    localSha, remoteSha, grant, seq, verdict,
+                                                    event.optString("adopt_retract".equals(verdict)
+                                                            ? "retract_token" : verdict.equals(event.optString("group_verdict"))
+                                                            ? "group_token" : "statement_token"), access);
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (!access.allowed()) return;
+                                            Toast.makeText(this, R.string.knowledge_peer_review_saved, Toast.LENGTH_LONG).show();
+                                            reviewPeerBranch(root, scope, record, "", "", offset, -1, access);
+                                        });
+                                    } catch (Exception denied) { peerTransferFailure(access); }
+                                });
+                            }));
+                }).setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void peerTransferFailure(final KnowledgeWorkspaceOperations.Access access) {
+        runOnUiThread(() -> {
+            if (access.allowed()) Toast.makeText(this, R.string.knowledge_peer_transfer_failed, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private void scopedPeerFailure(final KnowledgeWorkspaceOperations.Access access) {
+        runOnUiThread(() -> {
+            if (access.allowed()) Toast.makeText(this, R.string.knowledge_peer_failed, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private boolean dailyExportCurrent(final int scan, final int epoch) {
+        return modelManagerForeground && journalTransferCurrent(scan)
+                && dailyExportEpoch.get() == epoch && !Thread.currentThread().isInterrupted();
+    }
+
+    private void showDailyArchives() {
+        final int scan = scanGeneration.get(), epoch = dailyExportEpoch.incrementAndGet();
+        final File root = boundNotebookRoot;
+        if (!dailyExportCurrent(scan, epoch)) return;
+        worker.submit(() -> {
+            try {
+                final java.util.List<KnowledgeDailyBackupExport.Item> items;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    items = KnowledgeDailyBackupExport.list(getNoBackupFilesDir(), root,
+                            () -> dailyExportCurrent(scan, epoch));
+                }
+                runOnUiThread(() -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    if (items.isEmpty()) {
+                        showDailyBackupDialog(new AlertDialog.Builder(this)
+                                .setTitle(R.string.knowledge_daily_archive_list)
+                                .setMessage(R.string.knowledge_daily_archive_empty)
+                                .setPositiveButton(android.R.string.ok, null));
+                        return;
+                    }
+                    final String[] labels = new String[items.size()];
+                    for (int i = 0; i < items.size(); i++) {
+                        final KnowledgeDailyBackupExport.Item item = items.get(i);
+                        labels[i] = getString(R.string.knowledge_daily_archive_item,
+                                java.text.DateFormat.getDateTimeInstance().format(new Date(item.created)),
+                                item.bytes / (1024.0 * 1024.0), item.generation.substring(0, 8));
+                    }
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_daily_archive_list)
+                            .setItems(labels, (d, w) -> confirmDailyArchive(items.get(w), scan, epoch))
+                            .setNegativeButton(android.R.string.cancel, null));
+                });
+            } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void confirmDailyArchive(final KnowledgeDailyBackupExport.Item item, final int scan, final int epoch) {
+        if (!dailyExportCurrent(scan, epoch)) return;
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_daily_archive_export)
+                .setMessage(R.string.knowledge_daily_archive_export_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_daily_archive_delete,
+                        (d, w) -> prepareDailyArchiveDeletion(item, scan, epoch))
+                .setPositiveButton(R.string.knowledge_daily_archive_export, (d, w) -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    worker.submit(() -> {
+                        try {
+                            final KnowledgeDailyBackupExport.Seal seal;
+                            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                seal = KnowledgeDailyBackupExport.seal(getNoBackupFilesDir(), boundNotebookRoot,
+                                        item, () -> dailyExportCurrent(scan, epoch));
+                            }
+                            runOnUiThread(() -> {
+                                if (!dailyExportCurrent(scan, epoch)) return;
+                                pendingDailyArchive = seal;
+                                pendingDailyScan = scan;
+                                final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                                intent.setType("application/octet-stream");
+                                intent.putExtra(Intent.EXTRA_TITLE, item.name);
+                                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                        | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+                                try { startActivityForResult(intent, REQUEST_DAILY_BACKUP_EXPORT); }
+                                catch (RuntimeException unavailable) {
+                                    clearDailyArchive();
+                                    dailyArchiveFailure(scan, epoch);
+                                }
+                            });
+                        } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+                    });
+                }));
+    }
+
+    private void prepareDailyArchiveDeletion(final KnowledgeDailyBackupExport.Item item,
+                                             final int scan, final int epoch) {
+        if (!dailyExportCurrent(scan, epoch)) return;
+        worker.submit(() -> {
+            try {
+                final KnowledgeDailyBackupExport.Seal seal;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    seal = KnowledgeDailyBackupExport.seal(getNoBackupFilesDir(), boundNotebookRoot,
+                            item, () -> dailyExportCurrent(scan, epoch));
+                }
+                runOnUiThread(() -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_daily_archive_delete)
+                            .setMessage(getString(R.string.knowledge_daily_archive_delete_confirm, item.name))
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(R.string.knowledge_daily_archive_delete, (d, w) -> {
+                                if (!dailyExportCurrent(scan, epoch)) return;
+                                worker.submit(() -> {
+                                    try {
+                                        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                                            KnowledgeDailyBackupExport.delete(getNoBackupFilesDir(),
+                                                    boundNotebookRoot, seal,
+                                                    () -> dailyExportCurrent(scan, epoch));
+                                        }
+                                        runOnUiThread(() -> {
+                                            if (!dailyExportCurrent(scan, epoch)) return;
+                                            status.setText(R.string.knowledge_daily_archive_deleted);
+                                            Toast.makeText(this, R.string.knowledge_daily_archive_deleted,
+                                                    Toast.LENGTH_SHORT).show();
+                                            showDailyArchives();
+                                        });
+                                    } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+                                });
+                            }));
+                });
+            } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void clearDailyArchive() {
+        pendingDailyArchive = null;
+        pendingDailyArchiveUri = null;
+        pendingDailyScan = -1;
+    }
+
+    /** The explicit SAF picker is the only pause boundary allowed to retain a seal.
+     * Start after resume, never from a stopped/locked Activity. */
+    private void startDailyExportIfReady() {
+        if (!modelManagerForeground || pendingDailyArchiveUri == null) return;
+        final KnowledgeDailyBackupExport.Seal seal = pendingDailyArchive;
+        final Uri destination = pendingDailyArchiveUri;
+        final int scan = pendingDailyScan, epoch = dailyExportEpoch.incrementAndGet();
+        clearDailyArchive();
+        if (seal == null || !dailyExportCurrent(scan, epoch)) return;
+        status.setText(R.string.knowledge_backup_working);
+        worker.submit(() -> {
+            try {
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    KnowledgeDailyBackupExport.export(getNoBackupFilesDir(), boundNotebookRoot, seal,
+                            new KnowledgeJournalExportWriter.Destination() {
+                                @Override public OutputStream openWrite() throws IOException {
+                                    return getContentResolver().openOutputStream(destination, "wt");
+                                }
+                                @Override public InputStream openRead() throws IOException {
+                                    return getContentResolver().openInputStream(destination);
+                                }
+                            }, () -> dailyExportCurrent(scan, epoch));
+                }
+                runOnUiThread(() -> {
+                    if (!dailyExportCurrent(scan, epoch)) return;
+                    status.setText(R.string.knowledge_daily_archive_exported);
+                    Toast.makeText(this, R.string.knowledge_daily_archive_exported, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception failed) { dailyArchiveFailure(scan, epoch); }
+        });
+    }
+
+    private void dailyArchiveFailure(final int scan, final int epoch) {
+        runOnUiThread(() -> {
+            if (!dailyExportCurrent(scan, epoch)) return;
+            status.setText(R.string.knowledge_daily_archive_failed);
+            Toast.makeText(this, R.string.knowledge_daily_archive_failed, Toast.LENGTH_LONG).show();
+        });
+    }
+
+    private void showDailyBackupDialog(final AlertDialog.Builder builder) {
+        if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
+        final AlertDialog dialog = builder.create();
+        activeDailyBackupDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeDailyBackupDialog == dialog) activeDailyBackupDialog = null;
+        });
+        dialog.show();
+        if (dialog.getWindow() != null)
+            dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+    }
+
+    private void promptDailyBackupPassword() {
+        final int scan = scanGeneration.get();
+        if (!modelManagerForeground || !journalTransferCurrent(scan)
+                || net.gsantner.markor.activity.AppLockManager.isEnabled(this)) {
+            Toast.makeText(this, R.string.knowledge_daily_backup_lock, Toast.LENGTH_LONG).show();
+            return;
+        }
+        final File root = boundNotebookRoot;
+        final long epoch = workspaceSession.selectionEpoch();
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(24, 0, 24, 0);
+        final EditText password = passwordInput(this), confirmation = passwordInput(this);
+        password.setHint(R.string.knowledge_backup_password);
+        confirmation.setHint(R.string.knowledge_backup_password_confirm);
+        password.setSaveEnabled(false);
+        confirmation.setSaveEnabled(false);
+        fields.addView(password);
+        fields.addView(confirmation);
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_daily_backup_title)
+                .setMessage(getString(R.string.knowledge_daily_backup_consent, root.getPath()))
+                .setView(fields).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_daily_backup_enable, (d, w) -> {
+                    final int length = password.length();
+                    if (length < 12 || length > 512 || !android.text.TextUtils.equals(
+                            password.getText(), confirmation.getText())) {
+                        password.setText(""); confirmation.setText("");
+                        Toast.makeText(this, R.string.knowledge_backup_password_invalid, Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    if (!modelManagerForeground || !journalTransferCurrent(scan)) {
+                        password.setText(""); confirmation.setText("");
+                        return;
+                    }
+                    final char[] chars = new char[length];
+                    password.getText().getChars(0, length, chars, 0);
+                    password.setText(""); confirmation.setText("");
+                    try {
+                        worker.submit(() -> {
+                            boolean ok = false;
+                            try {
+                                KnowledgeDailyBackup.start(this, root, epoch, chars,
+                                        () -> modelManagerForeground && journalTransferCurrent(scan));
+                                ok = true;
+                            } catch (Exception denied) {
+                                // Fixed diagnostic only; paths and passwords never logged.
+                            } finally { java.util.Arrays.fill(chars, '\0'); }
+                            final boolean success = ok;
+                            runOnUiThread(() -> {
+                                if (!modelManagerForeground || !journalTransferCurrent(scan)) return;
+                                Toast.makeText(this, success ? R.string.knowledge_daily_backup_requested
+                                        : R.string.knowledge_daily_backup_failed, Toast.LENGTH_LONG).show();
+                            });
+                        });
+                    } catch (RuntimeException stopped) { java.util.Arrays.fill(chars, '\0'); }
+                }));
+        if (activeDailyBackupDialog != null) {
+            final AlertDialog passwordDialog = activeDailyBackupDialog;
+            passwordDialog.setOnDismissListener(d -> {
+                password.setText(""); confirmation.setText("");
+                if (activeDailyBackupDialog == passwordDialog) activeDailyBackupDialog = null;
+            });
+        }
     }
 
     private void showWorkspacePage(final int requested) {
@@ -2120,8 +3302,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         decisionStatus.setText(R.string.knowledge_decisions_loading);
         runningDecisionLoad = decisionWorker.submit(() -> {
             try {
-                final JSONObject response = KnowledgePythonBridge.decisionOverview(
-                        this, workspacePath(), category, offset, search);
+                final JSONObject response = runWorkspace(workspace -> KnowledgePythonBridge.decisionOverview(
+                        this, workspace, category, offset, search));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || decisionGeneration.get() != generation) return;
                     decisionOffset = offset;
@@ -2203,8 +3385,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         scroll.scrollTo(0, 0);
         runningDecisionLoad = decisionWorker.submit(() -> {
             try {
-                final JSONObject detail = KnowledgePythonBridge.decisionDetail(
-                        this, workspacePath(), kind, recordId);
+                final JSONObject detail = runWorkspace(workspace -> KnowledgePythonBridge.decisionDetail(
+                        this, workspace, kind, recordId));
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && workspaceNavigation.detailOpen()
                             && decisionGeneration.get() == generation) renderDecisionDetail(detail);
@@ -2675,7 +3857,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private boolean notebookStillSelected() {
-        return KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
+        return workspaceSession != null && workspaceSession.selectionCurrent()
+                && KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
     }
 
     /** Do not reuse a screen or its relative paths after a legacy root change.
@@ -2699,14 +3882,48 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         modelManagerForeground = true;
         if (!isAppAccessLocked() && deferredInitialKnowledgeSetup) onAppUnlocked();
         refreshBackgroundStatus();
+        if (!isAppAccessLocked()) refreshWorkspaceNotice();
+        startDailyExportIfReady();
+        startPeerTransferIfReady();
+    }
+
+    /** Contextual entry for unbound or unavailable journals; no implicit claim. */
+    private void refreshWorkspaceNotice() {
+        worker.submit(() -> {
+            final KnowledgeWorkspaceRoute.Status route;
+            synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                if (workspaceSessionClosed || !notebookStillSelected() || isAppAccessLocked()) return;
+                route = KnowledgeWorkspaceRoute.inspect(getNoBackupFilesDir(), boundNotebookRoot).status;
+            }
+            runOnUiThread(() -> {
+                if (workspaceSessionClosed || !modelManagerForeground || isAppAccessLocked()
+                        || !notebookStillSelected() || isFinishing() || isDestroyed()) return;
+                final TextView label = findViewById(R.id.knowledge_root);
+                final boolean attention = route == KnowledgeWorkspaceRoute.Status.LEGACY_UNBOUND
+                        || route == KnowledgeWorkspaceRoute.Status.RESTORE_PENDING
+                        || route == KnowledgeWorkspaceRoute.Status.UNAVAILABLE;
+                final String path = getString(R.string.knowledge_root_label, notebook.getAbsolutePath());
+                label.setText(attention ? path + "\n" + getString(R.string.knowledge_workspace_attention) : path);
+                label.setOnClickListener(attention ? view -> {
+                    if (!isAppAccessLocked() && notebookStillSelected()) {
+                        startActivity(new Intent(this, KnowledgeMigrationActivity.class));
+                    }
+                } : null);
+                label.setClickable(attention);
+            });
+        });
     }
 
     @Override
     protected void onPause() {
         modelManagerForeground = false;
+        dailyExportEpoch.incrementAndGet();
+        if (pendingPeerTransfer != null && !pendingPeerTransfer.pickerActive) clearPeerTransfer();
+        if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
         closeSpecializedReview();
+        if (localGenerationActive) cancelModelImport();
         super.onPause();
     }
 
@@ -2835,8 +4052,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final String root = notebook.getAbsolutePath();
         runningAnalysis = analysisWorker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.analyzeVault(
-                        this, workspacePath(), root, count -> {
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.analyzeVault(
+                        this, workspace, root, count -> {
                             if (Thread.currentThread().isInterrupted()
                                     || analysisGeneration.get() != generation || !notebookStillSelected()) {
                                 return false;
@@ -2851,7 +4068,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 });
                             }
                             return true;
-                        });
+                        }));
                 final JSONObject totals = result.getJSONObject("totals");
                 final JSONObject byStatus = totals.getJSONObject("by_status");
                 final int skipped = byStatus.optInt("SKIPPED_SIZE_LIMIT")
@@ -2925,8 +4142,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final String root = notebook.getAbsolutePath();
         runningAudit = analysisWorker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.fullAudit(
-                        this, workspacePath(), root, count -> {
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.fullAudit(
+                        this, workspace, root, count -> {
                             if (Thread.currentThread().isInterrupted()
                                     || auditGeneration.get() != generation || !notebookStillSelected()) {
                                 return false;
@@ -2941,7 +4158,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 });
                             }
                             return true;
-                        });
+                        }));
                 final JSONObject summary = result.getJSONObject("summary");
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed()
@@ -3040,8 +4257,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int generation = auditGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.auditPage(
-                        this, workspacePath(), category, offset);
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.auditPage(
+                        this, workspace, category, offset));
                 final JSONArray findings = result.getJSONArray("findings");
                 final String[] names = new String[findings.length()];
                 for (int i = 0; i < names.length; i++) {
@@ -3144,11 +4361,21 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void showCandidateQueue(final int offset) {
+        final String search = decisionFilter.getText().toString().trim();
+        if (search.length() > 120) {
+            Toast.makeText(this, R.string.knowledge_queue_filter_limit, Toast.LENGTH_LONG).show();
+            return;
+        }
+        showCandidateQueue(offset, search);
+    }
+
+    private void showCandidateQueue(final int offset, final String search) {
         final int generation = analysisGeneration.get();
+        if (!modelManagerForeground || !policyDialogAvailable(notebook)) return;
         worker.submit(() -> {
             try {
-                final JSONObject page = KnowledgePythonBridge.reviewQueue(
-                        this, workspacePath(), offset);
+                final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.reviewQueue(
+                        this, workspace, offset, search));
                 final JSONArray candidates = page.getJSONArray("candidates");
                 final String[] names = new String[candidates.length()];
                 for (int i = 0; i < names.length; i++) {
@@ -3157,19 +4384,22 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             + "\n" + item.optString("preview");
                 }
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || analysisGeneration.get() != generation) {
+                    if (!modelManagerForeground || !policyDialogAvailable(notebook)
+                            || analysisGeneration.get() != generation) {
                         return;
                     }
                     if (names.length == 0) {
                         new AlertDialog.Builder(this)
-                                .setMessage(R.string.knowledge_bulk_queue_empty)
+                                .setMessage(search.isEmpty() ? R.string.knowledge_bulk_queue_empty
+                                        : R.string.knowledge_queue_filter_empty)
                                 .setPositiveButton(android.R.string.ok, null).show();
                         return;
                     }
                     final boolean[] selectedForBatch = new boolean[names.length];
                     final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
-                            .setTitle(getString(R.string.knowledge_bulk_queue_title,
-                                    page.optInt("total")))
+                            .setTitle(search.isEmpty() ? getString(R.string.knowledge_bulk_queue_title,
+                                    page.optInt("total")) : getString(R.string.knowledge_queue_filter_count,
+                                    page.optInt("total"), page.optInt("pending_total"), search))
                             .setMultiChoiceItems(names, selectedForBatch, (view, which, checked) -> {
                                 if (checked) {
                                     int count = 0;
@@ -3189,7 +4419,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             .setNegativeButton(android.R.string.cancel, null);
                     if (offset + names.length < page.optInt("total")) {
                         dialog.setNeutralButton(R.string.knowledge_bulk_queue_next,
-                                (view, which) -> showCandidateQueue(offset + names.length));
+                                (view, which) -> showCandidateQueue(offset + names.length, search));
                     }
                     dialog.show();
                 });
@@ -3262,6 +4492,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_batch_roles_title)
                 .setView(scroll)
                 .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_policy_batch_action, (d, w) -> {
+                    if (scanGeneration.get() != scan || !modelManagerForeground || !policyDialogAvailable(notebook)) return;
+                    final JSONArray chosen = new JSONArray();
+                    for (int i = 0; i < selected.length; i++) if (selected[i]) chosen.put(candidates.optJSONObject(i));
+                    new KnowledgeRegisteredBatchDialog(this, notebook, decisionWorker, chosen.toString(),
+                            () -> loadDecisionPage(0)).show();
+                })
                 .setPositiveButton(R.string.knowledge_batch_preview, null)
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -3330,8 +4567,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     selections.put(source);
                 }
                 final String snapshot = selections.toString();
-                final JSONObject preview = KnowledgePythonBridge.previewReviewedBatch(
-                        this, workspacePath(), snapshot);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewReviewedBatch(
+                        this, workspace, snapshot));
                 final JSONArray verified = preview.getJSONArray("items");
                 if (!"dpksys.decision.v2".equals(preview.optString("protocol"))
                         || !preview.optBoolean("read_only") || !preview.optBoolean("requires_human_confirmation")
@@ -3431,8 +4668,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 if (scanGeneration.get() != scan || Thread.currentThread().isInterrupted()) return;
                 final String head = preview.isNull("journal_head")
                         ? null : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.acceptReviewedBatch(this,
-                        workspacePath(), current.toString(), preview.getString("batch_hash"), head, true);
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.acceptReviewedBatch(this,
+                        workspace, current.toString(), preview.getString("batch_hash"), head, true));
                 if (!"dpksys.decision.v2".equals(saved.optString("protocol"))
                         || !"batch_accept".equals(saved.optString("decision"))
                         || saved.optInt("count") != selections.length()
@@ -3609,9 +4846,9 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_semantic_working);
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.relationships(
-                        this, workspacePath(), relativePath,
-                        notebook == null ? "" : notebook.getAbsolutePath());
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.relationships(
+                        this, workspace, relativePath,
+                        notebook == null ? "" : notebook.getAbsolutePath()));
                 final JSONArray matches = result.getJSONArray("matches");
                 final JSONArray evidence = result.optJSONArray("evidence_groups");
                 final String[] labels = new String[matches.length()];
@@ -3708,17 +4945,38 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         (d, which) -> openIndexedNote(relation.optString("path")));
         if (dated) {
             dialog.setNeutralButton(R.string.knowledge_version_action,
-                    (d, which) -> new KnowledgeVersionReviewDialog(this, workspacePath(),
+                    (d, which) -> new KnowledgeVersionReviewDialog(this,
                             notebook, decisionWorker, sourcePath, relation,
                             () -> showSemanticRelations(sourcePath)).show());
             dialog.setNegativeButton(R.string.knowledge_relation_open_inspected,
                     (d, which) -> openIndexedNote(sourcePath));
         } else {
-            dialog.setNeutralButton(R.string.knowledge_relation_open_inspected,
-                    (d, which) -> openIndexedNote(sourcePath));
+            dialog.setNeutralButton(R.string.knowledge_relation_source_actions,
+                    (d, which) -> showRelationSourceActions(sourcePath, relation));
             dialog.setNegativeButton(android.R.string.cancel, null);
         }
         dialog.show();
+    }
+
+    /** Source review is independent of the relation hint, not automatic approval. */
+    private void showRelationSourceActions(final String sourcePath, final JSONObject relation) {
+        if (!modelManagerForeground || !policyDialogAvailable(notebook)) return;
+        final KnowledgeSpecializedReviewSession session = beginSpecializedReview(notebook);
+        final ArrayList<CharSequence> labels = new ArrayList<>();
+        final ArrayList<Runnable> actions = new ArrayList<>();
+        labels.add(getString(R.string.knowledge_relation_open_inspected));
+        actions.add(() -> openIndexedNote(sourcePath));
+        if (KnowledgeRelationPresentation.reviewableSourcePair(relation)) {
+            labels.add(getString(R.string.knowledge_relation_review_inspected));
+            actions.add(() -> previewFragment(sourcePath, relation.optString("source_fragment"),
+                    relation.optString("source_review_sha256")));
+            labels.add(getString(R.string.knowledge_relation_review_other));
+            actions.add(() -> previewFragment(relation.optString("path"), relation.optString("other_fragment"),
+                    relation.optString("other_review_sha256")));
+        }
+        session.builder().setTitle(R.string.knowledge_relation_source_actions)
+                .setItems(labels.toArray(new CharSequence[0]), (d, which) -> actions.get(which).run())
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void showEvidenceGroups(final JSONArray groups, final boolean limited,
@@ -3801,7 +5059,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         ? R.string.knowledge_source_assessment_history
                         : R.string.knowledge_source_assessment_new, (d, w) -> {
                     final KnowledgeSourceAssessmentDialog dialog =
-                            new KnowledgeSourceAssessmentDialog(this, workspacePath(), notebook,
+                            new KnowledgeSourceAssessmentDialog(this, notebook,
                                     decisionWorker, this::openIndexedNote,
                                     () -> loadDecisionPage(0));
                     if (alreadyReviewed) dialog.showReviewed(path);
@@ -3825,7 +5083,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.knowledge_source_lineage_choose_candidate)
                 .setItems(labels.toArray(new String[0]), (d, index) ->
-                        new KnowledgeSourceReviewDialog(this, workspacePath(), notebook,
+                        new KnowledgeSourceReviewDialog(this, notebook,
                                 decisionWorker, this::openIndexedNote,
                                 () -> loadDecisionPage(0)).showNew(
                                         sourcePath, index < paths.size() ? paths.get(index) : ""))
@@ -3880,6 +5138,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     private String readSelectedNote(final String relativePath) throws IOException {
         return readSelectedSource(relativePath).text;
+    }
+
+    /** Worker-only snapshot of exact bytes for registered policy review. */
+    JSONObject policyBatchSelection(final File expectedNotebook, final JSONObject candidate) throws Exception {
+        if (!policyDialogAvailable(expectedNotebook)) throw new IOException("Policy selection expired");
+        final String path = candidate.getString("path");
+        final SelectedSource source = readSelectedSource(path);
+        KnowledgeBookReviewGuard.verifyForReview(this, path, source.text);
+        return new JSONObject().put("path", path).put("sha256", sha256Hex(source.bytes))
+                .put("fragment_id", candidate.getString("fragment_id"));
     }
 
     /** Shared evidence gate for independent source-assessment/lineage dialogs. */
@@ -3959,7 +5227,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
         closeSpecializedReview();
-        specializedReview = new KnowledgeSpecializedReviewSession(this,
+        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(), workspaceSession,
                 () -> modelManagerForeground && policyDialogAvailable(expectedNotebook));
         return specializedReview;
     }
@@ -3976,8 +5244,33 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 && java.util.Objects.equals(expectedNotebook, notebook);
     }
 
-    private String workspacePath() {
-        return new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath();
+    /** Worker-only knowledge-core calls. Validate the original root and
+     * authority after waiting for the shared monitor, before entering Python. */
+    private JSONObject runWorkspace(
+            final KnowledgeWorkspaceSession.Operation<JSONObject, Exception> operation) throws Exception {
+        return workspaceSession.withPath(() -> _appSettings.getNotebookDirectory(), workspace -> {
+            if (workspaceSessionClosed || Thread.currentThread().isInterrupted() || isAppAccessLocked()) {
+                throw new IOException("Workspace operation cancelled");
+            }
+            return operation.run(workspace);
+        });
+    }
+
+    /** UI and worker checks for the same transfer, including across SAF. */
+    private boolean journalTransferCurrent(final int scan) {
+        return !workspaceSessionClosed && !isFinishing() && !isDestroyed()
+                && !isAppAccessLocked() && scanGeneration.get() == scan && notebookStillSelected();
+    }
+
+    /** Worker-only: revalidate after waiting for the common workspace monitor. */
+    private <T> T runJournalTransfer(final int scan,
+            final KnowledgeWorkspaceSession.Operation<T, Exception> operation) throws Exception {
+        return workspaceSession.withPath(() -> _appSettings.getNotebookDirectory(), workspace -> {
+            if (!journalTransferCurrent(scan) || Thread.currentThread().isInterrupted()) {
+                throw new IOException("Journal transfer cancelled");
+            }
+            return operation.run(workspace);
+        });
     }
 
     private void chooseFragment(final String relativePath, final JSONObject inspection) {
@@ -4019,8 +5312,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     throw new IOException("Editor selection source changed before review");
                 }
                 KnowledgeBookReviewGuard.verifyForReview(this, relativePath, savedMarkdown);
-                final JSONObject preview = KnowledgePythonBridge.preview(this, workspacePath(),
-                        relativePath, savedMarkdown, fragmentId);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.preview(this, workspace,
+                        relativePath, savedMarkdown, fragmentId));
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
                         chooseReading(relativePath, fragmentId, preview);
@@ -4143,8 +5436,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     throw new IOException("Source changed since original interpretation");
                 }
                 KnowledgeBookReviewGuard.verifyForReview(this, relativePath, saved);
-                final JSONObject packet = KnowledgePythonBridge.previewManual(this,
-                        workspacePath(), relativePath, saved, fragmentId, statement);
+                final JSONObject packet = runWorkspace(workspace -> KnowledgePythonBridge.previewManual(this,
+                        workspace, relativePath, saved, fragmentId, statement));
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
                         chooseReading(relativePath, fragmentId, packet);
@@ -4245,14 +5538,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 // Recheck the original immediately before the authoritative journal write.
                 KnowledgeBookReviewGuard.verifyForReview(this, relativePath, saved);
                 final JSONObject result = packet.optBoolean("manual_interpretation")
-                        ? KnowledgePythonBridge.decideManual(this, workspacePath(),
+                        ? runWorkspace(workspace -> KnowledgePythonBridge.decideManual(this, workspace,
                                 relativePath, saved, fragmentId,
                                 packet.getString("manual_text"),
                                 packet.getString("manual_text_hash"), readingId,
-                                role, packet.getString("source_hash"), head)
-                        : KnowledgePythonBridge.decide(this, workspacePath(),
+                                role, packet.getString("source_hash"), head))
+                        : runWorkspace(workspace -> KnowledgePythonBridge.decide(this, workspace,
                                 relativePath, saved, fragmentId, readingId,
-                                role, packet.getString("source_hash"), head);
+                                role, packet.getString("source_hash"), head));
                 if (result.optJSONArray("journal_ids") == null) {
                     throw new IllegalStateException("Missing knowledge journal identifier");
                 }
@@ -4282,8 +5575,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject page = KnowledgePythonBridge.activeDecisions(this,
-                        workspacePath(), offset);
+                final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.activeDecisions(this,
+                        workspace, offset));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4401,8 +5694,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewRevision(this,
-                        workspacePath(), recordId, statement);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewRevision(this,
+                        workspace, recordId, statement));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4470,10 +5763,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             try {
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.reviseDecision(this,
-                        workspacePath(), preview.getString("record_id"), statement,
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.reviseDecision(this,
+                        workspace, preview.getString("record_id"), statement,
                         option.getString("reading_id"), reason,
-                        preview.getString("statement_hash"), expectedHead);
+                        preview.getString("statement_hash"), expectedHead));
                 if (!"revise".equals(saved.optString("decision"))
                         || saved.optJSONArray("journal_ids") == null) {
                     throw new IllegalStateException("No revision commit");
@@ -4539,8 +5832,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewSplit(this,
-                        workspacePath(), recordId, first, second);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewSplit(this,
+                        workspace, recordId, first, second));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4628,10 +5921,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             try {
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.splitDecision(this,
-                        workspacePath(), preview.getString("record_id"), first, second,
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.splitDecision(this,
+                        workspace, preview.getString("record_id"), first, second,
                         firstOption.getString("reading_id"), secondOption.getString("reading_id"),
-                        reason, preview.getString("split_hash"), expectedHead);
+                        reason, preview.getString("split_hash"), expectedHead));
                 if (!"split".equals(saved.optString("decision"))
                         || saved.getJSONArray("new_record_ids").length() != 2
                         || saved.getJSONArray("journal_ids").length() != 1) {
@@ -4658,8 +5951,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject page = KnowledgePythonBridge.activeDecisions(this,
-                        workspacePath(), offset);
+                final JSONObject page = runWorkspace(workspace -> KnowledgePythonBridge.activeDecisions(this,
+                        workspace, offset));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4748,8 +6041,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewMerge(this,
-                        workspacePath(), firstId, secondId, statement);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewMerge(this,
+                        workspace, firstId, secondId, statement));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4818,10 +6111,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 final JSONArray ids = preview.getJSONArray("record_ids");
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.mergeDecisions(this,
-                        workspacePath(), ids.getString(0), ids.getString(1), statement,
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.mergeDecisions(this,
+                        workspace, ids.getString(0), ids.getString(1), statement,
                         option.getString("reading_id"), reason,
-                        preview.getString("statement_hash"), expectedHead);
+                        preview.getString("statement_hash"), expectedHead));
                 if (!"merge".equals(saved.optString("decision"))
                         || saved.getJSONArray("journal_ids").length() != 1) {
                     throw new IllegalStateException("No atomic merge commit");
@@ -4846,8 +6139,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         final int scan = scanGeneration.get();
         worker.submit(() -> {
             try {
-                final JSONObject preview = KnowledgePythonBridge.previewRetraction(this,
-                        workspacePath(), recordId);
+                final JSONObject preview = runWorkspace(workspace -> KnowledgePythonBridge.previewRetraction(this,
+                        workspace, recordId));
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || scanGeneration.get() != scan) {
                         return;
@@ -4890,8 +6183,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             try {
                 final String expectedHead = preview.isNull("journal_head") ? null
                         : preview.getString("journal_head");
-                final JSONObject saved = KnowledgePythonBridge.retractDecision(this,
-                        workspacePath(), preview.getString("record_id"), expectedHead);
+                final JSONObject saved = runWorkspace(workspace -> KnowledgePythonBridge.retractDecision(this,
+                        workspace, preview.getString("record_id"), expectedHead));
                 if (!"retract".equals(saved.optString("decision"))
                         || saved.optJSONArray("journal_ids") == null) {
                     throw new IllegalStateException("No retraction commit");
@@ -5942,6 +7235,70 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .show();
     }
 
+    /** Separate opt-in M6 labels use only the shared vault and fresh indexed bytes. */
+    static final class PersonalizationCandidate {
+        final String path, excerpt;
+        final KnowledgeLlmEvidence.ConsentSeal seal;
+        final String sourceDigest;
+        final int rank;
+        PersonalizationCandidate(String path, String excerpt, KnowledgeLlmEvidence.ConsentSeal seal,
+                String sourceDigest, int rank) {
+            this.path = path; this.excerpt = excerpt; this.seal = seal;
+            this.sourceDigest = sourceDigest; this.rank = rank;
+        }
+    }
+
+    boolean personalizationAllowed(final File expectedNotebook) {
+        return expectedNotebook != null && modelManagerForeground && policyDialogAvailable(expectedNotebook)
+                && !KnowledgeNotesMode.isPrivate(this);
+    }
+
+    List<PersonalizationCandidate> personalizationCandidates(final String question,
+            final KnowledgeSpecializedReviewSession session, final int generation) throws Exception {
+        if (!session.isOpen() || !personalizationAllowed(notebook)
+                || scanGeneration.get() != generation) throw new IOException("Personalization expired");
+        if (question == null || question.trim().isEmpty() || question.length() > 1200)
+            throw new IOException("Invalid personalization query");
+        final List<PersonalizationCandidate> result = new ArrayList<>();
+        final List<KnowledgeLocalIndex.Hit> hits = index.evidenceSearch(question, 12);
+        for (int i = 0; i < hits.size() && i < 12; i++) {
+            if (!session.isOpen() || !personalizationAllowed(notebook)
+                    || scanGeneration.get() != generation || Thread.currentThread().isInterrupted())
+                throw new IOException("Personalization expired");
+            final KnowledgeLocalIndex.Hit hit = hits.get(i);
+            if (!hit.confirmedInLastScan) continue;
+            try {
+                final File file = new File(notebook, hit.relativePath);
+                if (!KnowledgeLlmEvidence.matchesIndexedSnapshot(file, hit.modifiedAtMillis, hit.sizeBytes)) continue;
+                final SelectedSource source = readSelectedSource(hit.relativePath);
+                try {
+                    if (!KnowledgeLlmEvidence.matchesIndexedSnapshot(file, hit.modifiedAtMillis, hit.sizeBytes)
+                            || !index.matchesIndexedEvidenceSource(hit.relativePath, hit.modifiedAtMillis,
+                                hit.sizeBytes, source.bytes)) continue;
+                    final String excerpt = KnowledgeLlmEvidence.excerpt(source.text, question);
+                    if (excerpt.trim().isEmpty()) continue;
+                    result.add(new PersonalizationCandidate(hit.relativePath, excerpt,
+                            new KnowledgeLlmEvidence.ConsentSeal(hit.relativePath, hit.modifiedAtMillis,
+                                hit.sizeBytes, source.bytes), sha256Hex(source.bytes), i + 1));
+                } finally {
+                    Arrays.fill(source.bytes, (byte) 0);
+                }
+            } catch (IOException unavailable) { /* Stale/unavailable candidate is excluded. */ }
+        }
+        if (!session.isOpen() || !personalizationAllowed(notebook)
+                || scanGeneration.get() != generation) throw new IOException("Personalization expired");
+        return result;
+    }
+
+    int personalizationGeneration() { return scanGeneration.get(); }
+
+    boolean personalizationCurrent(final PersonalizationCandidate candidate,
+            final KnowledgeSpecializedReviewSession session, final int generation) {
+        return session.isOpen() && personalizationAllowed(notebook)
+                && consentEvidenceStillCurrent(Collections.singletonList(candidate.seal), generation)
+                && session.isOpen() && personalizationAllowed(notebook);
+    }
+
     private void prepareLlmEvidence(final String question, final URL endpoint,
                                     final String model, final String apiKey) {
         final int generation = scanGeneration.get();
@@ -6244,7 +7601,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_reasoning);
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.query(this, workspacePath(), question);
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.query(this, workspace, question));
                 final String formatted = formatQueryResult(result);
                 runOnUiThread(() -> {
                     if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
@@ -6429,7 +7786,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         status.setText(R.string.knowledge_reasoning);
         worker.submit(() -> {
             try {
-                final JSONObject result = KnowledgePythonBridge.diagnostics(this, workspacePath());
+                final JSONObject result = runWorkspace(workspace -> KnowledgePythonBridge.diagnostics(this, workspace));
                 final JSONObject unknowns = result.optJSONObject("unknowns");
                 final StringBuilder details = new StringBuilder();
                 details.append(getString(R.string.knowledge_state_counts,
@@ -6489,16 +7846,15 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void requestJournalRecovery() {
-        if (isAppAccessLocked()) return;
-        final String workspace = workspacePath();
         final int scan = scanGeneration.get();
+        if (!journalTransferCurrent(scan)) return;
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             try {
-                final JSONObject report = KnowledgePythonBridge.journalRecoveryInspect(this, workspace);
+                final JSONObject report = runJournalTransfer(scan,
+                        workspace -> KnowledgePythonBridge.journalRecoveryInspect(this, workspace));
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || isAppAccessLocked()
-                            || scanGeneration.get() != scan || !workspace.equals(workspacePath())) return;
+                    if (!journalTransferCurrent(scan)) return;
                     final String state = report.optString("status");
                     final int explanation;
                     switch (state) {
@@ -6519,9 +7875,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             .setNegativeButton(android.R.string.cancel, null);
                     if (recoverable) {
                         dialog.setPositiveButton(R.string.knowledge_recovery_export, (d, which) -> {
-                            if (!isAppAccessLocked() && scanGeneration.get() == scan
-                                    && workspace.equals(workspacePath())) {
-                                promptJournalExportPassword(workspace, report.optString("sha256"));
+                            if (journalTransferCurrent(scan)) {
+                                promptJournalExportPassword(scan, report.optString("sha256"));
                             }
                         });
                     }
@@ -6529,8 +7884,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && !isAppAccessLocked()
-                            && scanGeneration.get() == scan) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_failed);
                     }
                 });
@@ -6539,17 +7893,35 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void requestJournalExport() {
-        final File journal = new File(workspacePath(), "data/formal/journal.jsonl");
-        if (!journal.isFile() || journal.length() == 0L) {
-            status.setText(R.string.knowledge_backup_export_empty);
-            Toast.makeText(this, R.string.knowledge_backup_export_empty,
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
-        promptJournalExportPassword(workspacePath(), null);
+        final int scan = scanGeneration.get();
+        if (!journalTransferCurrent(scan)) return;
+        status.setText(R.string.knowledge_backup_working);
+        worker.submit(() -> {
+            try {
+                final boolean available = runJournalTransfer(scan, workspace -> {
+                    final File journal = new File(workspace, "data/formal/journal.jsonl");
+                    return journal.isFile() && journal.length() > 0L;
+                });
+                runOnUiThread(() -> {
+                    if (!journalTransferCurrent(scan)) return;
+                    if (available) promptJournalExportPassword(scan, null);
+                    else showEmptyJournalExport();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (journalTransferCurrent(scan)) status.setText(R.string.knowledge_backup_failed);
+                });
+            }
+        });
     }
 
-    private void promptJournalExportPassword(final String workspace, final String recoverySha) {
+    private void showEmptyJournalExport() {
+        status.setText(R.string.knowledge_backup_export_empty);
+        Toast.makeText(this, R.string.knowledge_backup_export_empty, Toast.LENGTH_LONG).show();
+    }
+
+    private void promptJournalExportPassword(final int scan, final String recoverySha) {
+        if (!journalTransferCurrent(scan)) return;
         final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
         fields.setOrientation(android.widget.LinearLayout.VERTICAL);
         fields.setPadding(24, 0, 24, 0);
@@ -6571,59 +7943,60 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 Toast.LENGTH_LONG).show();
                         return;
                     }
-                    if (!isAppAccessLocked() && workspace.equals(workspacePath())) {
-                        prepareJournalExport(first.toCharArray(), workspace, recoverySha);
+                    if (journalTransferCurrent(scan)) {
+                        prepareJournalExport(first.toCharArray(), scan, recoverySha);
                     }
                 })
                 .show();
     }
 
-    private void prepareJournalExport(final char[] password, final String workspace,
+    private void prepareJournalExport(final char[] password, final int scan,
                                       final String recoverySha) {
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             byte[] plaintext = null;
             byte[] envelope = null;
             try {
-                final File journal = new File(workspace, "data/formal/journal.jsonl");
-                if (recoverySha != null) {
-                    final JSONObject candidate = KnowledgePythonBridge.journalRecoveryCandidate(
-                            this, workspace, recoverySha);
-                    plaintext = candidate.getString("text").getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                    if (candidate.optInt("count") < 1
-                            || plaintext.length > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES
-                            || !sha256Hex(plaintext).equals(candidate.getString("sha256"))) {
-                        throw new IOException("Invalid recovery candidate");
-                    }
-                } else {
-                    if (!journal.isFile() || journal.length() == 0L) {
-                        runOnUiThread(() -> {
-                            if (!isFinishing() && !isDestroyed()) {
-                                status.setText(R.string.knowledge_backup_export_empty);
-                                Toast.makeText(this, R.string.knowledge_backup_export_empty,
-                                        Toast.LENGTH_LONG).show();
+                plaintext = runJournalTransfer(scan, workspace -> {
+                    byte[] snapshotBytes = null;
+                    boolean verified = false;
+                    try {
+                        final File journal = new File(workspace, "data/formal/journal.jsonl");
+                        final JSONObject metadata;
+                        if (recoverySha != null) {
+                            metadata = KnowledgePythonBridge.journalRecoveryCandidate(
+                                    this, workspace, recoverySha);
+                            snapshotBytes = metadata.getString("text").getBytes(
+                                    java.nio.charset.StandardCharsets.UTF_8);
+                        } else {
+                            if (!journal.isFile() || journal.length() == 0L) return null;
+                            metadata = KnowledgePythonBridge.journalExportInfo(this, workspace);
+                            try (FileInputStream in = new FileInputStream(journal)) {
+                                snapshotBytes = readLimited(in, KnowledgeJournalCrypto.MAX_JOURNAL_BYTES);
                             }
-                        });
-                        return;
+                        }
+                        if (metadata.optInt("count", 0) < 1
+                                || snapshotBytes.length > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES
+                                || !sha256Hex(snapshotBytes).equals(metadata.getString("sha256"))) {
+                            throw new IOException("Invalid journal snapshot");
+                        }
+                        verified = true;
+                        return snapshotBytes;
+                    } finally {
+                        if (!verified && snapshotBytes != null) Arrays.fill(snapshotBytes, (byte) 0);
                     }
-                    final JSONObject metadata = KnowledgePythonBridge.journalExportInfo(
-                            this, workspace);
-                    if (metadata.optInt("count", 0) < 1) {
-                        throw new IOException("No journal decisions to export");
-                    }
-                    try (FileInputStream in = new FileInputStream(journal)) {
-                        plaintext = readLimited(in, KnowledgeJournalCrypto.MAX_JOURNAL_BYTES);
-                    }
-                    if (!sha256Hex(plaintext).equals(metadata.getString("sha256"))) {
-                        throw new IOException("Journal changed while preparing backup");
-                    }
+                });
+                if (plaintext == null) {
+                    runOnUiThread(() -> {
+                        if (journalTransferCurrent(scan)) showEmptyJournalExport();
+                    });
+                    return;
                 }
                 envelope = KnowledgeJournalCrypto.encrypt(plaintext, password);
                 final byte[] prepared = envelope;
                 envelope = null;
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed() || isAppAccessLocked()
-                            || !workspace.equals(workspacePath())) {
+                    if (!journalTransferCurrent(scan)) {
                         Arrays.fill(prepared, (byte) 0);
                         return;
                     }
@@ -6631,6 +8004,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         Arrays.fill(pendingExportEnvelope, (byte) 0);
                     }
                     pendingExportEnvelope = prepared;
+                    pendingExportScan = scan;
                     final Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("application/octet-stream");
@@ -6641,12 +8015,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     } catch (RuntimeException unavailable) {
                         Arrays.fill(prepared, (byte) 0);
                         pendingExportEnvelope = null;
+                        pendingExportScan = -1;
                         status.setText(R.string.knowledge_backup_failed);
                     }
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_failed);
                         Toast.makeText(this, R.string.knowledge_backup_failed,
                                 Toast.LENGTH_LONG).show();
@@ -6661,15 +8036,24 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     }
 
     private void requestJournalImport() {
+        final int scan = scanGeneration.get();
+        if (!journalTransferCurrent(scan)) return;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_backup_import)
                 .setMessage(R.string.knowledge_backup_import_warning)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_backup_import, (dialog, which) -> {
+                    if (!journalTransferCurrent(scan)) return;
                     final Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
                     intent.setType("application/octet-stream");
-                    startActivityForResult(intent, REQUEST_IMPORT_JOURNAL);
+                    pendingImportScan = scan;
+                    try {
+                        startActivityForResult(intent, REQUEST_IMPORT_JOURNAL);
+                    } catch (RuntimeException unavailable) {
+                        pendingImportScan = -1;
+                        status.setText(R.string.knowledge_backup_failed);
+                    }
                 })
                 .show();
     }
@@ -6705,21 +8089,47 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     modelStatus.setText(R.string.knowledge_models_package_failed);
                 }
             }
+        } else if (requestCode == REQUEST_PEER_TRANSFER) {
+            final PeerTransfer transfer = pendingPeerTransfer;
+            if (transfer == null || !transfer.pickerActive || resultCode != RESULT_OK
+                    || data == null || data.getData() == null || !journalTransferCurrent(transfer.scan)
+                    || !KnowledgeWorkspaceOperations.isSelectionCurrent(transfer.selection)) {
+                clearPeerTransfer();
+                return;
+            }
+            transfer.pickerActive = false;
+            transfer.uri = data.getData();
+            startPeerTransferIfReady();
+        } else if (requestCode == REQUEST_DAILY_BACKUP_EXPORT) {
+            if (pendingDailyArchive == null || !journalTransferCurrent(pendingDailyScan)
+                    || resultCode != RESULT_OK || data == null || data.getData() == null) {
+                clearDailyArchive();
+                return;
+            }
+            pendingDailyArchiveUri = data.getData();
+            startDailyExportIfReady();
         } else if (requestCode == REQUEST_EXPORT_JOURNAL) {
             final byte[] envelope = pendingExportEnvelope;
+            final int scan = pendingExportScan;
             pendingExportEnvelope = null;
+            pendingExportScan = -1;
             if (envelope == null) {
                 status.setText(R.string.knowledge_backup_export_incomplete);
                 return;
             }
-            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                exportJournalToUri(data.getData(), envelope);
+            if (journalTransferCurrent(scan) && resultCode == RESULT_OK
+                    && data != null && data.getData() != null) {
+                exportJournalToUri(data.getData(), envelope, scan);
             } else {
                 Arrays.fill(envelope, (byte) 0);
             }
-        } else if (requestCode == REQUEST_IMPORT_JOURNAL
-                && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            promptJournalImportPassword(data.getData());
+        } else if (requestCode == REQUEST_IMPORT_JOURNAL) {
+            final int scan = pendingImportScan;
+            pendingImportScan = -1;
+            if (journalTransferCurrent(scan) && resultCode == RESULT_OK
+                    && data != null && data.getData() != null) {
+                promptJournalImportPassword(data.getData(), scan);
+            }
         }
     }
 
@@ -6746,11 +8156,12 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         return result.toString();
     }
 
-    private void exportJournalToUri(final Uri destination, final byte[] envelope) {
+    private void exportJournalToUri(final Uri destination, final byte[] envelope, final int scan) {
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             try {
-                KnowledgeJournalExportWriter.writeAndVerify(
+                runJournalTransfer(scan, workspace -> {
+                    KnowledgeJournalExportWriter.writeAndVerify(
                         new KnowledgeJournalExportWriter.Destination() {
                             @Override public OutputStream openWrite() throws IOException {
                                 return getContentResolver().openOutputStream(destination, "wt");
@@ -6759,8 +8170,10 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 return getContentResolver().openInputStream(destination);
                             }
                         }, envelope);
+                    return null;
+                });
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_exported);
                         Toast.makeText(this, R.string.knowledge_backup_exported,
                                 Toast.LENGTH_LONG).show();
@@ -6771,7 +8184,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 });
             } catch (Exception failed) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed()) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_export_incomplete);
                         Toast.makeText(this, R.string.knowledge_backup_export_incomplete,
                                 Toast.LENGTH_LONG).show();
@@ -6783,7 +8196,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    private void promptJournalImportPassword(final Uri source) {
+    private void promptJournalImportPassword(final Uri source, final int scan) {
+        if (!journalTransferCurrent(scan)) return;
         final EditText password = passwordInput(this);
         password.setHint(R.string.knowledge_backup_password);
         new AlertDialog.Builder(this)
@@ -6791,13 +8205,14 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setView(password)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_backup_decrypt,
-                        (dialog, which) -> importJournalFromUri(source,
-                                password.getText().toString().toCharArray()))
+                        (dialog, which) -> {
+                            if (journalTransferCurrent(scan)) importJournalFromUri(source,
+                                    password.getText().toString().toCharArray(), scan);
+                        })
                 .show();
     }
 
-    private void importJournalFromUri(final Uri source, final char[] password) {
-        final int scan = scanGeneration.get();
+    private void importJournalFromUri(final Uri source, final char[] password, final int scan) {
         status.setText(R.string.knowledge_backup_working);
         worker.submit(() -> {
             byte[] decrypted = null;
@@ -6812,16 +8227,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 decrypted = KnowledgeJournalCrypto.decrypt(payload, password);
                 final String journalText = new String(decrypted,
                         java.nio.charset.StandardCharsets.UTF_8);
-                final JSONObject preview = KnowledgePythonBridge.journalRestorePreview(
-                        this, workspacePath(), journalText);
+                final JSONObject preview = runJournalTransfer(scan,
+                        workspace -> KnowledgePythonBridge.journalRestorePreview(this, workspace, journalText));
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
-                        confirmJournalImport(journalText, preview);
+                    if (journalTransferCurrent(scan)) {
+                        confirmJournalImport(journalText, preview, scan);
                     }
                 });
             } catch (Exception ignored) {
                 runOnUiThread(() -> {
-                    if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                    if (journalTransferCurrent(scan)) {
                         status.setText(R.string.knowledge_backup_failed);
                     }
                 });
@@ -6834,21 +8249,22 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         });
     }
 
-    private void confirmJournalImport(final String journalText, final JSONObject preview) {
+    private void confirmJournalImport(final String journalText, final JSONObject preview, final int scan) {
+        if (!journalTransferCurrent(scan)) return;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_backup_import)
                 .setMessage(getString(R.string.knowledge_backup_import_details,
                         preview.optInt("count"), preview.optString("head")))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_backup_confirm_import, (dialog, which) -> {
-                    final int scan = scanGeneration.get();
+                    if (!journalTransferCurrent(scan)) return;
                     status.setText(R.string.knowledge_backup_working);
                     worker.submit(() -> {
                         try {
-                            KnowledgePythonBridge.journalRestoreCommit(this, workspacePath(),
-                                    journalText, preview.getString("sha256"));
+                            runJournalTransfer(scan, workspace -> KnowledgePythonBridge.journalRestoreCommit(
+                                    this, workspace, journalText, preview.getString("sha256")));
                             runOnUiThread(() -> {
-                                if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                                if (journalTransferCurrent(scan)) {
                                     Toast.makeText(this, R.string.knowledge_backup_imported,
                                             Toast.LENGTH_LONG).show();
                                     if (syncResult != null && snapshot != null) {
@@ -6858,7 +8274,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             });
                         } catch (Exception ignored) {
                             runOnUiThread(() -> {
-                                if (!isFinishing() && !isDestroyed() && scanGeneration.get() == scan) {
+                                if (journalTransferCurrent(scan)) {
                                     status.setText(R.string.knowledge_backup_failed);
                                 }
                             });
@@ -6879,7 +8295,11 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
 
     @Override
     protected void onDestroy() {
+        workspaceSessionClosed = true;
         modelManagerForeground = false;
+        dailyExportEpoch.incrementAndGet();
+        clearDailyArchive();
+        clearPeerTransfer();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
         closeSpecializedReview();
