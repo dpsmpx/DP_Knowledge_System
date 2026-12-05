@@ -234,3 +234,32 @@ quality probe, not the R3 20k synthetic FTS/LSH benchmark, not a local LLM,
 reranker or personal model. Those remain M4–M8; next block after green CI
 moves to R6 (control acceptance), with additional model runtime work retained
 for the next development pass rather than repeated diagnostic micro-slices.
+
+### R6 backup and migration acceptance checkpoint — 05.12.2026
+
+R5 HEAD 0fc5839: Python 47530161129 / Android 47530161162 SUCCESS;
+real device NOT RUN. R6 executes MIG-QA-01 once: existing authenticated
+mixed restore fixture now tests live access revocation after exclusive
+publication, same-length marker substitution between copies, same-length
+staged-payload mutation after planning, tampered v2 archive with valid ZIP
+CRC and wrong password. Each checks unchanged journal/pending state (or
+explicitly substituted marker), no subsequent writes, fresh authentication
+and idempotent retry; unknown databases/settings remain deferred. No
+production migration changes.
+
+Integration audit: open PR #74 (head 1a183a5b718ed310f513c23563e37662d7f9c1e7,
+base feature/knowledge-android), its own Python/Android CI 44744598200 /
+44744598235 SUCCESS. Its DailyBackupWorker, BackupKeyStore, external SAF
+and peer-inbox code are absent from this PR #318 tree. Crucially, that
+worker resolves the legacy global knowledge_workspace_v1 journal, whereas
+this integration branch pins a selected scoped workspace and pending gate.
+Do not cherry-pick or claim integrated daily backup/sync. R8 integration
+blocker BACKUP-SCOPE-01: adapt backup/peer routes to scoped owner selection,
+define background lock/selection/revocation policy, preserve existing
+authenticated encrypted archive format, reconcile both journal protocols,
+then cross-device and Android clean-install acceptance. See
+SYNC_BACKUP_ARCHITECTURE.md for the concrete gate matrix.
+DATA-05/BACKUP-22/SYNC-40 and MIG-QA-02…06 remain open. No automatic
+migration of secret values, raw DB restore or full cross-device merge.
+New CI pending; device NOT RUN. After green CI move to R7, not another
+migration hardening iteration. No main merge or release.

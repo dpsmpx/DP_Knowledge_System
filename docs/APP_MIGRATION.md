@@ -536,3 +536,16 @@ Portable migration v2 остаётся в текущей ветке; новые 
 SQLite, требования полного backup/секретов и синхронизации. Возврат к
 активной разработке при воспроизводимом P0/P1 дефекте или запланированном
 контрольном блоке, не автоматически после каждого зелёного CI.
+
+## 05.12.2026 — R6 control: MIG-QA-01
+
+Extended the real-v2 synthetic mixed file-phase test with four scenarios:
+revocation of access after the first exclusive copy; exact-size altered
+pending marker between copies; exact-size mutation of a staged second
+file after initial plans; repacked v2 with valid ZIP CRC but changed
+authenticated payload, and a wrong password. All must refuse further
+writes and preserve the original journal and already published files.
+A fresh verified archive and valid marker permit explicit fixture retry;
+no automatic deletion or marker repair, no DB install or settings apply.
+No production changes. CI pending. Physical kill/power-loss/SAF and
+owner-specific DB/secret contracts remain unaccepted (MIG-QA-02…06).

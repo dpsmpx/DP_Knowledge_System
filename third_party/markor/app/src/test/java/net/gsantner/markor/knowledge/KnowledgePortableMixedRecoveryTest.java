@@ -16,6 +16,11 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
+import java.security.GeneralSecurityException;
 import static org.junit.Assert.*;
 
 /** Real archive authentication and mixed file-phase primitives; synthetic only. */
@@ -99,11 +104,17 @@ public class KnowledgePortableMixedRecoveryTest {
 
     private KnowledgePortableRestoreFiles.Result install(KnowledgeMigrationPackage.Verified verified,
             KnowledgePortableFileInstall.ExclusiveWriter writer) throws IOException {
+        return install(verified, () -> true, writer);
+    }
+
+    private KnowledgePortableRestoreFiles.Result install(KnowledgeMigrationPackage.Verified verified,
+            KnowledgeWorkspaceOperations.Access access,
+            KnowledgePortableFileInstall.ExclusiveWriter writer) throws IOException {
         synchronized (KnowledgeWorkspaceOperations.LOCK) {
             pending(verified);
-            KnowledgePortableNotebookPlan notebook = KnowledgePortableNotebookPlan.inspect(verified, root, () -> true);
-            KnowledgePortablePrivatePlan data = KnowledgePortablePrivatePlan.inspect(verified, root, roots::get, () -> true);
-            return KnowledgePortableRestoreFiles.installPlanned(verified, root, notebook, data, () -> true,
+            KnowledgePortableNotebookPlan notebook = KnowledgePortableNotebookPlan.inspect(verified, root, access);
+            KnowledgePortablePrivatePlan data = KnowledgePortablePrivatePlan.inspect(verified, root, roots::get, access);
+            return KnowledgePortableRestoreFiles.installPlanned(verified, root, notebook, data, access,
                     () -> KnowledgePortableRestoreFiles.requireMarker(marker, journalSha, packageSha), writer);
         }
     }
@@ -168,4 +179,144 @@ public class KnowledgePortableMixedRecoveryTest {
             assertTrue(KnowledgePortableNotebookPlan.matches(retry.stagedFile(entry), entry, () -> true));
         }
     }
+
+    private void onlyFirstNotePublished() throws IOException {
+        assertArrayEquals(sourceBytes.get("notebook/a.md"),
+                Files.readAllBytes(new File(root, "a.md").toPath()));
+        assertFalse(new File(root, "b.md").exists());
+        assertFalse(new File(roots.get("files"), "config.bin").exists());
+        assertFalse(new File(roots.get("trained"), "personal.bin").exists());
+        assertFalse(roots.get("databases").exists());
+        assertArrayEquals(journalBytes, Files.readAllBytes(installed.toPath()));
+    }
+
+    private void assertResume(KnowledgeMigrationPackage.Verified verified) throws Exception {
+        pending(verified);
+        refuses(() -> complete(verified, true));
+        KnowledgePortableRestoreFiles.Result result = install(verified, WRITER);
+        assertEquals(3, result.written);
+        assertEquals(1, result.retained);
+        assertEquals(1, result.deferredDatabaseFiles);
+        assertEquals(1, result.deferredSettingsEntries);
+        refuses(() -> complete(verified, false));
+        complete(verified, true);
+        pending(verified);
+        assertFalse(roots.get("databases").exists());
+    }
+
+    @Test public void revokingAccessAfterFirstPublicationStopsAllRemainingCopies() throws Exception {
+        KnowledgeMigrationPackage.Verified verified = fixture();
+        AtomicBoolean allowed = new AtomicBoolean(true);
+        int[] writes = {0};
+        refuses(() -> install(verified, allowed::get, (target, copy) -> {
+            writes[0]++;
+            assertEquals("a.md", target.getName());
+            WRITER.write(target, copy);
+            // Complete first file, then revoke the operation before readback.
+            allowed.set(false);
+        }));
+        assertEquals(1, writes[0]);
+        onlyFirstNotePublished();
+        pending(verified);
+        refuses(() -> install(verified, allowed::get, (target, copy) ->
+                fail("Revoked access must not enter the writer")));
+        // Fresh access + independently authenticated restaging.
+        assertResume(stage("after-access-revoked"));
+    }
+
+    @Test public void markerSubstitutionBetweenCopiesRequiresFreshConfirmedIdentity() throws Exception {
+        KnowledgeMigrationPackage.Verified verified = fixture();
+        byte[] replacement = markerBytes.clone();
+        replacement[replacement.length - 1] = (byte) (
+                replacement[replacement.length - 1] == '0' ? '1' : '0');
+        int[] writes = {0};
+        refuses(() -> install(verified, (target, copy) -> {
+            writes[0]++;
+            assertEquals("a.md", target.getName());
+            WRITER.write(target, copy);
+            Files.write(marker.toPath(), replacement);
+        }));
+        assertEquals(1, writes[0]);
+        onlyFirstNotePublished();
+        assertArrayEquals(replacement, Files.readAllBytes(marker.toPath()));
+        refuses(() -> install(stage("wrong-marker"), (target, copy) ->
+                fail("Changed marker must block before writing")));
+        // Explicit fixture-only restoration of the original marker; the
+        // importer has no automatic repair authority for this substitution.
+        Files.write(marker.toPath(), markerBytes);
+        assertResume(stage("after-marker-restored"));
+    }
+
+    @Test public void changedStagedPayloadAfterPlanningCannotReachNextWriter() throws Exception {
+        KnowledgeMigrationPackage.Verified verified = fixture();
+        KnowledgeMigrationPackage.Entry next = null;
+        for (KnowledgeMigrationPackage.Entry entry : verified.entries) {
+            if ("notebook/b.md".equals(entry.path)) next = entry;
+        }
+        assertNotNull(next);
+        final File staged = verified.stagedFile(next);
+        int[] writes = {0};
+        refuses(() -> install(verified, (target, copy) -> {
+            writes[0]++;
+            assertEquals("a.md", target.getName());
+            WRITER.write(target, copy);
+            byte[] changed = Files.readAllBytes(staged.toPath());
+            changed[0] ^= 1;
+            Files.write(staged.toPath(), changed);
+        }));
+        assertEquals(1, writes[0]);
+        onlyFirstNotePublished();
+        pending(verified);
+        refuses(() -> install(verified, (target, copy) ->
+                fail("Damaged staged payload must block preflight")));
+        assertResume(stage("after-stage-corruption"));
+    }
+
+    @Test public void tamperedV2ArchiveAndWrongPasswordCannotResumePendingRestore() throws Exception {
+        KnowledgeMigrationPackage.Verified verified = fixture();
+        // Repack with valid ZIP CRCs but altered payload, leaving the
+        // authenticated manifest and encrypted settings unchanged.
+        final ByteArrayOutputStream rewritten = new ByteArrayOutputStream();
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(archive), StandardCharsets.UTF_8);
+             ZipOutputStream output = new ZipOutputStream(rewritten, StandardCharsets.UTF_8)) {
+            ZipEntry entry;
+            boolean modified = false;
+            while ((entry = input.getNextEntry()) != null) {
+                ByteArrayOutputStream data = new ByteArrayOutputStream();
+                byte[] buffer = new byte[4096];
+                int n;
+                while ((n = input.read(buffer)) != -1) data.write(buffer, 0, n);
+                byte[] payload = data.toByteArray();
+                if ("notebook/b.md".equals(entry.getName())) {
+                    payload[0] ^= 1;
+                    modified = true;
+                }
+                output.putNextEntry(new ZipEntry(entry.getName()));
+                output.write(payload);
+                output.closeEntry();
+                input.closeEntry();
+            }
+            assertTrue(modified);
+        }
+        refuses(() -> KnowledgeMigrationPackage.stageAndVerify(
+                new ByteArrayInputStream(rewritten.toByteArray()),
+                new File(temp.getRoot(), "tampered-v2"), password, null));
+        try {
+            KnowledgeMigrationPackage.stageAndVerify(new ByteArrayInputStream(archive),
+                    new File(temp.getRoot(), "wrong-password"), "another synthetic password".toCharArray(), null);
+            fail("Incorrect password authenticated the v2 package");
+        } catch (GeneralSecurityException expected) { }
+        pending(verified);
+        assertFalse(new File(root, "a.md").exists());
+        assertFalse(new File(root, "b.md").exists());
+        assertFalse(new File(roots.get("files"), "config.bin").exists());
+        assertFalse(new File(roots.get("trained"), "personal.bin").exists());
+        assertFalse(roots.get("databases").exists());
+        final KnowledgePortableRestoreFiles.Result result = install(stage("authentic-v2"), WRITER);
+        assertEquals(4, result.written);
+        assertEquals(0, result.retained);
+        complete(verified, true);
+        pending(verified);
+    }
+
 }

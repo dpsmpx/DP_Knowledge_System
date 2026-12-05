@@ -137,3 +137,35 @@ replay/rollback и модель доверия прорабатываются в
   повторный sync; проверка сохранности всех авторитетных событий.
 - Google Drive: opt-in, только шифротекст, успешная повторная загрузка,
   правильный отказ при недоступности, отключение и удаление доступа.
+
+## 05.12.2026 — R6 integration audit (BACKUP-SCOPE-01)
+
+The [Stage 21 PR #74](https://github.com/dpsmpx/DP_Knowledge_System/pull/74)
+is open on `feature/stage21-safe-backup-workspace`, head
+`1a183a5b718ed310f513c23563e37662d7f9c1e7`, base
+`feature/knowledge-android`. Its two CI runs
+[44744598200](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/44744598200)
+and [44744598235](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/44744598235)
+succeeded. This is branch-local evidence, **not integration acceptance**.
+At PR #318 HEAD 0fc5839, the tree has no KnowledgeDailyBackupWorker,
+KnowledgeBackupKeyStore, KnowledgeExternalBackup or KnowledgePeerInbox.
+The separate worker reads the journal below
+`getNoBackupFilesDir()/knowledge_workspace_v1/data/formal/journal.jsonl`.
+In the current integration branch the authoritative journal belongs to a
+scoped notebook root, and pending restoration blocks normal access.
+Blindly porting this worker could omit the active journal or export an
+unrelated legacy one. Never silently fall back to that legacy path.
+
+| Gate | Required integration work | Status |
+|---|---|---|
+| BACKUP-SCOPE-01a | Bind daily backup, manual export and signed peer proof to the same explicitly selected owner/workspace; reject pending, ambiguous or changed root; one coherent source/journal snapshot. | BLOCKED: separate branches |
+| BACKUP-SCOPE-01b | Define background authorization independently of Activity lifetime; opt-in schedule, explicit revocation, app lock and cancellation; no silent reselection or legacy fallback. | OPEN |
+| BACKUP-SCOPE-01c | Preserve encrypted archive version/password recovery, verified retention and external SAF readback; test actual scoped archive restoration on fresh installation; handle v2 open migration payloads separately (authentication is not confidentiality). | OPEN |
+| BACKUP-SCOPE-01d | Port peer inbox/high-water, pairing and human conflict receipts with scoped journal routing and compatible replay; verify two divergent devices, duplicate delivery, revoke, stale preview and source mismatch. | OPEN |
+| BACKUP-SCOPE-01e | Run integration CI and physical Android 20k/SAF/Keystore/kill/restart QA; distinguish local and external success. | NOT RUN |
+
+Order: reconcile scope contract before enabling scheduled work or peer
+activation in the integration branch. Existing PR #74 is retained; no
+duplicate backup implementation or unreviewed merge. These gates are
+release blockers for the affected functionality, not a reason to postpone
+independent books/UI work. DATA-05, BACKUP-22, SYNC-40 remain open.
