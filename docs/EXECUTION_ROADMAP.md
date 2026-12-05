@@ -560,3 +560,14 @@ Page review status includes accept receipts. No automatic replay.
 Tests added for adoption, stale source/token, unsafe path, duplicate.
 CI pending; device NOT RUN. Broader structural/context/batch translations
 and physical integration acceptance remain; no main merge/release.
+
+### Statement adoption CI diagnosis — 05.12.2026
+HEAD 6a82b3e: Android 47547136387 SUCCESS; Python 47547136385
+FAILURE (839 tests, two assertions and one missing token secondary error).
+Valid synthetic statement was blocked in preview. Exact failing gate was
+not visible in the prior log. Add fixed privacy-safe rejection codes,
+direct synthetic plan test before UI translation, canonical JSON node
+comparison and explicit baseline checks. Retain source, inference,
+trust and journal gates. New CI pending; do not mark adoption accepted
+or advance structural mutations until the failing gate is confirmed.
+Device NOT RUN.

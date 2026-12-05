@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.test_peer_comparison import sha
 from ksys_android_bridge import (inspect_note, preview_fragment, record_decision,
-                                 peer_journal_compare, record_peer_review)
+                                 peer_journal_compare, record_peer_review, _peer_statement_plan)
 from ksys.store.workspace import Workspace
 from ksys.store.journal import Journal
 from ksys.core.clock import FixedClock
@@ -42,8 +42,12 @@ class PeerStatementTests(unittest.TestCase):
                           sha(""), self.peer, 1, "adopt_statement", str(self.vault), token))
 
     def test_reconstruct_and_append(self):
+        # Direct synthetic reconstruction must pass independently of UI error
+        # translation; a failure now identifies the precise validation gate.
+        plan = _peer_statement_plan(self.local, str(self.vault), "", self.remote, 1)
+        self.assertEqual("claim", plan["role"])
         detail = self.preview()
-        self.assertTrue(detail["can_adopt_statement"])
+        self.assertTrue(detail["can_adopt_statement"], detail.get("statement_block_reason"))
         self.assertFalse(self.local.root.exists())
         self.commit(detail["statement_token"])
         journal = Journal(self.local.journal_path, FixedClock())
@@ -58,7 +62,7 @@ class PeerStatementTests(unittest.TestCase):
 
     def test_source_change_and_wrong_plan_refused(self):
         detail = self.preview()
-        self.assertTrue(detail["can_adopt_statement"])
+        self.assertTrue(detail["can_adopt_statement"], detail.get("statement_block_reason"))
         with self.assertRaises(ValueError):
             self.commit("0" * 64)
         self.note.write_text(self.markdown + "\nchanged", encoding="utf-8")
@@ -69,10 +73,13 @@ class PeerStatementTests(unittest.TestCase):
 
     def test_redirected_note_refused(self):
         detail = self.preview()
+        self.assertTrue(detail["can_adopt_statement"], detail.get("statement_block_reason"))
         target = self.vault.parent / "other.md"
         target.write_text(self.markdown, encoding="utf-8")
         self.note.unlink()
         self.note.symlink_to(target)
-        self.assertFalse(self.preview()["can_adopt_statement"])
+        blocked = self.preview()
+        self.assertFalse(blocked["can_adopt_statement"])
+        self.assertEqual("source_unavailable", blocked["statement_block_reason"])
         with self.assertRaises(ValueError):
             self.commit(detail["statement_token"])
