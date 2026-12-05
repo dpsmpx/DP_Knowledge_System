@@ -260,6 +260,77 @@ final class KnowledgePortableArchive {
                 actual.containsKey(HIGHWATER));
     }
 
+    /** Journal-only signed exchange, using the existing #74 ZIP wire format.
+     * No notes, settings, secrets, or high-water records are exported. */
+    static void writePeerJournal(byte[] journal, byte[] proof, OutputStream encrypted,
+            Cancellation cancelled) throws Exception {
+        if (journal == null || journal.length < 1 || journal.length > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES
+                || proof == null || proof.length < 1 || proof.length > 4096 || cancelled.cancelled())
+            throw new IOException("Invalid peer journal exchange");
+        try (ZipOutputStream zip = new ZipOutputStream(encrypted)) {
+            Entry j = appendBytes(zip, JOURNAL, journal);
+            Entry p = appendBytes(zip, PEER, proof);
+            if (cancelled.cancelled()) throw new IOException("Peer exchange cancelled");
+            zip.putNextEntry(new ZipEntry(MANIFEST));
+            zip.write(peerManifest(j, p));
+            zip.closeEntry();
+        }
+    }
+
+    private static byte[] peerManifest(Entry journal, Entry proof) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(MAGIC);
+        for (Entry entry : new Entry[]{journal, proof})
+            out.write((hex(entry.name.getBytes(StandardCharsets.UTF_8)) + "\t" + entry.bytes + "\t"
+                    + entry.sha256 + "\n").getBytes(StandardCharsets.US_ASCII));
+        return out.toByteArray();
+    }
+
+    static final class PeerPayload implements AutoCloseable {
+        final byte[] journal, proof;
+        PeerPayload(byte[] journal, byte[] proof) { this.journal = journal; this.proof = proof; }
+        @Override public void close() {
+            java.util.Arrays.fill(journal, (byte) 0);
+            java.util.Arrays.fill(proof, (byte) 0);
+        }
+    }
+
+    /** Narrow parser: bound decompression before reading, reject extras and
+     * duplicate entries, then check exact manifest. Does not confer trust. */
+    static PeerPayload readPeerJournal(File decrypted, Cancellation cancelled) throws Exception {
+        if (decrypted == null || !decrypted.isFile()
+                || decrypted.length() > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES + 65536L)
+            throw new IOException("Peer archive too large");
+        byte[] journal = null, proof = null, manifest = null;
+        boolean keep = false;
+        try (ZipFile zip = new ZipFile(decrypted)) {
+            if (zip.size() != 3) throw new IOException("Expected journal-only peer archive");
+            java.util.Enumeration<? extends ZipEntry> entries = zip.entries();
+            while (entries.hasMoreElements()) {
+                ZipEntry entry = entries.nextElement();
+                if (entry.isDirectory()) throw new IOException("Unexpected peer directory");
+                if (JOURNAL.equals(entry.getName()) && journal == null)
+                    journal = readBounded(zip.getInputStream(entry), KnowledgeJournalCrypto.MAX_JOURNAL_BYTES, cancelled);
+                else if (PEER.equals(entry.getName()) && proof == null)
+                    proof = readBounded(zip.getInputStream(entry), 4096, cancelled);
+                else if (MANIFEST.equals(entry.getName()) && manifest == null)
+                    manifest = readBounded(zip.getInputStream(entry), 4096, cancelled);
+                else throw new IOException("Unexpected or duplicate peer archive entry");
+            }
+            if (journal == null || journal.length == 0 || proof == null || proof.length == 0 || manifest == null
+                    || cancelled.cancelled() || !java.util.Arrays.equals(manifest, peerManifest(
+                        new Entry(JOURNAL, journal.length, hash(journal)), new Entry(PEER, proof.length, hash(proof)))))
+                throw new IOException("Peer manifest mismatch");
+            keep = true;
+            return new PeerPayload(journal, proof);
+        } finally {
+            if (!keep) {
+                if (journal != null) java.util.Arrays.fill(journal, (byte) 0);
+                if (proof != null) java.util.Arrays.fill(proof, (byte) 0);
+            }
+        }
+    }
+
     /** Project authenticated daily snapshots onto
      * the existing portable restore planner. No external files or settings
      * are installed here. The caller owns a fresh private staging directory. */

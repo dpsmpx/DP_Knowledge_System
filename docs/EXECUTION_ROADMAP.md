@@ -453,3 +453,23 @@ inbox, high-water or replay yet; no network or automatic trust. Next
 port scoped signed transport and peer inbox/high-water as a connected
 block; preserve #74 manual review/causal receipts pending replay audit.
 CI pending; device NOT RUN; no merge or release.
+
+### BACKUP-SCOPE-01d signed journal-only transport — 05.12.2026
+
+Scoped pairing HEAD b8abcc5: Python 47539935961 / Android 47539935966
+SUCCESS. Foreground-only manual SAF export/import preview in device
+pairing dialog. Export exact selected authoritative journal after full
+Python replay validation; P-256 proof compatible with #74
+dpks-peer-journal-proof-v1; DPKSB002 and DPKSZIP1 journal-only payload
+(no notebook files/settings/secrets). Require passphrase and read back
+ciphertext after provider close. Receive bounded authenticated archive,
+exact manifest, signature and currently scoped pinned public key, then
+strict UTF-8 and Python replay of foreign bytes without local writes.
+Display fingerprint, event count, head and SHA, no decision activation.
+Only explicit picker retains prepared ciphertext across pause; root,
+scope, foreground, epoch/access checked. Device NOT RUN, new CI pending.
+Full signed backups containing other payloads intentionally not accepted
+by this narrow exchange route; sender identity does not prove which
+remote notebook was chosen. Persistent encrypted inbox, high-water and
+divergent branch comparison/review remain next; no automatic merge,
+no network, no release or main merge.

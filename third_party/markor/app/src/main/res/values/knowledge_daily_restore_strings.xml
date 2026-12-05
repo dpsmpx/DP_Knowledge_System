@@ -28,4 +28,12 @@
     <string name="knowledge_peer_revoke_confirm">Revoke trust for this device in the selected notebook?\n\n%1$s</string>
     <string name="knowledge_peer_revoked">Device trust revoked</string>
     <string name="knowledge_peer_failed">Pairing action refused: invalid code, changed selection or unavailable local identity.</string>
+    <string name="knowledge_peer_export">Export signed journal</string>
+    <string name="knowledge_peer_import">Inspect signed journal</string>
+    <string name="knowledge_peer_export_warning">Export the selected journal to an encrypted file. The recipient may see decision provenance and excerpts after entering the password. Share the password separately. No notebook files or settings are included.</string>
+    <string name="knowledge_peer_import_warning">Select a journal-only encrypted peer archive. The sender must be trusted for this notebook. This is inspection only; no decisions will be applied.</string>
+    <string name="knowledge_peer_preview_title">Verified peer journal</string>
+    <string name="knowledge_peer_preview">Trusted sender: %1$s\nEvents: %2$d\nHead: %3$s\nSHA-256: %4$s\n\nRead-only inspection. No local decisions changed or saved.</string>
+    <string name="knowledge_peer_exported">Signed journal exported and verified</string>
+    <string name="knowledge_peer_transfer_failed">Peer transfer refused: invalid archive/password, untrusted sender, changed workspace or storage error.</string>
 </resources>

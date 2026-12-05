@@ -255,3 +255,17 @@ nor revocation modifies journal events or grants remote reads. Trust is
 not migrated or backed up. No peer snapshots, high-water or merge
 activation in this checkpoint; the remaining #74 protocol and physical
 two-device acceptance are required.
+
+### BACKUP-SCOPE-01d journal-only signed transport
+
+Explicit peer export uses the selected workspace's replay-validated
+nonempty journal, with the original #74 P-256 proof domain, invitation
+and timestamp commitment inside DPKSB002/DPKSZIP1. Import is a separate
+read-only inspection, requires exact journal/proof/manifest ZIP inventory
+and currently trusted key for local root/route. Password protects
+confidentiality; signature authenticates device, not remote notebook.
+No recipient-specific encryption or remote root mapping is claimed.
+No foreign journal installed, no trust inferred from password. Full
+peer backups containing notes or other metadata remain outside this
+narrow route. Inbound branch persistence, high-water, comparison and
+manual causal resolution remain open.

@@ -28,4 +28,12 @@
     <string name="knowledge_peer_revoke_confirm">Отозвать доверие к устройству в выбранном блокноте?\n\n%1$s</string>
     <string name="knowledge_peer_revoked">Доверие к устройству отозвано</string>
     <string name="knowledge_peer_failed">Действие сопряжения отклонено: неверный код, смена блокнота или недоступная локальная идентичность.</string>
+    <string name="knowledge_peer_export">Экспортировать подписанный журнал</string>
+    <string name="knowledge_peer_import">Проверить подписанный журнал</string>
+    <string name="knowledge_peer_export_warning">Экспорт журнала выбранного блокнота в зашифрованный файл. После ввода пароля получателю доступны основания решений и цитаты. Передавайте пароль отдельно. Файлы блокнота и настройки не включаются.</string>
+    <string name="knowledge_peer_import_warning">Выберите зашифрованный архив только с журналом. Отправитель должен быть доверенным для этого блокнота. Это только проверка, решения не применяются.</string>
+    <string name="knowledge_peer_preview_title">Проверенный журнал устройства</string>
+    <string name="knowledge_peer_preview">Доверенный отправитель: %1$s\nСобытий: %2$d\nВершина: %3$s\nSHA-256: %4$s\n\nТолько проверка. Локальные решения не изменены, ветвь не сохранена.</string>
+    <string name="knowledge_peer_exported">Подписанный журнал экспортирован и проверен</string>
+    <string name="knowledge_peer_transfer_failed">Обмен отклонён: неверный архив или пароль, недоверенный отправитель, смена рабочего пространства либо ошибка хранилища.</string>
 </resources>

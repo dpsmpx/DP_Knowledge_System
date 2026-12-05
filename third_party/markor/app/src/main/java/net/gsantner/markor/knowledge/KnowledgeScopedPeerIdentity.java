@@ -58,7 +58,7 @@ final class KnowledgeScopedPeerIdentity {
         return KnowledgeWorkspaceRoute.rootKey(root) + "_" + route.status.name();
     }
 
-    private static void requireScope(Context context, File root, String expected,
+    static void requireScope(Context context, File root, String expected,
             KnowledgeWorkspaceOperations.Access access) throws IOException {
         if (!scope(context.getNoBackupFilesDir(), root, access).equals(expected))
             throw new IOException("Peer scope changed");
@@ -93,7 +93,7 @@ final class KnowledgeScopedPeerIdentity {
         return new State(scope, peers, grants);
     }
 
-    private static PublicKey localPublic() throws Exception {
+    static PublicKey localPublic() throws Exception {
         KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
         keys.load(null);
         if (!keys.containsAlias(ALIAS)) {
@@ -139,7 +139,7 @@ final class KnowledgeScopedPeerIdentity {
             throw new SecurityException("Peer code differs");
     }
 
-    private static String hex(byte[] value) {
+    static String hex(byte[] value) {
         StringBuilder out = new StringBuilder(value.length * 2);
         for (byte b : value) {
             out.append(Character.forDigit((b >>> 4) & 15, 16));
@@ -182,6 +182,25 @@ final class KnowledgeScopedPeerIdentity {
         String grant = UUID.randomUUID().toString() + ":" + encode(key.getEncoded());
         requireScope(context, root, scope, access);
         if (!store.edit().putString(name, grant).commit()) throw new IOException("Peer trust write failed");
+    }
+
+    static java.security.PrivateKey localSigningKey() throws Exception {
+        localPublic();
+        KeyStore keys = KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        return (java.security.PrivateKey) keys.getKey(ALIAS, null);
+    }
+
+    static String requireTrusted(Context context, File root, String scope, PublicKey key,
+            KnowledgeWorkspaceOperations.Access access) throws Exception {
+        requireScope(context, root, scope, access);
+        final String fingerprint = fingerprint(key);
+        final String grant = prefs(context).getString(trustKey(scope, fingerprint), null);
+        if (grant == null || !grant.matches("[0-9a-f-]{36}:[A-Za-z0-9_=-]+")
+                || !encode(key.getEncoded()).equals(grant.substring(grant.indexOf(':') + 1)))
+            throw new SecurityException("Peer is not trusted in selected notebook");
+        requireScope(context, root, scope, access);
+        return grant;
     }
 
     static void revoke(Context context, File root, String scope, String fingerprint, String expectedGrant,

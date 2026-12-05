@@ -200,6 +200,27 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     private volatile boolean modelManagerForeground;
     private AlertDialog activeDailyBackupDialog;
     private static final int REQUEST_DAILY_BACKUP_EXPORT = 40027;
+    private static final int REQUEST_PEER_TRANSFER = 40028;
+    private PeerTransfer pendingPeerTransfer;
+
+    private static final class PeerTransfer {
+        final File root;
+        final String scope;
+        final int scan;
+        final long selection;
+        final boolean export;
+        byte[] ciphertext;
+        Uri uri;
+        boolean pickerActive;
+        PeerTransfer(File root, String scope, int scan, long selection, boolean export) {
+            this.root = root; this.scope = scope; this.scan = scan;
+            this.selection = selection; this.export = export;
+        }
+        void clear() {
+            if (ciphertext != null) Arrays.fill(ciphertext, (byte) 0);
+            ciphertext = null;
+        }
+    }
     private KnowledgeDailyBackupExport.Seal pendingDailyArchive;
     private Uri pendingDailyArchiveUri;
     private int pendingDailyScan = -1;
@@ -2200,14 +2221,16 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 runOnUiThread(() -> {
                     if (!access.allowed()) return;
                     final String[] items = {getString(R.string.knowledge_peer_invite),
-                            getString(R.string.knowledge_peer_pair), getString(R.string.knowledge_peer_manage)};
+                            getString(R.string.knowledge_peer_pair), getString(R.string.knowledge_peer_manage),
+                            getString(R.string.knowledge_peer_export), getString(R.string.knowledge_peer_import)};
                     showDailyBackupDialog(new AlertDialog.Builder(this)
                             .setTitle(getString(R.string.knowledge_peer_scope, root.getAbsolutePath(), state.peers.length))
                             .setItems(items, (d, w) -> {
                                 if (!access.allowed()) return;
                                 if (w == 0) showScopedPeerInvitation(root, state.scope, access, scan, epoch);
                                 else if (w == 1) promptScopedPeer(root, state.scope, access, scan, epoch);
-                                else manageScopedPeers(root, state, access, scan, epoch);
+                                else if (w == 2) manageScopedPeers(root, state, access, scan, epoch);
+                                else requestPeerTransfer(new PeerTransfer(root, state.scope, scan, selection, w == 3));
                             })
                             .setNegativeButton(android.R.string.cancel, null));
                 });
@@ -2320,6 +2343,147 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 });
                             }));
                 }).setNegativeButton(android.R.string.cancel, null));
+    }
+
+    private void clearPeerTransfer() {
+        if (pendingPeerTransfer != null) pendingPeerTransfer.clear();
+        pendingPeerTransfer = null;
+    }
+
+    private boolean peerTransferCurrent(final PeerTransfer transfer, final int epoch) {
+        return peerCurrent(transfer.scan, epoch, transfer.selection, transfer.root);
+    }
+
+    private void requestPeerTransfer(final PeerTransfer transfer) {
+        final int epoch = dailyExportEpoch.incrementAndGet();
+        if (!peerTransferCurrent(transfer, epoch)) return;
+        clearPeerTransfer();
+        if (transfer.export) promptPeerTransferPassword(transfer, epoch);
+        else showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_import)
+                .setMessage(R.string.knowledge_peer_import_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_peer_import, (d, w) -> {
+                    if (peerTransferCurrent(transfer, epoch)) launchPeerPicker(transfer);
+                }));
+    }
+
+    private void launchPeerPicker(final PeerTransfer transfer) {
+        clearPeerTransfer();
+        pendingPeerTransfer = transfer;
+        transfer.pickerActive = true;
+        final Intent intent = new Intent(transfer.export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/octet-stream");
+        if (transfer.export) intent.putExtra(Intent.EXTRA_TITLE, "DPKS_Peer_Journal.dpksb");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | (transfer.export ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0));
+        try { startActivityForResult(intent, REQUEST_PEER_TRANSFER); }
+        catch (RuntimeException unavailable) {
+            clearPeerTransfer();
+            Toast.makeText(this, R.string.knowledge_peer_transfer_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void promptPeerTransferPassword(final PeerTransfer transfer, final int epoch) {
+        if (!peerTransferCurrent(transfer, epoch)) return;
+        final android.widget.LinearLayout fields = new android.widget.LinearLayout(this);
+        fields.setOrientation(android.widget.LinearLayout.VERTICAL);
+        fields.setPadding(24, 0, 24, 0);
+        final EditText password = passwordInput(this), confirmation = passwordInput(this);
+        password.setHint(R.string.knowledge_backup_password);
+        confirmation.setHint(R.string.knowledge_backup_password_confirm);
+        fields.addView(password);
+        if (transfer.export) fields.addView(confirmation);
+        showDailyBackupDialog(new AlertDialog.Builder(this)
+                .setTitle(transfer.export ? R.string.knowledge_peer_export : R.string.knowledge_peer_import)
+                .setMessage(transfer.export ? R.string.knowledge_peer_export_warning : R.string.knowledge_peer_import_warning)
+                .setView(fields).setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(transfer.export ? R.string.knowledge_peer_export : R.string.knowledge_peer_import,
+                        (d, w) -> {
+                            if (!peerTransferCurrent(transfer, epoch)) return;
+                            final String first = password.getText().toString();
+                            if (first.length() < 12 || first.length() > 512
+                                    || (transfer.export && !first.equals(confirmation.getText().toString()))) {
+                                Toast.makeText(this, R.string.knowledge_backup_password_invalid, Toast.LENGTH_LONG).show();
+                                return;
+                            }
+                            final char[] chars = first.toCharArray();
+                            password.setText(""); confirmation.setText("");
+                            worker.submit(() -> preparePeerTransfer(transfer, epoch, chars));
+                        }));
+    }
+
+    private void preparePeerTransfer(final PeerTransfer transfer, final int epoch, final char[] password) {
+        final KnowledgeWorkspaceOperations.Access access = () -> peerTransferCurrent(transfer, epoch);
+        try {
+            if (transfer.export) {
+                final byte[] encrypted;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    encrypted = KnowledgePeerTransport.export(this, transfer.root, transfer.scope, password, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) { Arrays.fill(encrypted, (byte) 0); return; }
+                    transfer.ciphertext = encrypted;
+                    launchPeerPicker(transfer);
+                });
+            } else {
+                final KnowledgePeerTransport.Preview preview;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    try (InputStream input = getContentResolver().openInputStream(transfer.uri)) {
+                        if (input == null) throw new IOException("Peer archive unavailable");
+                        preview = KnowledgePeerTransport.inspect(this, transfer.root, transfer.scope, input, password, access);
+                    }
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    showDailyBackupDialog(new AlertDialog.Builder(this)
+                            .setTitle(R.string.knowledge_peer_preview_title)
+                            .setMessage(getString(R.string.knowledge_peer_preview, preview.fingerprint,
+                                    preview.count, preview.head, preview.sha))
+                            .setPositiveButton(android.R.string.ok, null));
+                });
+            }
+        } catch (Exception denied) { peerTransferFailure(access); }
+        finally { Arrays.fill(password, '\0'); }
+    }
+
+    private void startPeerTransferIfReady() {
+        if (!modelManagerForeground || pendingPeerTransfer == null
+                || pendingPeerTransfer.pickerActive || pendingPeerTransfer.uri == null) return;
+        final PeerTransfer transfer = pendingPeerTransfer;
+        pendingPeerTransfer = null;
+        final int epoch = dailyExportEpoch.incrementAndGet();
+        final KnowledgeWorkspaceOperations.Access access = () -> peerTransferCurrent(transfer, epoch);
+        if (!access.allowed()) { transfer.clear(); return; }
+        if (!transfer.export) { promptPeerTransferPassword(transfer, epoch); return; }
+        worker.submit(() -> {
+            try {
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    KnowledgeScopedPeerIdentity.requireScope(this, transfer.root, transfer.scope, access);
+                    if (transfer.ciphertext == null) throw new IOException("Missing prepared peer archive");
+                    KnowledgePortableExportDestination.writeAndVerify(new KnowledgeJournalExportWriter.Destination() {
+                        @Override public OutputStream openWrite() throws IOException {
+                            return getContentResolver().openOutputStream(transfer.uri, "wt");
+                        }
+                        @Override public InputStream openRead() throws IOException {
+                            return getContentResolver().openInputStream(transfer.uri);
+                        }
+                    }, access, output -> output.write(transfer.ciphertext));
+                    KnowledgeScopedPeerIdentity.requireScope(this, transfer.root, transfer.scope, access);
+                }
+                runOnUiThread(() -> {
+                    if (access.allowed()) Toast.makeText(this, R.string.knowledge_peer_exported, Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception denied) { peerTransferFailure(access); }
+            finally { transfer.clear(); }
+        });
+    }
+
+    private void peerTransferFailure(final KnowledgeWorkspaceOperations.Access access) {
+        runOnUiThread(() -> {
+            if (access.allowed()) Toast.makeText(this, R.string.knowledge_peer_transfer_failed, Toast.LENGTH_LONG).show();
+        });
     }
 
     private void scopedPeerFailure(final KnowledgeWorkspaceOperations.Access access) {
@@ -3255,6 +3419,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         refreshBackgroundStatus();
         if (!isAppAccessLocked()) refreshWorkspaceNotice();
         startDailyExportIfReady();
+        startPeerTransferIfReady();
     }
 
     /** Contextual entry for unbound or unavailable journals; no implicit claim. */
@@ -3288,6 +3453,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
     protected void onPause() {
         modelManagerForeground = false;
         dailyExportEpoch.incrementAndGet();
+        if (pendingPeerTransfer != null && !pendingPeerTransfer.pickerActive) clearPeerTransfer();
         if (activeDailyBackupDialog != null) activeDailyBackupDialog.dismiss();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
@@ -7393,6 +7559,17 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     modelStatus.setText(R.string.knowledge_models_package_failed);
                 }
             }
+        } else if (requestCode == REQUEST_PEER_TRANSFER) {
+            final PeerTransfer transfer = pendingPeerTransfer;
+            if (transfer == null || !transfer.pickerActive || resultCode != RESULT_OK
+                    || data == null || data.getData() == null || !journalTransferCurrent(transfer.scan)
+                    || !KnowledgeWorkspaceOperations.isSelectionCurrent(transfer.selection)) {
+                clearPeerTransfer();
+                return;
+            }
+            transfer.pickerActive = false;
+            transfer.uri = data.getData();
+            startPeerTransferIfReady();
         } else if (requestCode == REQUEST_DAILY_BACKUP_EXPORT) {
             if (pendingDailyArchive == null || !journalTransferCurrent(pendingDailyScan)
                     || resultCode != RESULT_OK || data == null || data.getData() == null) {
@@ -7592,6 +7769,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         modelManagerForeground = false;
         dailyExportEpoch.incrementAndGet();
         clearDailyArchive();
+        clearPeerTransfer();
         if (modelManager != null) modelManager.close();
         dismissModelOperationProgress();
         closeSpecializedReview();
