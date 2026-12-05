@@ -872,3 +872,19 @@ covers path with artificial vectors; native E5/device NOT RUN. M5
 comparable neural evaluation, larger corpus and device acceptance still
 open. Switch to native integration/acceptance preparation or independent
 roadmap block rather than repeating M7 micro-slices.
+
+### M4/M5 native compile and separate experimental APK gate
+HEAD 8275a91: Python 47572424926 / Android 47572425031 SUCCESS.
+Pinned upstream source audit: FILE* loader borrows FILE (caller owns it);
+Qwen3 rank pooling has two labelled outputs and upstream softmax.
+Separate causal yes-minus-no logit frame and bounded rank-head P(yes)
+frame; explicit metadata/label checks, refuse unknown conversion.
+Debug-only variant JNI/assets, release flags forced OFF, SHA of checked
+input ELF required. Clean NDK build, baseline armv8-a, 16KiB page
+alignment, strict ELF/JNI/needed/experimental APK inventory report.
+Existing Android CI uploads ordinary candidate first, then optional
+native smoke when the HEAD commit changes native sources or manual
+experimental_llama input is true; no repeat for unrelated commits.
+No new automatic workflow, no downloaded weights, no main/release.
+Actual compile and device inference remain NOT RUN at commit time;
+M4/M5/M8 partial. Check separate native artifact and real device matrix.

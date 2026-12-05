@@ -15,7 +15,7 @@ import java.util.Set;
 /** Fixed, graded, bilingual top-K experiment. No production query, vault or setting. */
 final class KnowledgeLocalRerankBenchmark {
     static final int REQUEST_FIXTURE = -1;
-    private static final int K = 4, PAIRS = 16, MAGIC = 0x44505231;
+    private static final int K = 4, PAIRS = 16, MAGIC = 0x44505231, RANK_MAGIC = 0x44505232;
     private static final String[] QUERIES = {
         "How can I restore deleted files from a backup?",
         "Как переключатель велосипеда перемещает цепь?",
@@ -87,8 +87,10 @@ final class KnowledgeLocalRerankBenchmark {
         final long loadMillis, p50Millis, p95Millis;
         final String corpusSha256;
         final boolean regressed;
+        final String scoreKind;
 
-        private Report(Metrics base, Metrics ranked, long load, long[] times) {
+        private Report(Metrics base, Metrics ranked, long load, long[] times, boolean rankHead) {
+            scoreKind = rankHead ? "qwen3-rank-pooling-p-yes" : "causal-yes-minus-no-logit";
             baseline = base; reranked = ranked; loadMillis = load;
             final long[] sorted = times.clone();
             Arrays.sort(sorted);
@@ -104,7 +106,8 @@ final class KnowledgeLocalRerankBenchmark {
         if (frame == null || frame.length != 16 + PAIRS * 16)
             throw new IOException("Invalid reranker frame size");
         final ByteBuffer in = ByteBuffer.wrap(frame);
-        if (in.getInt() != MAGIC || in.getInt() != PAIRS)
+        final int magic = in.getInt();
+        if ((magic != MAGIC && magic != RANK_MAGIC) || in.getInt() != PAIRS)
             throw new IOException("Invalid reranker frame identity");
         final long load = in.getLong();
         if (load < 0 || load > KnowledgeLocalGenerationContract.WATCHDOG_MS)
@@ -115,7 +118,7 @@ final class KnowledgeLocalRerankBenchmark {
         for (int i = 0; i < PAIRS; i++) {
             final double score = in.getDouble();
             final long elapsed = in.getLong();
-            if (!Double.isFinite(score) || elapsed < 0
+            if (!Double.isFinite(score) || (magic == RANK_MAGIC && (score < 0 || score > 1)) || elapsed < 0
                     || elapsed > KnowledgeLocalGenerationContract.WATCHDOG_MS - total)
                 throw new IOException("Invalid reranker score or timing");
             total += elapsed;
@@ -128,7 +131,7 @@ final class KnowledgeLocalRerankBenchmark {
             // Stable tie order = baseline order; tied model scores cannot invent improvement.
             reranked[q] = order(scores[q], baseline[q]);
         }
-        return new Report(metrics(baseline, GOLD), metrics(reranked, GOLD), load, times);
+        return new Report(metrics(baseline, GOLD), metrics(reranked, GOLD), load, times, magic == RANK_MAGIC);
     }
 
     private static Set<String> terms(String text) {

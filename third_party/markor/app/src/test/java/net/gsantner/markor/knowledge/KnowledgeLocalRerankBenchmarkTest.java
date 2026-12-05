@@ -65,6 +65,22 @@ public class KnowledgeLocalRerankBenchmarkTest {
         assertEquals(0, bad.reranked.recall2, 1e-12);
     }
 
+    @Test public void rankHeadUsesExplicitBoundedProbabilityFrame() throws Exception {
+        byte[] bytes=frame(new double[]{.01,.99,.02,.98},100,25);
+        ByteBuffer.wrap(bytes).putInt(0x44505232);
+        KnowledgeLocalRerankBenchmark.Report report=KnowledgeLocalRerankBenchmark.decode(bytes);
+        assertEquals("qwen3-rank-pooling-p-yes",report.scoreKind);
+        assertEquals(1,report.reranked.recall2,1e-12);
+        assertEquals("causal-yes-minus-no-logit",KnowledgeLocalRerankBenchmark.decode(
+                frame(new double[]{-5,10,-4,9},100,25)).scoreKind);
+        for(double invalid:new double[]{-0.01,1.01,Double.NaN}){
+            byte[] bad=frame(new double[]{invalid,.5,.5,.5},0,0);
+            ByteBuffer.wrap(bad).putInt(0x44505232);
+            try{KnowledgeLocalRerankBenchmark.decode(bad);fail("Invalid probability");}
+            catch(IOException expected){}
+        }
+    }
+
     @Test public void malformedAndIncompleteResultsAreRejected() throws Exception {
         for (byte[] bytes : new byte[][]{null, new byte[16],
                 frame(new double[]{Double.NaN,0,0,0}, 0, 0),

@@ -9,9 +9,9 @@ Two exact existing catalog weights: Qwen3 Reranker 0.6B GGUF Q4_K_M
 and Q8_0. The official [Qwen model card](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B)
 describes last-token yes/no logits and the chat pair format. The
 [ggml Q8 conversion](https://huggingface.co/ggml-org/Qwen3-Reranker-0.6B-Q8_0-GGUF)
-is a candidate, not an accepted model. A GGUF conversion without a
-compatible full vocabulary output must fail; no silent substitute with
-embedding similarity or generated text. Reference scores must be
+is a candidate, not an accepted model. A GGUF conversion must provide a compatible causal vocabulary output
+or an explicitly labelled Qwen3 rank head (see follow-up below);
+no silent substitute with embedding similarity or generated text. Reference scores must be
 compared on the same exact prompt and model revision before acceptance.
 
 Model manager → installed eligible reranker → package actions →
@@ -35,7 +35,7 @@ or improvement on this tiny corpus is not approval for production.
 
 ## Acceptance — NOT RUN
 - Compile the exact pinned native adapter. Inspect the two weight
-  conversions for correct causal vocabulary output; compare against
+  conversions for correct causal vocabulary or rank output; compare against
   original Qwen reference yes/no logits and desktop same-GGUF scores.
 - Test both variants on ARM64, verify timings, isolation and cancellation,
   model corruption, wrong role, out-of-memory and process termination.
@@ -45,3 +45,19 @@ or improvement on this tiny corpus is not approval for production.
 - Later expose explicit enable/OFF and verified source selection; no
   automatic re-ranking, user-label use or modification of journal now.
 M4 and M5 remain partial; no real inference or hardware PASS.
+
+## Native score formats
+Pinned llama.cpp conversion/qwen.py writes RANK pooling and labelled
+yes/no classifier outputs for newer Qwen3 reranker conversions;
+src/llama-graph.cpp applies softmax. Inspect qwen3 architecture,
+pooling metadata and classifier labels/count before context creation.
+With RANK and exactly two labelled classes, use the sequence
+probability of yes (magic 0x44505232, range 0..1, sum check).
+With no pooling and no classifier labels, retain causal vocabulary
+yes-minus-no logit difference (magic 0x44505231). Reject any
+ambiguous head; never interpret a probability as a raw logit.
+Both frames retain 16 pairs and the same corpus; report score kind.
+Probability saturation can create ties; stable baseline tie order
+still applies. Actual metadata of both catalog files and parity
+with reference output remain unverified. No real-weight inference
+claim. Native compile/packaging gate described in M4.

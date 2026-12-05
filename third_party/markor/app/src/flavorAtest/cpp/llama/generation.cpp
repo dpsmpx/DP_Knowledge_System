@@ -56,6 +56,8 @@ Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_generate(
                 llama_model_load_from_file_ptr(input.get(), mp), &llama_model_free);
         if (!model || llama_model_has_encoder(model.get()) || !llama_model_has_decoder(model.get()))
             return nullptr;
+        if (llama_model_n_cls_out(model.get()) != 1 || llama_model_cls_label(model.get(), 0))
+            return nullptr;
         const auto* vocab = llama_model_get_vocab(model.get());
         if (!vocab) return nullptr;
         std::vector<llama_token> prompt_tokens(kPromptTokens);
@@ -119,8 +121,10 @@ Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_generate(
     }
 }
 
-// M5: use the last-token yes/no logit difference, not generated text or
-// embedding similarity. Model weights stay loaded once; clear context per pair.
+// M5: distinct full-vocabulary and two-class Qwen3 conversions.
+// The pinned upstream rank graph softmaxes its two classifier outputs.
+// Never index a two-class output as if it were the vocabulary.
+// Model weights stay loaded once; clear context per pair.
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_scorePairs(
         JNIEnv* env, jclass, jint descriptor, jobjectArray prompt_arrays) {
@@ -147,33 +151,61 @@ Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_scorePairs(
             return nullptr;
         const auto* vocab = llama_model_get_vocab(model.get());
         if (!vocab) return nullptr;
+        char architecture[32], pooling[32];
+        if (llama_model_meta_val_str(model.get(), "general.architecture",
+                    architecture, sizeof(architecture)) != 5
+                || std::strcmp(architecture, "qwen3") != 0) return nullptr;
+        const int pooling_len = llama_model_meta_val_str(model.get(), "qwen3.pooling_type",
+                pooling, sizeof(pooling));
+        const uint32_t classes = llama_model_n_cls_out(model.get());
+        const char* label0 = llama_model_cls_label(model.get(), 0);
+        const char* label1 = llama_model_cls_label(model.get(), 1);
+        const bool rank_head = classes == 2 && pooling_len == 1
+                && std::strcmp(pooling, "4") == 0;
         llama_token yes = 0, no = 0;
-        if (llama_tokenize(vocab, "yes", 3, &yes, 1, false, false) != 1
-                || llama_tokenize(vocab, "no", 2, &no, 1, false, false) != 1
-                || yes == no || yes < 0 || no < 0
-                || yes >= llama_vocab_n_tokens(vocab) || no >= llama_vocab_n_tokens(vocab))
-            return nullptr;
-        char piece[32];
-        if (llama_token_to_piece(vocab, yes, piece, sizeof(piece), 0, false) != 3
-                || std::memcmp(piece, "yes", 3) != 0
-                || llama_token_to_piece(vocab, no, piece, sizeof(piece), 0, false) != 2
-                || std::memcmp(piece, "no", 2) != 0) return nullptr;
+        if (rank_head) {
+            // Conversion emits label metadata; don't assume its order.
+            if (!label0 || !label1) return nullptr;
+            if (std::strcmp(label0, "yes") == 0 && std::strcmp(label1, "no") == 0) {
+                yes = 0; no = 1;
+            } else if (std::strcmp(label0, "no") == 0 && std::strcmp(label1, "yes") == 0) {
+                yes = 1; no = 0;
+            } else return nullptr;
+        } else {
+            // Legacy causal conversion: refuse all ambiguous pooling/head metadata.
+            if (classes != 1 || label0 || label1
+                    || !(pooling_len == -1 || (pooling_len == 1 && std::strcmp(pooling, "0") == 0)))
+                return nullptr;
+            if (llama_tokenize(vocab, "yes", 3, &yes, 1, false, false) != 1
+                    || llama_tokenize(vocab, "no", 2, &no, 1, false, false) != 1
+                    || yes == no || yes < 0 || no < 0
+                    || yes >= llama_vocab_n_tokens(vocab) || no >= llama_vocab_n_tokens(vocab))
+                return nullptr;
+            char piece[32];
+            if (llama_token_to_piece(vocab, yes, piece, sizeof(piece), 0, false) != 3
+                    || std::memcmp(piece, "yes", 3) != 0
+                    || llama_token_to_piece(vocab, no, piece, sizeof(piece), 0, false) != 2
+                    || std::memcmp(piece, "no", 2) != 0) return nullptr;
+        }
 
         auto cp = llama_context_default_params();
         cp.n_ctx = 512;
         cp.n_batch = kPromptTokens;
-        cp.n_ubatch = 128;
+        // Pooled output requires the complete sequence in one microbatch.
+        cp.n_ubatch = rank_head ? kPromptTokens : 128;
         cp.n_threads = 2;
         cp.n_threads_batch = 2;
-        cp.embeddings = false;
-        cp.pooling_type = LLAMA_POOLING_TYPE_NONE;
+        cp.embeddings = rank_head;
+        cp.pooling_type = rank_head ? LLAMA_POOLING_TYPE_RANK : LLAMA_POOLING_TYPE_NONE;
         std::unique_ptr<llama_context, decltype(&llama_free)> context(
                 llama_init_from_model(model.get(), cp), &llama_free);
-        if (!context || !llama_get_memory(context.get())) return nullptr;
+        if (!context || !llama_get_memory(context.get())
+                || llama_pooling_type(context.get()) != cp.pooling_type) return nullptr;
         const uint64_t load_ms = millis(started);
         std::vector<uint8_t> frame;
         frame.reserve(16 + kPairs * 16);
-        put32(frame, 0x44505231); put32(frame, kPairs); put64(frame, load_ms);
+        // Different magic makes probability and logit-difference frames unambiguous.
+        put32(frame, rank_head ? 0x44505232 : 0x44505231); put32(frame, kPairs); put64(frame, load_ms);
         for (int pair = 0; pair < kPairs; ++pair) {
             const auto pair_start = Clock::now();
             auto bytes = static_cast<jbyteArray>(env->GetObjectArrayElement(prompt_arrays, pair));
@@ -191,9 +223,21 @@ Java_net_gsantner_markor_knowledge_KnowledgeLocalGenerationService_scorePairs(
             llama_memory_clear(llama_get_memory(context.get()), true);
             if (llama_decode(context.get(), llama_batch_get_one(tokens.data(), n)) != 0)
                 return nullptr;
-            const float* logits = llama_get_logits_ith(context.get(), -1);
-            if (!logits || !std::isfinite(logits[yes]) || !std::isfinite(logits[no])) return nullptr;
-            const double score = static_cast<double>(logits[yes]) - static_cast<double>(logits[no]);
+            double score;
+            if (rank_head) {
+                const float* probabilities = llama_get_embeddings_seq(context.get(), 0);
+                if (!probabilities || !std::isfinite(probabilities[yes])
+                        || !std::isfinite(probabilities[no])
+                        || probabilities[yes] < 0 || probabilities[yes] > 1
+                        || probabilities[no] < 0 || probabilities[no] > 1
+                        || std::abs(static_cast<double>(probabilities[yes])
+                                   + probabilities[no] - 1.0) > 0.001) return nullptr;
+                score = probabilities[yes];
+            } else {
+                const float* logits = llama_get_logits_ith(context.get(), -1);
+                if (!logits || !std::isfinite(logits[yes]) || !std::isfinite(logits[no])) return nullptr;
+                score = static_cast<double>(logits[yes]) - static_cast<double>(logits[no]);
+            }
             if (!std::isfinite(score)) return nullptr;
             uint64_t bits = 0;
             static_assert(sizeof(bits) == sizeof(score), "Unexpected double representation");

@@ -1151,6 +1151,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         + "\n\n" + getString(report.regressed
                             ? R.string.knowledge_models_rerank_regressed
                             : R.string.knowledge_models_rerank_not_regressed)
+                        + "\nScore: " + report.scoreKind
                         + "\nSHA-256: " + entry.sha256
                         + "\nCorpus SHA-256: " + report.corpusSha256;
                 runOnUiThread(() -> {

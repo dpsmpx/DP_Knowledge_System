@@ -63,3 +63,18 @@ distinct fixed-pair reranking operation for pinned Qwen3 Reranker
 weights. See [MODEL_M5_EXPERIMENTAL.md](MODEL_M5_EXPERIMENTAL.md).
 Generation and ranking requests have separate role/digest checks and
 result formats. The default APK still excludes the native binary.
+
+## Native build acceptance follow-up
+Generated library and notices are variant-specific flavorAtestDebug
+sources. Release overrides both BuildConfig and manifest enablement
+to false even when the opt-in property is supplied. The build script
+clears stale CMake state, uses portable ARMv8-A CPU, checks ELF64
+AArch64, 16KiB LOAD alignment, dynamic dependencies and JNI exports,
+and stamps the input ELF digest. Gradle rejects a changed input ELF.
+The existing Android workflow runs an additional smoke only for
+native-source-changing HEAD commits or explicit experimental_llama
+dispatch. Ordinary APK is checked/uploaded first. Separate experimental
+APK inventory/ELF/notice audit and artifact, never a release.
+No weights or inference in CI. Physical device acceptance still NOT RUN.
+Pinned source src/llama-mmap.cpp uses owns_fp(false) for FILE*, so the
+adapter retains its caller-owned FILE through model lifetime.

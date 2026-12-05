@@ -16,7 +16,14 @@ on:
       - 'scripts/ci_dependency_evidence.py'
       - 'scripts/ci_instrumentation_evidence.py'
       - 'scripts/ci-onnx-emulator-gradle.sh'
+      - 'scripts/build_experimental_llama_android.sh'
+      - 'scripts/ci_verify_experimental_llama.py'
   workflow_dispatch:
+    inputs:
+      experimental_llama:
+        description: 'Also compile and verify the experimental ARM64 M4/M5 debug APK (no weights)'
+        type: boolean
+        default: false
 
 # Keep only the latest unmerged candidate running when the PR changes.
 concurrency:
@@ -29,13 +36,14 @@ permissions:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
           # A pull_request's github.sha is a synthetic merge commit. The APK
           # handed to physical QA must identify the exact integration HEAD.
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
       - name: Confirm exact source commit for QA build
         env:
           DPKS_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -169,5 +177,78 @@ jobs:
         with:
           name: dpks-integration-debug-${{ github.event.pull_request.head.sha || github.sha }}
           path: ${{ runner.temp }}/dpks-integration-device-qa/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Same workflow, after uploading the ordinary verified APK. A native
+      # source-changing HEAD commit gets one extra compile/package smoke;
+      # subsequent unrelated commits do not repeat it. Manual dispatch is
+      # required for a full acceptance run after multi-commit integration.
+      - name: Select optional native smoke
+        id: llama_gate
+        env:
+          REQUESTED: ${{ inputs.experimental_llama || false }}
+        run: |
+          set -euo pipefail
+          run=false
+          if [ "$REQUESTED" = true ]; then
+            run=true
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            if ! git diff --quiet HEAD^ HEAD -- \
+              third_party/markor/app/src/flavorAtest/cpp/llama \
+              scripts/build_experimental_llama_android.sh scripts/ci_verify_experimental_llama.py; then
+              run=true
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Compile pinned ARM64 llama.cpp and verify ELF
+        if: steps.llama_gate.outputs.run == 'true'
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;28.2.13676358"
+          src="$RUNNER_TEMP/dpks-pinned-llama"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C "$src" fetch --depth=1 origin d3146f2b56c2db4711ac8391871c9e529d1946d7
+          git -C "$src" checkout --detach FETCH_HEAD
+          bash scripts/build_experimental_llama_android.sh "$src" "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358"
+      - name: Verify separate experimental debug APK
+        if: steps.llama_gate.outputs.run == 'true'
+        timeout-minutes: 20
+        working-directory: third_party/markor
+        env:
+          GRADLE_OPTS: -Xms128m -Xmx768m
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleFlavorAtestDebug -PdpksLocalGeneration=true \
+            --no-daemon --no-parallel --max-workers=2 --stacktrace
+          apk_dir=app/build/outputs/apk/flavorAtest/debug
+          mapfile -d '' apks < <(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          python3 ../../scripts/ci_verify_apk_privacy.py "$apk"
+          readelf="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          out="$RUNNER_TEMP/dpks-experimental-llama"
+          mkdir -p "$out"
+          python3 ../../scripts/ci_verify_experimental_llama.py --apk "$apk" --readelf "$readelf" > "$out/APK_NATIVE_EVIDENCE.json"
+          cp app/build/dpks-llama/NATIVE_EVIDENCE.json "$out/"
+          python3 - "$out" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          before = json.loads((root / "NATIVE_EVIDENCE.json").read_text())
+          after = json.loads((root / "APK_NATIVE_EVIDENCE.json").read_text())
+          if before["sha256"] != after["input_elf_sha256"]:
+              raise SystemExit("Packaged input stamp does not match native evidence")
+          PY
+          cp "$apk" "$out/dpks-experimental-arm64-debug.apk"
+          (cd "$out" && sha256sum dpks-experimental-arm64-debug.apk > SHA256SUMS)
+          printf '%s\n' "$(git rev-parse HEAD)" > "$out/SOURCE_COMMIT"
+      - name: Upload experimental candidate (not a release)
+        if: steps.llama_gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dpks-experimental-llama-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/dpks-experimental-llama/
           if-no-files-found: error
           retention-days: 7
