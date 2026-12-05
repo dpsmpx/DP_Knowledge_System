@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import re
 import sys
@@ -24,6 +25,7 @@ def inventory(apk: Path, source_commit: str) -> dict:
         abis = {}
         python = []
         notices = []
+        python_archives = []
         for item in entries:
             parts = item.filename.split("/")
             if len(parts) == 3 and parts[0] == "lib" and parts[2].endswith(".so"):
@@ -33,6 +35,32 @@ def inventory(apk: Path, source_commit: str) -> dict:
                 abi["compressed_bytes"] += item.compress_size
             if item.filename.startswith("assets/chaquopy/"):
                 python.append(item)
+                if item.filename.endswith((".imy", ".zip", ".whl")):
+                    info = {"entry": item.filename, "status": "not_inspected", "distribution_metadata": [],
+                            "notice_candidates": [], "native_members": 0}
+                    # Bound decompression; never extract to disk or interpret
+                    # archive contents as code. Some .imy payloads are not ZIP.
+                    if item.file_size > 64 * 1024 * 1024:
+                        info["status"] = "size_limit"
+                    else:
+                        try:
+                            with zipfile.ZipFile(io.BytesIO(archive.read(item))) as embedded:
+                                members = embedded.namelist()
+                                if len(members) > 100_000:
+                                    info["status"] = "entry_limit"
+                                else:
+                                    info["status"] = "zip_metadata_only"
+                                    info["distribution_metadata"] = sorted({
+                                        name for name in members
+                                        if ".dist-info/" in name and name.endswith(("/METADATA", "/WHEEL", "/RECORD"))})
+                                    info["notice_candidates"] = sorted({
+                                        name for name in members if re.search(
+                                            r"(^|[_.-])(licen[cs]es?|notice|copyright)([_.-]|$)",
+                                            name.rsplit("/", 1)[-1], re.IGNORECASE)})
+                                    info["native_members"] = sum(name.endswith(".so") for name in members)
+                        except (zipfile.BadZipFile, RuntimeError, NotImplementedError):
+                            info["status"] = "not_zip_or_unreadable"
+                    python_archives.append(info)
             # Candidate filenames only, not a claim that the legal text is present or sufficient.
             if re.search(r"(^|[_.-])(licen[cs]es?|notice|thirdpartynotices|copyright)([_.-]|$)",
                          parts[-1], re.IGNORECASE):
@@ -47,6 +75,7 @@ def inventory(apk: Path, source_commit: str) -> dict:
                 "native_abis": abis,
                 "python_payload": {"entries": len(python), "raw_bytes": sum(item.file_size for item in python),
                                    "compressed_bytes": sum(item.compress_size for item in python)},
+                "python_archives": sorted(python_archives, key=lambda x: x["entry"]),
                 "notice_candidates": sorted(notices), "license_signoff": False,
                 "signature_verified": False, "artifact_kind": "integration-debug"}
 

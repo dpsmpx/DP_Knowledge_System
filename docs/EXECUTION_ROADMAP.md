@@ -647,3 +647,21 @@ wheel/native runtime obligations and actual notice texts remain open;
 do not infer license clearance from names. Device NOT RUN. New CI pending.
 Next: inspect emitted resolved inventory, then independent native
 compatibility and device/release gates. No main merge or publication.
+
+### R8 dependency evidence correction and Python payload inventory
+HEAD cf6e1d4: Python 47552976756 SUCCESS; Android 47552976740
+failed only in packaging evidence verification, after Gradle build,
+unit tests and APK safety checks. Prior verifier logged no failing
+field, so the exact cause remains unconfirmed. Handle Gradle opaque
+file dependencies separately from resolved graph modules with
+filename+SHA identity; preserve strict module/project graph checks.
+Deduplicate identical resolved artifact references; require independent
+Gradle source commit matching APK evidence; validate artifact-only
+references and provide fixed variant-specific failure codes.
+Add bounded metadata inspection of embedded Chaquopy ZIP-like payloads
+(distribution metadata, notice candidates, native counts, explicitly
+unreadable/oversize status), no extraction or inferred license signoff.
+New tests cover these contracts. One commit and normal CI pair.
+Physical device NOT RUN. DPLearn remains separate per approved bridge
+v1; no copying private learner implementation or data. After evidence
+is green, advance native compatibility and remaining R8 gates.

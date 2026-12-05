@@ -1,5 +1,6 @@
 """Exact APK inventory is deterministic and never asserts release acceptance."""
 import hashlib
+import io
 import tempfile
 import unittest
 import zipfile
@@ -39,3 +40,21 @@ class ApkEvidenceTests(unittest.TestCase):
                 pass
             with self.assertRaises(ValueError):
                 inventory(path, "a" * 40)
+
+    def test_nested_python_archive_metadata(self):
+        nested = io.BytesIO()
+        with zipfile.ZipFile(nested, "w") as archive:
+            archive.writestr("synthetic-1.dist-info/METADATA", "Name: synthetic")
+            archive.writestr("synthetic-1.dist-info/LICENSE.txt", "Synthetic")
+            archive.writestr("synthetic/module.so", b"x")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "fixture.apk"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("assets/chaquopy/requirements.imy", nested.getvalue())
+                archive.writestr("assets/chaquopy/opaque.imy", b"not zip")
+            records = inventory(path, "a" * 40)["python_archives"]
+            self.assertEqual("not_zip_or_unreadable", records[0]["status"])
+            self.assertEqual("zip_metadata_only", records[1]["status"])
+            self.assertEqual(["synthetic-1.dist-info/METADATA"], records[1]["distribution_metadata"])
+            self.assertEqual(["synthetic-1.dist-info/LICENSE.txt"], records[1]["notice_candidates"])
+            self.assertEqual(1, records[1]["native_members"])

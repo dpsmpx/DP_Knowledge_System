@@ -11,6 +11,11 @@ DEBUG = "flavorAtestDebugRuntimeClasspath"
 RELEASE = "flavorAtestReleaseRuntimeClasspath"
 
 
+class EvidenceError(ValueError):
+    def __init__(self, variant, reason):
+        super().__init__(variant + ": " + reason)
+
+
 def valid_hash(value, length=64):
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{%d}" % length, value) is not None
 
@@ -41,6 +46,14 @@ def checked_variant(data):
         if (edge["from"] not in ids or edge["selected"] not in ids
                 or not text(edge["requested"]) or type(edge["constraint"]) is not bool):
             raise ValueError("Unresolved or invalid edge")
+    artifact_only = {component["id"] for component in data["components"]
+                     if component.get("kind") == "artifact_only"}
+    if any(not identifier.startswith("file:") for identifier in artifact_only):
+        raise ValueError("Invalid artifact-only identifier")
+    if modules & artifact_only:
+        raise ValueError("Artifact-only identifier declares module coordinates")
+    if any(edge["from"] in artifact_only or edge["selected"] in artifact_only for edge in data["edges"]):
+        raise ValueError("Artifact-only identifier used as graph node")
     represented = set()
     no_notice = []
     seen = set()
@@ -49,6 +62,8 @@ def checked_variant(data):
         if (component not in ids or not text(filename) or "/" in filename or "\\" in filename
                 or not valid_hash(digest) or type(artifact["bytes"]) is not int or artifact["bytes"] <= 0):
             raise ValueError("Invalid artifact")
+        if component in artifact_only and component != "file:" + filename + ":" + digest:
+            raise ValueError("Artifact-only identity mismatch")
         key = component, filename, digest
         if key in seen:
             raise ValueError("Duplicate artifact")
@@ -59,7 +74,10 @@ def checked_variant(data):
                 raise ValueError("Invalid archive metadata")
         if filename.lower().endswith((".aar", ".jar", ".zip")) and not artifact["notice_candidates"]:
             no_notice.append({"component": component, "filename": filename, "sha256": digest})
+    if not artifact_only <= represented:
+        raise ValueError("Missing artifact-only file")
     return modules, seen, {"component_count": len(ids), "module_count": len(modules),
+                          "artifact_only_components": sorted(artifact_only),
                           "edge_count": len(data["edges"]), "artifact_count": len(seen),
                           "module_without_artifact": sorted(modules - represented),
                           "archives_without_notice_candidates": sorted(no_notice, key=lambda x: (x["component"], x["filename"], x["sha256"]))}
@@ -70,10 +88,20 @@ def bind(gradle, apk):
             or apk.get("format") != "dpks.apk-evidence.v1"
             or apk.get("artifact_kind") != "integration-debug"
             or not valid_hash(apk.get("source_commit"), 40) or not valid_hash(apk.get("apk_sha256"))
+            or gradle.get("source_commit") != apk.get("source_commit")
             or set(gradle["variants"]) != {DEBUG, RELEASE}):
         raise ValueError("Invalid evidence identity")
-    debug, debug_artifacts, d = checked_variant(gradle["variants"][DEBUG])
-    release, release_artifacts, r = checked_variant(gradle["variants"][RELEASE])
+    def check(name):
+        try:
+            return checked_variant(gradle["variants"][name])
+        except ValueError as exc:
+            # All ValueError strings raised by checked_variant are fixed
+            # messages; never print dependency IDs, paths or arbitrary input.
+            raise EvidenceError(name, str(exc)) from exc
+        except (KeyError, TypeError, AttributeError) as exc:
+            raise EvidenceError(name, "Malformed runtime record") from exc
+    debug, debug_artifacts, d = check(DEBUG)
+    release, release_artifacts, r = check(RELEASE)
     return {"format": "dpks.dependency-evidence.v1", "source_commit": apk["source_commit"],
             "apk_sha256": apk["apk_sha256"], "artifact_kind": "integration-debug",
             "release_assembled": False, "license_signoff": False, "complete_sbom": False,
@@ -94,8 +122,11 @@ def main(argv):
         g, a = (json.loads(Path(p).read_text(encoding="utf-8")) for p in argv[1:3])
         result = bind(g, a)
         Path(argv[3]).write_text(json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    except EvidenceError as exc:
+        print("Runtime dependency evidence invalid: " + str(exc), file=sys.stderr)
+        return 1
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        print("Runtime dependency evidence invalid", file=sys.stderr)
+        print("Runtime dependency evidence invalid: identity, input or output", file=sys.stderr)
         return 1
     print("Runtime dependency evidence: collected; license review remains open")
     return 0

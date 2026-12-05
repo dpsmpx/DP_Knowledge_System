@@ -87,3 +87,16 @@ is not a wheel SBOM. The inherited Gradle exclusions for LGPL and W3C
 license entries are a specific review item; do not remove or claim
 compliance without inspecting the actual dependency obligations.
 No license signoff, no additional workflow, no automatic release.
+
+### File dependencies and Python payload coverage
+Gradle opaque file dependencies can lack a ResolutionResult node.
+Inventory these separately by filename and SHA-256, not as invented
+Maven coordinates. Missing graph modules/projects still fail. The
+Gradle source commit must equal APK metadata. Fixed variant-specific
+diagnostics identify rejected evidence without printing local paths.
+APK inventory additionally inspects ZIP-compatible Chaquopy payloads
+within a 64 MiB uncompressed entry limit; records wheel metadata
+filenames, candidate notices and native member counts, with explicit
+unreadable/size/entry-limit statuses. No extraction, package execution
+or license clearance. Complete Python/native license review is still
+open, including unavailable metadata and nested notices.
