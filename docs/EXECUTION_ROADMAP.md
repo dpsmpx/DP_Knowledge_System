@@ -498,3 +498,21 @@ Use separate domain-separated incremental SHA-256 commitments of
 validated canonical semantic events via Python; record ID uses full
 history commitment, not the short journal head. Add source-level
 regression for canonical-equivalent serialization and divergent prefix.
+
+### BACKUP-SCOPE-01d causal comparison and event inspection — 05.12.2026
+
+High-water HEAD cd40bac: Python 47541786548 / Android 47541786550
+SUCCESS. Port read-only branch comparison design from #74, but compare
+full canonical history commitments, not short J: IDs. Five relations:
+identical/local-prefix/remote-prefix/diverged/unrelated; common prefix,
+local-only/remote-only counts, possible target overlaps, conservative
+unclassified operation flag. Bounded 40-event remote-only pages;
+explicit detail bounded to 16 KiB, pinned local and remote byte hashes,
+fresh scope, signature, trust and complete replay at each request.
+Read-only local journal snapshot (absent/empty allowed), no workspace
+creation, no Markdown or authoritative changes. Inbox comparison UI
+uses secure dialogs, RU/EN. No claim that nonoverlap proves commutativity.
+New synthetic Python comparison/bridge/static regressions. CI pending,
+device NOT RUN. Next manual review receipts and conflict resolution
+adaptation; general automatic DAG replay remains separate. No main merge
+or release.

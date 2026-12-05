@@ -45,4 +45,21 @@
     <string name="knowledge_peer_not_saved">Ветвь не сохранена.</string>
     <string name="knowledge_peer_delete_branch">Удалить сохранённую ветвь</string>
     <string name="knowledge_peer_delete_warning">Удалить эту локальную копию безвозвратно? Защита от отката и авторитетный журнал не изменятся.\n\n%1$s</string>
+    <string name="knowledge_peer_compare">Сравнить с локальным журналом</string>
+    <string name="knowledge_peer_relation_identical">Истории совпадают</string>
+    <string name="knowledge_peer_relation_local_prefix">Локальная история — предок</string>
+    <string name="knowledge_peer_relation_remote_prefix">Входящая история — предок</string>
+    <string name="knowledge_peer_relation_diverged">Истории разошлись</string>
+    <string name="knowledge_peer_relation_unrelated">Нет общего предка</string>
+    <string name="knowledge_peer_comparison_summary">%1$s\nОбщих событий: %2$d\nТолько локальные: %3$d\nТолько входящие: %4$d\nВходящие события с возможным конфликтом: %5$d</string>
+    <string name="knowledge_peer_unknown_operations">У некоторых операций неизвестные или более широкие последствия; необходима ручная проверка.</string>
+    <string name="knowledge_peer_overlap_only">Пересечение целей — эвристика, а не доказательство совместимости.</string>
+    <string name="knowledge_peer_no_merge">Только просмотр. Входящие решения не применяются.</string>
+    <string name="knowledge_peer_event_row">№%1$d · %2$s\n%3$s</string>
+    <string name="knowledge_peer_possible_conflict">Возможный конфликт</string>
+    <string name="knowledge_peer_review_required">Требуется проверка</string>
+    <string name="knowledge_peer_event_detail">Детали входящего события</string>
+    <string name="knowledge_peer_detail_warning">Возможны личные сведения об источниках. Локальный просмотр без записи; длинные детали сокращаются.</string>
+    <string name="knowledge_peer_back_page">Предыдущая страница</string>
+    <string name="knowledge_peer_next_page">Следующая страница</string>
 </resources>

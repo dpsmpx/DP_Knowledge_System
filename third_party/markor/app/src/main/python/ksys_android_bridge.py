@@ -3175,6 +3175,34 @@ def peer_journal_commitments(content: str, expected_sha256: str) -> str:
     return json.dumps(dict(info, commitments=commitments), sort_keys=True)
 
 
+def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
+                         local_sha: str = "", offset: int = 0, detail_seq: int = -1) -> str:
+    """Read-only scoped comparison. Android authenticates sender and pins route."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.peer_comparison import compare_histories
+    workspace = Path(workspace_dir)
+    journal = Workspace(workspace).journal_path
+    if not workspace.is_absolute() or journal.resolve() != journal:
+        raise ValueError("Invalid local journal route")
+    raw = _snapshot(journal, MAX_JOURNAL_BYTES)
+    local = "" if raw is None else raw.decode("utf-8", errors="strict")
+    local_digest = hashlib.sha256(local.encode("utf-8")).hexdigest()
+    if local_sha and local_sha != local_digest:
+        raise ValueError("Local journal changed since review")
+    if detail_seq >= 0 and not local_sha:
+        raise ValueError("Event detail requires a pinned local journal")
+    remote_info = json.loads(peer_journal_commitments(remote, remote_sha))
+    local_info = (json.loads(peer_journal_commitments(local, local_digest))
+                  if local else {"commitments": [], "head": None, "count": 0})
+    result = compare_histories(local, remote, local_info["commitments"],
+                               remote_info["commitments"], offset, detail_seq)
+    # No payloads appear in summary pages. Detail is bounded, explicit and local.
+    return json.dumps(dict(result, protocol="dpksys.backup.v1",
+                           local_sha256=local_digest, remote_sha256=remote_sha,
+                           local_head=local_info["head"], remote_head=remote_info["head"]),
+                      ensure_ascii=False, sort_keys=True)
+
+
 def portable_journal_source_preflight(content: str, expected_sha256: str,
                                      manifest_json: str) -> str:
     """Compare historical source revisions to authenticated archive hashes.

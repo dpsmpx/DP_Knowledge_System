@@ -283,3 +283,14 @@ fail closed. Ledger updated before inbox publication, so failure after
 ledger commit may reject older snapshots even if newer record was not
 retained. No rollback resistance against restoring the entire old local
 ledger and key state is claimed. No portable recovery or merge yet.
+
+### BACKUP-SCOPE-01d causal review preview
+
+Inbox opens a fresh authenticated branch, compares the full canonical
+SHA-256 prefix commitments against the selected local journal and shows
+five history relations plus conservative target overlap warnings.
+Both exact byte hashes are pinned across 40-event page navigation and
+explicit bounded event detail. Any local mutation or changed foreign
+bytes invalidates a prior preview. Unknown operations and source
+provenance effects are never declared commutative. Nothing is adopted,
+no local review receipts yet, no merge or automatic replay.

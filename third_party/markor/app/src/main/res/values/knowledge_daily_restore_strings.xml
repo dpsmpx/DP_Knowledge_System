@@ -45,4 +45,21 @@
     <string name="knowledge_peer_not_saved">Branch not saved.</string>
     <string name="knowledge_peer_delete_branch">Delete retained branch</string>
     <string name="knowledge_peer_delete_warning">Permanently remove this local copy? Rollback protection and the authoritative journal remain unchanged.\n\n%1$s</string>
+    <string name="knowledge_peer_compare">Compare with local journal</string>
+    <string name="knowledge_peer_relation_identical">Identical histories</string>
+    <string name="knowledge_peer_relation_local_prefix">Local history is an ancestor</string>
+    <string name="knowledge_peer_relation_remote_prefix">Remote history is an ancestor</string>
+    <string name="knowledge_peer_relation_diverged">Divergent histories</string>
+    <string name="knowledge_peer_relation_unrelated">No common ancestor</string>
+    <string name="knowledge_peer_comparison_summary">%1$s\nCommon events: %2$d\nLocal only: %3$d\nRemote only: %4$d\nRemote events requiring conflict review: %5$d</string>
+    <string name="knowledge_peer_unknown_operations">Some operations have unknown or broader effects; manual review is required.</string>
+    <string name="knowledge_peer_overlap_only">Target overlap is a heuristic, not proof of compatibility.</string>
+    <string name="knowledge_peer_no_merge">Read-only review. No foreign decisions are applied.</string>
+    <string name="knowledge_peer_event_row">#%1$d · %2$s\n%3$s</string>
+    <string name="knowledge_peer_possible_conflict">Possible conflict</string>
+    <string name="knowledge_peer_review_required">Review required</string>
+    <string name="knowledge_peer_event_detail">Incoming event details</string>
+    <string name="knowledge_peer_detail_warning">Private provenance may be present. Local read-only preview; long details are truncated.</string>
+    <string name="knowledge_peer_back_page">Previous page</string>
+    <string name="knowledge_peer_next_page">Next page</string>
 </resources>

@@ -503,6 +503,12 @@ public final class KnowledgePythonBridge {
         return invoke(context, "portable_journal_validate", text, expectedSha);
     }
 
+    static JSONObject peerJournalCompare(final Context context, final String workspace,
+            final String text, final String remoteSha, final String localSha,
+            final int offset, final int detailSeq) throws JSONException {
+        return invoke(context, "peer_journal_compare", workspace, text, remoteSha, localSha, offset, detailSeq);
+    }
+
     static JSONObject peerJournalCommitments(final Context context, final String text,
             final String expectedSha) throws JSONException {
         return invoke(context, "peer_journal_commitments", text, expectedSha);

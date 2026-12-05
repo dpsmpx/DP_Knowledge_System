@@ -2516,25 +2516,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                 .setTitle(R.string.knowledge_peer_inbox)
                 .setMessage(record)
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.knowledge_peer_import, (d, w) -> {
-                    if (!access.allowed()) return;
-                    worker.submit(() -> {
-                        try {
-                            final KnowledgePeerTransport.Preview preview;
-                            synchronized (KnowledgeWorkspaceOperations.LOCK) {
-                                preview = KnowledgeScopedPeerInbox.open(this, root, scope, record, access);
-                            }
-                            runOnUiThread(() -> {
-                                if (!access.allowed()) return;
-                                showDailyBackupDialog(new AlertDialog.Builder(this)
-                                        .setTitle(R.string.knowledge_peer_preview_title)
-                                        .setMessage(getString(R.string.knowledge_peer_preview, preview.fingerprint,
-                                                preview.count, preview.head, preview.sha))
-                                        .setPositiveButton(android.R.string.ok, null));
-                            });
-                        } catch (Exception denied) { peerTransferFailure(access); }
-                    });
-                })
+                .setPositiveButton(R.string.knowledge_peer_compare, (d, w) ->
+                        reviewPeerBranch(root, scope, record, "", "", 0, -1, access))
                 .setNeutralButton(R.string.knowledge_peer_delete_branch, (d, w) -> {
                     if (!access.allowed()) return;
                     showDailyBackupDialog(new AlertDialog.Builder(this)
@@ -2555,6 +2538,95 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                 });
                             }));
                 }));
+    }
+
+    private void reviewPeerBranch(final File root, final String scope, final String record,
+            final String localSha, final String remoteSha, final int offset, final int detailSeq,
+            final KnowledgeWorkspaceOperations.Access access) {
+        if (!access.allowed()) return;
+        worker.submit(() -> {
+            try {
+                final JSONObject result;
+                synchronized (KnowledgeWorkspaceOperations.LOCK) {
+                    result = KnowledgeScopedPeerInbox.compare(this, root, scope, record, localSha,
+                            remoteSha, offset, detailSeq, access);
+                }
+                runOnUiThread(() -> {
+                    if (!access.allowed()) return;
+                    try { showPeerComparison(root, scope, record, result, offset, detailSeq, access); }
+                    catch (Exception denied) { peerTransferFailure(access); }
+                });
+            } catch (Exception denied) { peerTransferFailure(access); }
+        });
+    }
+
+    private int peerRelationLabel(final String relation) {
+        switch (relation) {
+            case "identical": return R.string.knowledge_peer_relation_identical;
+            case "local_prefix": return R.string.knowledge_peer_relation_local_prefix;
+            case "remote_prefix": return R.string.knowledge_peer_relation_remote_prefix;
+            case "diverged": return R.string.knowledge_peer_relation_diverged;
+            case "unrelated": return R.string.knowledge_peer_relation_unrelated;
+            default: throw new IllegalArgumentException("Unexpected peer relation");
+        }
+    }
+
+    private void showPeerComparison(final File root, final String scope, final String record,
+            final JSONObject result, final int offset, final int detailSeq,
+            final KnowledgeWorkspaceOperations.Access access) throws Exception {
+        if (!access.allowed()) return;
+        final String localSha = result.getString("local_sha256"), remoteSha = result.getString("remote_sha256");
+        if (detailSeq >= 0) {
+            final JSONObject event = result.getJSONObject("detail");
+            final TextView message = new TextView(this);
+            message.setPadding(24, 16, 24, 16);
+            message.setTextIsSelectable(true);
+            message.setText(getString(R.string.knowledge_peer_detail_warning) + "\n\n"
+                    + event.toString(2));
+            final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.addView(message);
+            showDailyBackupDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_peer_event_detail).setView(scroll)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.knowledge_peer_back_page, (d, w) ->
+                            reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, -1, access)));
+            return;
+        }
+        final String summary = getString(R.string.knowledge_peer_comparison_summary,
+                getString(peerRelationLabel(result.getString("relation"))),
+                result.getInt("common_events"), result.getInt("local_only"), result.getInt("remote_only"),
+                result.getInt("possible_conflict_events"))
+                + "\n" + getString(result.getBoolean("has_unclassified_operations")
+                ? R.string.knowledge_peer_unknown_operations : R.string.knowledge_peer_overlap_only)
+                + "\n\n" + getString(R.string.knowledge_peer_no_merge);
+        final JSONArray events = result.getJSONArray("events");
+        final android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(24, 16, 24, 8);
+        final TextView heading = new TextView(this);
+        heading.setText(summary);
+        content.addView(heading);
+        for (int i = 0; i < events.length(); i++) {
+            final JSONObject event = events.getJSONObject(i);
+            final int seq = event.getInt("seq");
+            final Button row = new Button(this);
+            row.setAllCaps(false);
+            row.setText(getString(R.string.knowledge_peer_event_row, seq, event.getString("operation"),
+                    getString(event.getBoolean("possible_conflict")
+                            ? R.string.knowledge_peer_possible_conflict : R.string.knowledge_peer_review_required)));
+            row.setOnClickListener(v -> reviewPeerBranch(root, scope, record, localSha, remoteSha, offset, seq, access));
+            content.addView(row);
+        }
+        final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(content);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_peer_compare).setView(scroll)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (offset > 0) dialog.setNeutralButton(R.string.knowledge_peer_back_page, (d, w) ->
+                reviewPeerBranch(root, scope, record, localSha, remoteSha, Math.max(0, offset - 40), -1, access));
+        if (result.getBoolean("has_more")) dialog.setPositiveButton(R.string.knowledge_peer_next_page, (d, w) ->
+                reviewPeerBranch(root, scope, record, localSha, remoteSha, offset + 40, -1, access));
+        showDailyBackupDialog(dialog);
     }
 
     private void peerTransferFailure(final KnowledgeWorkspaceOperations.Access access) {

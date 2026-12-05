@@ -154,8 +154,37 @@ final class KnowledgeScopedPeerInbox {
         } finally { temp.delete(); }
     }
 
+    interface AuthenticatedRead<T> {
+        T run(KnowledgePortableArchive.PeerPayload payload, KnowledgePeerTransport.Preview preview) throws Exception;
+    }
+
     static KnowledgePeerTransport.Preview open(Context context, File root, String scope, String name,
             KnowledgeWorkspaceOperations.Access access) throws Exception {
+        return readAuthenticated(context, root, scope, name, access, (payload, preview) -> preview);
+    }
+
+    static JSONObject compare(Context context, File root, String scope, String name,
+            String localSha, String remoteSha, int offset, int detailSeq,
+            KnowledgeWorkspaceOperations.Access access) throws Exception {
+        return readAuthenticated(context, root, scope, name, access, (payload, preview) -> {
+            if (!remoteSha.isEmpty() && !remoteSha.equals(preview.sha))
+                throw new IOException("Foreign branch changed since review");
+            KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
+            File workspace = KnowledgeWorkspaceRoute.inspect(context.getNoBackupFilesDir(), root).workspace;
+            File journal = new File(workspace, "data/formal/journal.jsonl");
+            if (!journal.equals(journal.getCanonicalFile()) || (journal.exists() && !journal.isFile()))
+                throw new IOException("Local journal path unavailable");
+            JSONObject result = KnowledgePythonBridge.peerJournalCompare(context, workspace.getAbsolutePath(),
+                    KnowledgePeerTransport.text(payload.journal), preview.sha, localSha, offset, detailSeq);
+            if (!preview.sha.equals(result.getString("remote_sha256")) || !result.getBoolean("read_only"))
+                throw new IOException("Unexpected peer comparison");
+            KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
+            return result;
+        });
+    }
+
+    private static <T> T readAuthenticated(Context context, File root, String scope, String name,
+            KnowledgeWorkspaceOperations.Access access, AuthenticatedRead<T> action) throws Exception {
         File file = record(scoped(context, root, scope, false, access), name);
         if (!file.isFile() || file.length() <= MAGIC.length + 12 + 16 || file.length() > MAX)
             throw new IOException("Peer record unavailable");
@@ -185,7 +214,8 @@ final class KnowledgeScopedPeerInbox {
                 String[] commits = commitments(context, payload.journal, preview, access);
                 if (!name.equals(recordName(preview.fingerprint, commits[commits.length - 1])))
                     throw new IOException("Peer record identity mismatch");
-                return preview;
+                KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
+                return action.run(payload, preview);
             }
         } finally { Arrays.fill(plain, (byte) 0); }
     }
