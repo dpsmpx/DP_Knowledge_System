@@ -537,3 +537,10 @@ New journal op requires an updated core to read such receipts; older
 clients may reject them. Source-verified acceptance of assertions and
 other operation translations remain open; no automatic DAG replay.
 CI pending, physical device NOT RUN, no main merge or release.
+
+### Manual peer review CI correction — 05.12.2026
+HEAD 41ffeac: Android 47545205295 compiler failure (stray quote in label
+preview); Python 47545205306 test module import failure under root
+unittest discovery (833 tests, 1 loader error). Correct both in one
+commit; no assertions or workflows disabled. Recheck CI before extending
+source-verified adoption. Device NOT RUN.

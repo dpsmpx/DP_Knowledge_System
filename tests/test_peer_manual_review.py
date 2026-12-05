@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from test_peer_comparison import event, content, sha
+from tests.test_peer_comparison import event, content, sha
 from ksys_android_bridge import peer_journal_compare, record_peer_review
 from ksys.store.workspace import Workspace
 from ksys.store.journal import Journal

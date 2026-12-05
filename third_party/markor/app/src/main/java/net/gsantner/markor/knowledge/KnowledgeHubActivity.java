@@ -2584,7 +2584,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             final String reviewed = event.optString("review_state", "");
             final String labelSummary = event.optBoolean("can_adopt_label")
                     ? "\n\n" + getString(R.string.knowledge_peer_label_values,
-                        event.optString("label_key"), event.isNull("local_label") ? getString(R.string.knowledge_peer_no_label")
+                        event.optString("label_key"), event.isNull("local_label") ? getString(R.string.knowledge_peer_no_label)
                                 : event.getString("local_label"), event.getString("incoming_label")) : "";
             message.setText(getString(R.string.knowledge_peer_detail_warning) + "\n\n"
                     + event.getString("event_json") + labelSummary + "\n\n"
