@@ -601,3 +601,16 @@ verification does not transfer confidence or registered policy.
 Only one ref update and one normal CI pair. CI pending, device NOT RUN.
 Next: integration acceptance, unsupported-operation inventory and
 scope/device migration verification. No main merge or release.
+
+### BACKUP-SCOPE-01d integration and operation inventory — 05.12.2026
+HEAD 22db1dc: Python 47550369678 SUCCESS; Android 47550369760 failed
+compilation (missing JSONException import). One grouped delivery:
+correct import; new direct alias adoption; no overwrite/chain/cycle;
+current remote alias revision gate; explicit alias preview and consent;
+classify every operation as potential adoption or review-only; branch
+operation counters; refuse mismatched verdict/operation; shared canonical
+prefix helper; replay receipt shape and operation checks; replay local
+and common causal prefix checks; installation-wide inbox key recreation
+guard; synthetic round-trip/alias/receipt/scope tests; physical test
+matrix. CI pending. Physical integration NOT RUN. No automatic replay,
+foreign policy/schema or source annotations activation. No main merge.

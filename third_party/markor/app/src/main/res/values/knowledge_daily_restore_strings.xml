@@ -92,4 +92,10 @@
     <string name="knowledge_peer_structure_warning">Approve the displayed complete formal statements and retirement of the old records? This is a new human decision, not verification of the original foreign wording. Derived knowledge may change.</string>
     <string name="knowledge_peer_review_counts">Not reviewed: %1$d · Deferred: %2$d · Completed: %3$d</string>
     <string name="knowledge_peer_detail_truncated">Raw event preview is truncated; only complete validated proposals can be adopted.</string>
+    <string name="knowledge_peer_adopt_alias">Adopt new alias</string>
+    <string name="knowledge_peer_alias_values">New alias: %1$s → %2$s</string>
+    <string name="knowledge_peer_alias_blocked">Alias unavailable: existing mapping, redirect or superseded decision.</string>
+    <string name="knowledge_peer_alias_warning">Create the displayed local alias? It may change future entity resolution. Existing statements are not rewritten.</string>
+    <string name="knowledge_peer_review_only">Review only: this operation is not eligible for direct adoption. Use a separate local workflow if needed.</string>
+    <string name="knowledge_peer_operation_counts">Potential adoption: %1$d · Review only: %2$d</string>
 </resources>

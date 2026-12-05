@@ -92,4 +92,10 @@
     <string name="knowledge_peer_structure_warning">Подтвердить показанные формальные утверждения и отзыв старых записей? Это новое решение человека, а не проверка исходных чужих формулировок. Производные знания могут измениться.</string>
     <string name="knowledge_peer_review_counts">Не рассмотрено: %1$d · Отложено: %2$d · Завершено: %3$d</string>
     <string name="knowledge_peer_detail_truncated">Исходное событие показано частично; принять можно только полностью проверенное предложение.</string>
+    <string name="knowledge_peer_adopt_alias">Принять новый алиас</string>
+    <string name="knowledge_peer_alias_values">Новый алиас: %1$s → %2$s</string>
+    <string name="knowledge_peer_alias_blocked">Алиас недоступен: существующая привязка, перенаправление или устаревшее решение.</string>
+    <string name="knowledge_peer_alias_warning">Создать показанный локальный алиас? Это может изменить будущее разрешение сущностей. Существующие утверждения не переписываются.</string>
+    <string name="knowledge_peer_review_only">Только рассмотрение: прямое принятие этой операции недоступно. При необходимости используйте отдельное локальное действие.</string>
+    <string name="knowledge_peer_operation_counts">Потенциальное принятие: %1$d · Только рассмотрение: %2$d</string>
 </resources>

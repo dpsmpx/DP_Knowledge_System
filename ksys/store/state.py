@@ -144,6 +144,16 @@ class KnowledgeState:
     def apply(self, e: Entry) -> Change:
         ch = Change(e)
         d = e.data
+        if e.op == "peer_review" or "peer_review" in d:
+            from .peer_review import event_receipt
+            try:
+                event_receipt(e.op, d)
+            except (TypeError, ValueError, KeyError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid peer review receipt", location=e.id))
+                self.head = e.id
+                self.entries.append(e)
+                return ch
         if e.op == "accept":
             node = node_from_dict(d["node"])
             if node.id in self.rejected and not d.get("override_rejection"):
@@ -273,15 +283,8 @@ class KnowledgeState:
             # alias identity, authoritative facts or inference engines.
             pass
         elif e.op == "peer_review":
-            # A causal review receipt is history, not knowledge or a policy grant.
-            from .peer_review import validate_receipt
-            try:
-                validate_receipt(d)
-                if d["verdict"].startswith("adopt_"):
-                    raise ValueError("Adoption requires an explicit local knowledge event")
-            except (TypeError, ValueError, KeyError):
-                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
-                                                   "invalid peer review receipt", location=e.id))
+            # Validated above; audit history never changes knowledge.
+            pass
         elif e.op in ("policy_grant", "policy_revoke"):
             try:
                 replacement = transition(self.review_policies, e.op, d, e.actor, e.id)

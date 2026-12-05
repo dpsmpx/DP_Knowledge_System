@@ -341,3 +341,15 @@ No imported policies, confidence or arbitrary structural metadata.
 Conservative conflict handling may reject a correction that would
 otherwise remove an opposing support. Review counters describe the
 whole foreign-only branch; raw detail truncation is disclosed.
+
+### Operation inventory and causal replay acceptance
+Direct new aliases require absent local alias, no redirected canonical
+key or local aliases pointing to the new alias, and the same latest
+remote alias decision. Explicit review changes only future resolution.
+Review-only operations: bind, resolve, unalias, schema, policy grant/revoke,
+source lineage/assessment and version annotations, reject/defer and peer
+receipts. No authority copied. Branch counts classify operation types,
+not eligibility, which is checked on detail. Portable replay validates
+receipt shape, operation and canonical local/common prefix anchors;
+byte SHA is historical and not compared after equivalent serialization.
+Inbox key creation is disallowed if ciphertext exists in any local scope.

@@ -15,7 +15,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import org.json.JSONObject;
 
-/** Scoped adaptation of #74's encrypted inbox. No authoritative journal mutations. */
+/** Scoped encrypted inbox; only explicit authenticated review delegates journal writes. */
 final class KnowledgeScopedPeerInbox {
     static final String DIRECTORY = "knowledge_scoped_peer_v1";
     private static final String ALIAS = "dpks_scoped_peer_inbox_aes256_v1";
@@ -56,6 +56,27 @@ final class KnowledgeScopedPeerInbox {
         File file = new File(dir, name);
         if (!file.equals(file.getCanonicalFile())) throw new IOException("Redirected peer record");
         return file;
+    }
+
+    static boolean hasStoredRecords(File base) throws IOException {
+        if (!base.exists()) return false;
+        if (!base.equals(base.getCanonicalFile()) || !base.isDirectory())
+            throw new IOException("Peer inbox root unavailable");
+        File[] scopes = base.listFiles();
+        if (scopes == null) throw new IOException("Peer inbox inventory unavailable");
+        for (File scope : scopes) {
+            if (!scope.getName().matches("[0-9a-f]{64}_(SCOPED|LEGACY_BOUND)")) continue;
+            if (!scope.equals(scope.getCanonicalFile()) || !scope.isDirectory())
+                throw new IOException("Peer scope unavailable");
+            File[] files = scope.listFiles();
+            if (files == null) throw new IOException("Peer scope inventory unavailable");
+            for (File file : files) if (file.getName().matches(NAME)) {
+                if (!file.equals(file.getCanonicalFile()) || !file.isFile())
+                    throw new IOException("Peer record unavailable");
+                return true;
+            }
+        }
+        return false;
     }
 
     private static SecretKey key(boolean create) throws Exception {
@@ -135,7 +156,7 @@ final class KnowledgeScopedPeerInbox {
         }
         byte[] plain = bytes.toByteArray(), sealed;
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, key(records.length == 0));
+        cipher.init(Cipher.ENCRYPT_MODE, key(!hasStoredRecords(base(context, false))));
         cipher.updateAAD(aad(scope, name));
         byte[] iv = cipher.getIV();
         if (iv == null || iv.length != 12) throw new IOException("Invalid peer nonce");

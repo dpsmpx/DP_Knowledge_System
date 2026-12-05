@@ -3155,7 +3155,8 @@ def peer_journal_commitments(content: str, expected_sha256: str) -> str:
     fields used by the authoritative event validator are included. No storage.
     """
     info = json.loads(portable_journal_validate(content, expected_sha256))
-    running = hashlib.sha256(b"DPKS-PEER-HISTORY-V1\n")
+    from ksys.store.peer_review import history_hasher, extend_history
+    running = history_hasher()
     commitments = []
     for line in content.split("\n"):
         if not line.strip():
@@ -3163,13 +3164,7 @@ def peer_journal_commitments(content: str, expected_sha256: str) -> str:
         if len(commitments) >= 100_000:
             raise ValueError("Peer history commitment limit")
         event = json.loads(line)
-        semantic = {field: event[field] for field in
-                    ("seq", "id", "prev", "ts", "actor", "op", "data")}
-        semantic["note"] = event.get("note")
-        canonical = canonical_json(semantic).encode("utf-8")
-        running.update(len(canonical).to_bytes(8, "big"))
-        running.update(canonical)
-        commitments.append(running.hexdigest())
+        commitments.append(extend_history(running, event))
     if len(commitments) != info["count"]:
         raise ValueError("Peer history inventory differs")
     return json.dumps(dict(info, commitments=commitments), sort_keys=True)

@@ -109,3 +109,26 @@ ROADMAP-UI-R8 is explicitly SKIP. No additional buttons, network,
 user-data modifications, real weight loading or automated SAF permissions.
 Report total may increase; do not compare totals to older prereleases as
 if the test set were identical. Device results not yet collected.
+
+### BACKUP-SCOPE-01d physical two-device acceptance (NOT RUN)
+Use disposable synthetic notebooks A/B only, not the personal vault.
+Record each case PASS/FAIL/SKIP with app version and Android API:
+1. Pair A across two installations, verify code in person; B remains unpaired.
+2. Reject a wrong code and revoked signer; re-pair invalidates open approval.
+3. Export encrypted signed journal; cancel SAF/password and verify no write.
+4. Wrong password, altered ciphertext or unrelated signer is rejected.
+5. Receive current branch, compare without activating any event.
+6. Re-receive equivalent branch, reject observed ancestor after deletion.
+7. Compare identical, prefix, divergent and unrelated histories.
+8. Defer then reject; repeat is idempotent and terminal.
+9. Adopt a label, direct alias and verified single statement; check local history.
+10. Change source note before commit; refuse stale statement/batch.
+11. Adopt retraction/revision/split/merge only from matching shared revision.
+12. Verify review-only events never activate remote policy or schema.
+13. Switch notebook/lock/leave activity during approval; no stale commit.
+14. Confirm inbox/trust/key/ledger excluded from portable migration; new
+    installation must explicitly re-pair; existing journal receipts remain.
+15. Export the resulting journal and validate on a second disposable scope.
+No personal contents, passwords, fingerprints or paths in the report.
+No device results collected; automated synthetic regressions are not
+a substitute for Android Keystore/SAF and multi-device verification.
