@@ -696,3 +696,15 @@ fragment counts, source-rechecked next passage after manual checkpoint
 from shelf or reader, no new persisted data or automatic read marks.
 New RU/EN and JVM/static tests, CI pending; device NOT RUN. DPLearn
 bridge unchanged, no main merge or release.
+
+### B-003 active recall from verified bookmarks — 05.12.2026
+HEAD 79ddcbc: Python 47556912830 / Android 47556912842 SUCCESS.
+Add independent offline reading study session to existing reader tools:
+freshly verify bookmarks and original; user selects 1–8 exact indexed
+fragments; metadata-only prompt, reveal literal source only on request
+with fresh hash/extraction/locator and bookmark recheck; skip, recalled,
+review-again outcomes, final transient count summary. No persisted grade,
+reading checkpoint, journal, DPLearn state, model or network access.
+Dialogs reuse existing lifecycle dismissal and session guard. RU/EN,
+pure JVM transition/source tests and static privacy contract. CI pending,
+physical device NOT RUN. R8 emulator dispatch still manual. B-004 unchanged.

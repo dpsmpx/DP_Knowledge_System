@@ -154,3 +154,13 @@ refuses navigation, existing last-opened behavior remains independent.
 Background/lock while verification runs must dismiss or suppress the
 dialog; confirm no notes, journal, learning state or manual marker
 changes. Check RU/EN, 200% font and TalkBack on device.
+
+### B-003 active recall acceptance (NOT RUN)
+Create 9 synthetic bookmarks, including repeated identical passages,
+stale and unavailable references. Choose 1–8 distinct valid positions;
+confirm empty/oversize selection refused, no quote text in prompt,
+skip without reveal, literal reveal after hash and locator verification,
+self-assessment totals, changed original/removed bookmark refusal,
+Back/background/lock invalidation, no changes to manual progress,
+bookmarks, notes or authoritative journal. No persisted grades and no
+DPLearn integration. Test RU/EN and accessibility on physical device.

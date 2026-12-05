@@ -1296,4 +1296,18 @@
     <string name="knowledge_book_progress_pages">Pages…</string>
     <string name="knowledge_book_progress_open">Open book</string>
     <string name="knowledge_book_progress_continue">Continue after manual checkpoint</string>
+    <string name="knowledge_book_recall_title">Recall from bookmarks</string>
+    <string name="knowledge_book_recall_checking">Verifying the original and selected bookmarks…</string>
+    <string name="knowledge_book_recall_empty">No verified bookmarks available for recall.</string>
+    <string name="knowledge_book_recall_select">Select 1–8 fragments to recall</string>
+    <string name="knowledge_book_recall_start">Start</string>
+    <string name="knowledge_book_recall_prompt">Fragment %1$d of %2$d\n%3$s · %4$s %5$d · position %6$d\n\nRecall the main idea and supporting details in your own words before revealing the source.</string>
+    <string name="knowledge_book_recall_skip">Skip</string>
+    <string name="knowledge_book_recall_reveal">Reveal source</string>
+    <string name="knowledge_book_recall_source">Verified source</string>
+    <string name="knowledge_book_recall_self_assess">Compare your recollection with the original. This is your own assessment, not an automatic grade.</string>
+    <string name="knowledge_book_recall_again">Review again</string>
+    <string name="knowledge_book_recall_ok">Recalled</string>
+    <string name="knowledge_book_recall_summary">Session complete</string>
+    <string name="knowledge_book_recall_counts">Recalled: %1$d · Review again: %2$d · Skipped: %3$d · Total: %4$d\n\nTemporary self-assessment only. No mastery, reading checkpoint or journal changes. Results are not saved.</string>
 </resources>

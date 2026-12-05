@@ -48,3 +48,23 @@ class SequentialReaderTests(unittest.TestCase):
                 ROOT / "res" / folder / "knowledge_strings.xml").getroot()}
             self.assertTrue({"knowledge_book_progress_overview", "knowledge_book_progress_continue",
                              "knowledge_book_progress_explanation"} <= names)
+
+    def test_book_recall_is_transient_and_source_verified(self):
+        ui = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        helper = (JAVA / "KnowledgeBookRecall.java").read_text()
+        block = ui.split("private void startBookRecall()", 1)[1].split("private void showBookmarks()", 1)[0]
+        for marker in ("KnowledgeBookBookmarks.resolve", "KnowledgeBookReader.extract",
+                       "store.verify(book)", "card.resolve", "run.skip()", "run.assess(true)",
+                       "run.assess(false)", "session == readerSession", "showLibraryQuestionDialog"):
+            self.assertIn(marker, block)
+        for forbidden in ("KnowledgePythonBridge", "rememberOpenedPassage", "confirmMarkReadThrough",
+                          "getSharedPreferences", "KnowledgeBookQuoteTransfer"):
+            self.assertNotIn(forbidden, block)
+        self.assertIn("KnowledgeBookNoteLink.findVerifiedPassage", helper)
+        self.assertIn("MAX_CARDS = 8", helper)
+        self.assertNotIn("Context", helper)
+        for folder in ("values", "values-ru"):
+            names = {node.get("name") for node in ET.parse(
+                ROOT / "res" / folder / "knowledge_strings.xml").getroot()}
+            self.assertTrue({"knowledge_book_recall_title", "knowledge_book_recall_prompt",
+                             "knowledge_book_recall_counts"} <= names)

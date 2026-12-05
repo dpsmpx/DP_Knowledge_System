@@ -618,6 +618,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             addAction(menu, "Метки страниц EPUB · перейти", this::showEpubPages);
         }
         addAction(menu, "Закладки этой книги", this::showBookmarks);
+        addAction(menu, getString(R.string.knowledge_book_recall_title), this::startBookRecall);
         addAction(menu, "Прогресс чтения…", this::showReadThroughActions);
         final String checkpoint = progressCheckpoint(selected);
         final KnowledgeBookReadThrough.Checked marked = savedReadThrough(selected, extracted);
@@ -1530,6 +1531,112 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     .edit().putStringSet(key, new HashSet<>(changed.references)).apply();
             collectionStatus.setText((changed.removed ? "Закладка удалена" : "Закладка добавлена")
                     + " · " + book.title + ". Откройте книгу и её «Закладки» для перехода.");
+        });
+    }
+
+    /** A disposable recall session uses only user-selected, verified bookmarks. */
+    private void startBookRecall() {
+        if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final int session = readerSession;
+        execute(getString(R.string.knowledge_book_recall_checking), () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
+            final KnowledgeBookBookmarks.Checked checked =
+                    KnowledgeBookBookmarks.resolve(book.file.getName(), fresh, savedBookmarks(book));
+            store.verify(book);
+            return KnowledgeBookRecall.candidates(book.file.getName(), fresh, checked);
+        }, candidates -> {
+            if (!recallCurrent(book, session)) return;
+            if (candidates.isEmpty()) {
+                visibleResultStatus(getString(R.string.knowledge_book_recall_empty));
+                return;
+            }
+            final String[] labels = new String[candidates.size()];
+            final boolean[] chosen = new boolean[candidates.size()];
+            for (int i = 0; i < labels.length; i++) {
+                final KnowledgeBookRecall.Card card = candidates.get(i);
+                labels[i] = card.section + " · " + card.unit + " " + card.number
+                        + " · #" + (card.index + 1);
+            }
+            showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_recall_select)
+                    .setMultiChoiceItems(labels, chosen, (d, w, checked) -> chosen[w] = checked)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.knowledge_book_recall_start, (d, w) -> {
+                        if (!recallCurrent(book, session)) return;
+                        final List<Integer> positions = new ArrayList<>();
+                        for (int i = 0; i < chosen.length; i++) if (chosen[i]) positions.add(i);
+                        try {
+                            final KnowledgeBookRecall run = KnowledgeBookRecall.start(candidates, positions);
+                            showRecallPrompt(book, session, run);
+                        } catch (IOException invalid) {
+                            visibleResultStatus(getString(R.string.knowledge_book_recall_select));
+                        }
+                    }).create());
+        });
+    }
+
+    private boolean recallCurrent(final KnowledgeBookStore.Book book, final int session) {
+        return !busy && readerForeground && session == readerSession && !isAppAccessLocked()
+                && selected != null && selected.file.getName().equals(book.file.getName())
+                && reader.getVisibility() == View.VISIBLE;
+    }
+
+    private void showRecallPrompt(final KnowledgeBookStore.Book book, final int session,
+            final KnowledgeBookRecall run) {
+        if (!recallCurrent(book, session)) return;
+        if (run.finished()) {
+            showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_recall_summary)
+                    .setMessage(getString(R.string.knowledge_book_recall_counts,
+                            run.recalled(), run.reviewAgain(), run.skipped(), run.total()))
+                    .setPositiveButton(android.R.string.ok, null).create());
+            return;
+        }
+        final KnowledgeBookRecall.Card card = run.current();
+        final String prompt = getString(R.string.knowledge_book_recall_prompt,
+                run.completed() + 1, run.total(), card.section, card.unit, card.number, card.index + 1);
+        showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_recall_title)
+                .setMessage(prompt)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_book_recall_skip, (d, w) -> {
+                    if (recallCurrent(book, session)) showRecallPrompt(book, session,
+                            run.skip());
+                })
+                .setPositiveButton(R.string.knowledge_book_recall_reveal, (d, w) ->
+                        revealRecallSource(book, session, run)).create());
+    }
+
+    private void revealRecallSource(final KnowledgeBookStore.Book book, final int session,
+            final KnowledgeBookRecall run) {
+        if (!recallCurrent(book, session) || run.finished()) return;
+        execute(getString(R.string.knowledge_book_recall_checking), () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
+            final KnowledgeBookRecall.Card card = run.current();
+            final KnowledgeBookBookmarks.Checked checked = KnowledgeBookBookmarks.resolve(
+                    book.file.getName(), fresh, savedBookmarks(book));
+            if (!checked.passageIndices.contains(card.index))
+                throw new IOException("Recall bookmark no longer available");
+            final KnowledgeBookText.Passage quote = card.resolve(book.file.getName(), fresh);
+            store.verify(book);
+            return quote.text;
+        }, quote -> {
+            if (!recallCurrent(book, session)) return;
+            showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_recall_source)
+                    .setMessage(quote + "\n\n" + getString(R.string.knowledge_book_recall_self_assess))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setNeutralButton(R.string.knowledge_book_recall_again, (d, w) -> {
+                        if (recallCurrent(book, session)) showRecallPrompt(book, session,
+                                run.assess(false));
+                    })
+                    .setPositiveButton(R.string.knowledge_book_recall_ok, (d, w) -> {
+                        if (recallCurrent(book, session)) showRecallPrompt(book, session,
+                                run.assess(true));
+                    }).create());
         });
     }
 
