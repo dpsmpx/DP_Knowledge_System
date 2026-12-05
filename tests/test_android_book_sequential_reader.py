@@ -29,3 +29,22 @@ class SequentialReaderTests(unittest.TestCase):
                 ROOT / "res" / folder / "knowledge_strings.xml").getroot()}
             self.assertTrue({"knowledge_book_read_position", "knowledge_book_read_previous",
                              "knowledge_book_read_next", "knowledge_book_read_actions"} <= names)
+
+    def test_collection_progress_is_bounded_and_read_only(self):
+        ui = (JAVA / "KnowledgeBooksActivity.java").read_text()
+        helper = (JAVA / "KnowledgeBookProgressOverview.java").read_text()
+        self.assertIn("showProgressPage(false, 0)", ui)
+        self.assertIn("KnowledgeBookProgressOverview.PAGE_SIZE", ui)
+        self.assertIn("openAfterCheckpoint(row.book, row.checkpoint)", ui)
+        self.assertIn("checkpoint.equals(progressCheckpoint(book))", ui)
+        self.assertIn("showLibraryQuestionDialog(dialog)", ui)
+        self.assertIn("session != readerSession", ui)
+        self.assertIn("store.verify(book)", helper)
+        self.assertIn("KnowledgeBookReadThrough.resolve", helper)
+        self.assertNotIn("KnowledgePythonBridge", helper)
+        self.assertNotIn("SharedPreferences", helper)
+        for folder in ("values", "values-ru"):
+            names = {node.get("name") for node in ET.parse(
+                ROOT / "res" / folder / "knowledge_strings.xml").getroot()}
+            self.assertTrue({"knowledge_book_progress_overview", "knowledge_book_progress_continue",
+                             "knowledge_book_progress_explanation"} <= names)

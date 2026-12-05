@@ -143,3 +143,14 @@ PEER-DEVICE-R8 remains SKIP: actual Keystore, SAF, pairing, revocation,
 two-device transfer and scheduled background execution require manual QA.
 New reports therefore contain more named tests; do not compare totals
 without checking version. Physical acceptance NOT RUN.
+
+### B-003 reading overview acceptance (NOT RUN)
+Use 9+ synthetic imported books: no marker, partial, last fragment,
+malformed marker, changed source and identical titles. Verify page
+boundaries, filter includes stale saved markers, no extraction of
+unmarked books, exact verified fragment counts, next fragment after
+manual checkpoint, completed book does not offer next, stale checkpoint
+refuses navigation, existing last-opened behavior remains independent.
+Background/lock while verification runs must dismiss or suppress the
+dialog; confirm no notes, journal, learning state or manual marker
+changes. Check RU/EN, 200% font and TalkBack on device.

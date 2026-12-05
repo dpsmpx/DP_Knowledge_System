@@ -1280,4 +1280,20 @@
     <string name="knowledge_daily_archive_export_confirm">Выберите место вне приложения. Архив останется зашифрованным; сохраните исходный пароль. Провайдер может быть локальным или облачным. При ошибке может остаться неполный документ; локальная копия не удаляется.</string>
     <string name="knowledge_daily_archive_exported">Зашифрованная копия экспортирована и проверена повторным чтением.</string>
     <string name="knowledge_daily_archive_failed">Архив недоступен или перенос не завершён. Не используйте неполный внешний документ.</string>
+    <string name="knowledge_book_shelf_tools">Инструменты библиотеки…</string>
+    <string name="knowledge_book_formats">Форматы и защита данных</string>
+    <string name="knowledge_book_progress_overview">Обзор прогресса чтения</string>
+    <string name="knowledge_book_progress_checking">Проверяю оригиналы книг и ручные отметки…</string>
+    <string name="knowledge_book_progress_complete">Все извлечённые фрагменты отмечены: %1$d/%2$d</string>
+    <string name="knowledge_book_progress_partial">Отмечено вручную: %1$d/%2$d фрагментов</string>
+    <string name="knowledge_book_progress_stale">Сохранённая отметка недействительна или устарела</string>
+    <string name="knowledge_book_progress_unavailable">Оригинал или извлечённый текст недоступен</string>
+    <string name="knowledge_book_progress_unmarked">Нет ручной отметки</string>
+    <string name="knowledge_book_progress_page">%1$s · %2$d–%3$d из %4$d · библиотека: %5$d</string>
+    <string name="knowledge_book_progress_marked_filter">С сохранёнными отметками</string>
+    <string name="knowledge_book_progress_all_filter">Все книги</string>
+    <string name="knowledge_book_progress_explanation">Проверяются сохранённые отметки только на этой странице. Отсутствие отметки не означает, что книга не прочитана. Фрагменты — не печатные страницы и не освоенные знания.</string>
+    <string name="knowledge_book_progress_pages">Страницы…</string>
+    <string name="knowledge_book_progress_open">Открыть книгу</string>
+    <string name="knowledge_book_progress_continue">Продолжить после ручной отметки</string>
 </resources>

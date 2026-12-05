@@ -682,3 +682,17 @@ failure. Existing matrix remains manual, sequential, no extra workflow.
 New ordinary CI pending; dispatch emulator matrix only after green CI.
 API24 boot, real ARM hardware, real model weights and signed release
 remain separate gates. Device NOT RUN, no main merge or release.
+
+### R8 checkpoint and independent B-003 reading overview — 05.12.2026
+HEAD 3de8472: Python 47556223726 / Android 47556223673 SUCCESS.
+Instrumentation APK compiled; manual emulator dispatch is not exposed
+by the current GitHub connector. Preserve manual sequential matrix;
+no automatic trigger or replacement of physical gate. Native matrix
+NOT RUN. While awaiting explicit execution, advance independent B-003:
+shelf tools consolidate formats and reading overview, 8-book pages,
+all/saved-marker filters, verify only marked originals on displayed
+page, distinguish absent/stale/unavailable/partial/complete, exact
+fragment counts, source-rechecked next passage after manual checkpoint
+from shelf or reader, no new persisted data or automatic read marks.
+New RU/EN and JVM/static tests, CI pending; device NOT RUN. DPLearn
+bridge unchanged, no main merge or release.

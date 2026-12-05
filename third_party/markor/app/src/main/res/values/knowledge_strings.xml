@@ -1280,4 +1280,20 @@
     <string name="knowledge_daily_archive_export_confirm">Choose a destination outside the application. The archive stays encrypted; keep its original password. The provider may be local or cloud storage. A failed transfer can leave an incomplete document; no local copy will be removed.</string>
     <string name="knowledge_daily_archive_exported">Encrypted copy exported and read back successfully.</string>
     <string name="knowledge_daily_archive_failed">Archive unavailable or transfer incomplete. Do not rely on an incomplete external document.</string>
+    <string name="knowledge_book_shelf_tools">Library tools…</string>
+    <string name="knowledge_book_formats">Formats and data protection</string>
+    <string name="knowledge_book_progress_overview">Reading progress overview</string>
+    <string name="knowledge_book_progress_checking">Checking original books and manual checkpoints…</string>
+    <string name="knowledge_book_progress_complete">All extracted fragments marked: %1$d/%2$d</string>
+    <string name="knowledge_book_progress_partial">Marked manually: %1$d/%2$d fragments</string>
+    <string name="knowledge_book_progress_stale">Saved checkpoint is invalid or outdated</string>
+    <string name="knowledge_book_progress_unavailable">Original or extraction unavailable</string>
+    <string name="knowledge_book_progress_unmarked">No manual checkpoint</string>
+    <string name="knowledge_book_progress_page">%1$s · %2$d–%3$d of %4$d · library: %5$d</string>
+    <string name="knowledge_book_progress_marked_filter">With saved checkpoints</string>
+    <string name="knowledge_book_progress_all_filter">All books</string>
+    <string name="knowledge_book_progress_explanation">Only saved checkpoints on this page are verified. No checkpoint is not proof of unread content. Fragments are not printed pages or mastered knowledge.</string>
+    <string name="knowledge_book_progress_pages">Pages…</string>
+    <string name="knowledge_book_progress_open">Open book</string>
+    <string name="knowledge_book_progress_continue">Continue after manual checkpoint</string>
 </resources>
