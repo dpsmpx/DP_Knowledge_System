@@ -169,3 +169,33 @@ activation in the integration branch. Existing PR #74 is retained; no
 duplicate backup implementation or unreviewed merge. These gates are
 release blockers for the affected functionality, not a reason to postpone
 independent books/UI work. DATA-05, BACKUP-22, SYNC-40 remain open.
+
+### BACKUP-SCOPE-01a implementation checkpoint (05.12.2026)
+
+The current candidate now contains the existing #74 DPKSB002 encryption
+and DPKSZIP1 manifest codecs. Wire compatibility is retained, no new
+format or cryptographic parameters. KnowledgeBackupScope encodes
+v1:<root digest>:<SCOPED or LEGACY_BOUND>:<random grant generation>.
+It is not a secret or standalone authorization. Every capture must match
+the live persisted grant, selected root, epoch, enabled/access guard and
+route. An explicitly bound legacy route is supported only through the
+canonical owner contract, never a global-path fallback.
+
+KnowledgeScopedBackupSnapshot is worker-only and holds the shared monitor
+through capture. It validates a nonempty authoritative journal with the
+Python replay bridge, uses its exact SHA, encrypts into private cache,
+decrypts and verifies manifest, compares all current source hashes and
+membership to archive, checks the exact journal again and revalidates
+scope. Decrypted staging is removed before successful return. Existing
+workspace with absent/empty journal refuses; fresh nonexistent workspace
+may be notes-only. No settings values, secrets, peer proof or high-water
+are exported in this stage. Only minimal safe-v2 metadata is included.
+
+This is not a transactional filesystem snapshot against external writers:
+files can change after their last read. Shared monitor blocks coordinated
+app writes/selection changes during capture, not arbitrary filesystem I/O.
+Private decrypted staging has crash/cleanup exposure; no durable output
+publication or scheduler enabled. Subsequent stage must define staging
+cleanup, resource/space limits, grant persistence and app-lock/background
+semantics, scope-keyed retention and authenticated SAF readback. #74
+remains open; restore compatibility/peer integration and device QA open.

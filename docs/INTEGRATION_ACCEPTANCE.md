@@ -105,3 +105,12 @@ Current changes extend the same unified QA button; do not auto-run real
 weights, provider calls, SAF, actual user journal writes or synchronization.
 All four added synthetic checks produce count-only diagnostics and clean
 their own fresh cache fixtures. A PASS is not a manual UI or release PASS.
+
+### BACKUP-SCOPE-01a progress
+
+DPKSB002/DPKSZIP1 codecs ported from #74 without changing wire format.
+Scoped identity and verified private capture implemented; no fallback to
+unbound legacy, no actual scheduler or persistent authorization yet.
+Automated code tests pending. Physical capture, background consent,
+publication/retention, clean restore, SAF and peer sync remain open.
+Do not mark BACKUP-SCOPE-01 resolved or count this as an enabled daily backup.

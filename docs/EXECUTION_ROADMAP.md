@@ -321,3 +321,22 @@ CI pending; device NOT RUN. R8 remains open: run exact-candidate ONNX
 matrix and signed APK/device gates, audit license/NOTICE, reconcile
 #74 or obtain explicit scope deferral, then owner decides integration.
 Do not promote main or release based on this code-only checkpoint.
+
+### R8 / BACKUP-SCOPE-01a — scoped encrypted capture — 05.12.2026
+
+R8 QA HEAD 7af8f7b: Python 47532929005 / Android 47532929035 SUCCESS.
+Port DPKSB002 cipher and DPKSZIP1 ZIP codec from #74 at 1a183a5b,
+preserving wire formats and six codec regressions (restore test remains
+with the original unported restore coordinator). Add generation-bearing
+opt-in identity for one root digest and route, exact live-grant and
+selection checks under shared workspace monitor. Add private capture
+entry point with actual Python journal replay/SHA verification and
+readback of encrypted archive, manifest, current source hashes and
+inventory; reject absent journal for an existing workspace rather than
+silently omit. Fresh nonexistent workspace can be notes-only. Minimal
+safe v2 metadata only, no secrets, peer proof or high-water. No scheduler,
+storage publication, restore activation or SAF/network wiring yet.
+JVM integration tests inject a synthetic journal seal, not a replay claim.
+New CI pending; device NOT RUN. Next BACKUP-SCOPE-01b/c: actual opt-in
+settings, durable revocation and scope-separated retention/publication
+with foreground/background lock policy; then adapt restore and peer routes.
