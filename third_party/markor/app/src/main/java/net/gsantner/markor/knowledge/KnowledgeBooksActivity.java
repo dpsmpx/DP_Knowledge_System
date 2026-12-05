@@ -1537,33 +1537,38 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     /** A disposable recall session uses user-selected, verified source fragments. */
     private void startBookRecall() {
         if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null) return;
-        if (questionMode || !activePassageQuery.isEmpty()) {
-            startBookRecall(false);
-            return;
-        }
         final KnowledgeBookStore.Book book = selected;
         final int session = readerSession;
+        final boolean ranked = questionMode || !activePassageQuery.isEmpty();
+        final int sourceLabel = questionMode ? R.string.knowledge_book_recall_question_results
+                : ranked ? R.string.knowledge_book_recall_search_results : R.string.knowledge_book_recall_page;
         showLibraryQuestionDialog(new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_book_recall_title)
                 .setItems(new String[]{getString(R.string.knowledge_book_recall_bookmarks),
-                        getString(R.string.knowledge_book_recall_page)}, (d, w) -> {
+                        getString(sourceLabel)}, (d, w) -> {
                     if (recallCurrent(book, session)) startBookRecall(w == 1);
                 }).setNegativeButton(android.R.string.cancel, null).create());
     }
 
     private void startBookRecall(final boolean fromPage) {
-        if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null
-                || (fromPage && (questionMode || !activePassageQuery.isEmpty()))) return;
+        if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null) return;
         final KnowledgeBookStore.Book book = selected;
         final int session = readerSession;
         final KnowledgeBookText.Result shown = extracted;
         final int page = passagePageIndex;
         final int start = page * PASSAGE_PAGE_SIZE;
+        final boolean rankedQuestion = questionMode;
+        final String phrase = rankedQuestion ? activeEvidenceQuestion : activePassageQuery;
+        final boolean ranked = rankedQuestion || !phrase.isEmpty();
+        final List<KnowledgeBookText.Passage> visible = new ArrayList<>(results);
         execute(getString(R.string.knowledge_book_recall_checking), () -> {
             store.verify(book);
             final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
             final List<KnowledgeBookRecall.Card> cards;
-            if (fromPage) {
+            if (fromPage && ranked) {
+                cards = KnowledgeBookRecall.searchCandidates(book.file.getName(), shown, fresh,
+                        visible, phrase, page, rankedQuestion);
+            } else if (fromPage) {
                 cards = KnowledgeBookRecall.pageCandidates(book.file.getName(), shown, fresh,
                         start, PASSAGE_PAGE_SIZE);
             } else {
@@ -1574,11 +1579,11 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             store.verify(book);
             return cards;
         }, candidates -> {
-            if (!recallCurrent(book, session) || (fromPage && (questionMode
-                    || !activePassageQuery.isEmpty() || page != passagePageIndex))) return;
+            if (!recallCurrent(book, session) || (fromPage && !recallPageCurrent(
+                    shown, page, rankedQuestion, phrase, visible))) return;
             if (candidates.isEmpty()) {
-                visibleResultStatus(getString(fromPage ? R.string.knowledge_book_recall_page_empty
-                        : R.string.knowledge_book_recall_empty));
+                visibleResultStatus(getString(fromPage && ranked ? R.string.knowledge_book_recall_results_empty
+                        : fromPage ? R.string.knowledge_book_recall_page_empty : R.string.knowledge_book_recall_empty));
                 return;
             }
             final String[] labels = new String[candidates.size()];
@@ -1593,18 +1598,26 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                     .setMultiChoiceItems(labels, chosen, (d, w, checked) -> chosen[w] = checked)
                     .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.knowledge_book_recall_start, (d, w) -> {
-                        if (!recallCurrent(book, session) || (fromPage && (questionMode
-                                || !activePassageQuery.isEmpty() || page != passagePageIndex))) return;
+                        if (!recallCurrent(book, session) || (fromPage && !recallPageCurrent(
+                                shown, page, rankedQuestion, phrase, visible))) return;
                         final List<Integer> positions = new ArrayList<>();
                         for (int i = 0; i < chosen.length; i++) if (chosen[i]) positions.add(i);
                         try {
-                            final KnowledgeBookRecall run = KnowledgeBookRecall.start(candidates, positions);
+                            final KnowledgeBookRecall run = KnowledgeBookRecall.start(candidates, positions,
+                                    fromPage && rankedQuestion ? phrase : "");
                             showRecallPrompt(book, session, run);
                         } catch (IOException invalid) {
                             visibleResultStatus(getString(R.string.knowledge_book_recall_select));
                         }
                     }).create());
         });
+    }
+
+    private boolean recallPageCurrent(final KnowledgeBookText.Result shown, final int page,
+            final boolean rankedQuestion, final String phrase, final List<KnowledgeBookText.Passage> visible) {
+        return extracted == shown && page == passagePageIndex && rankedQuestion == questionMode
+                && phrase.equals(rankedQuestion ? activeEvidenceQuestion : activePassageQuery)
+                && (!rankedQuestion || phrase.contentEquals(query.getText())) && visible.equals(results);
     }
 
     private boolean recallCurrent(final KnowledgeBookStore.Book book, final int session) {
@@ -1634,7 +1647,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                 run.completed() + 1, run.total(), card.section, card.unit, card.number, card.index + 1);
         showLibraryQuestionDialog(new AlertDialog.Builder(this)
                 .setTitle(R.string.knowledge_book_recall_title)
-                .setMessage(prompt)
+                .setMessage(run.question().isEmpty() ? prompt : prompt + "\n\n"
+                        + getString(R.string.knowledge_book_recall_question_prompt, run.question()))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setNeutralButton(R.string.knowledge_book_recall_skip, (d, w) -> {
                     if (recallCurrent(book, session)) showRecallPrompt(book, session,

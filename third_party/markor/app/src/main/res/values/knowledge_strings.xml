@@ -1314,4 +1314,8 @@
     <string name="knowledge_book_recall_page">From the current reading page</string>
     <string name="knowledge_book_recall_page_empty">No eligible fragments on this reading page.</string>
     <string name="knowledge_book_recall_retry">Repeat remaining</string>
+    <string name="knowledge_book_recall_question_results">From question results</string>
+    <string name="knowledge_book_recall_search_results">From search results</string>
+    <string name="knowledge_book_recall_results_empty">No eligible fragments in these results.</string>
+    <string name="knowledge_book_recall_question_prompt">Your question: %1$s\nUse the selected fragment to consider the question; a word match does not establish an answer.</string>
 </resources>

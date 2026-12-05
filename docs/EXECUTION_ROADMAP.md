@@ -720,3 +720,16 @@ or review-again cards in original order with fresh per-card verification
 and fresh round totals. RU/EN, JVM/static regressions and acceptance
 matrix. No persistence, grades, learning algorithm, DPLearn state or
 journal changes. CI pending, device NOT RUN. R8 native matrix manual.
+
+### B-003 thematic study from question and literal search results
+HEAD c13b980: Python 47558367997 / Android 47558367983 SUCCESS.
+Extend existing recall menu to visible lexical search or question-result
+page, not an inferred sequential range. Snapshot exact displayed hits;
+re-run ranking/search on verified fresh original and compare result
+count, order, original positions and per-card fingerprints. Check current
+query, page, results and reader session before selection. Question-mode
+cards display the user's existing question during recall and retry; it
+remains in memory only. Explicitly label literal matches as not answers.
+Keep bookmark and sequential routes, bounded selection, fresh reveal,
+RU/EN and JVM/static regressions. No AI, persistent learning records,
+DPLearn transfer or journal mutations. CI pending, device NOT RUN.

@@ -175,3 +175,12 @@ latter two in original order, reset counts, repeat until all recalled.
 Remove a bookmark before revealing a bookmark-backed card; page-backed
 cards must not require bookmarks. Check Back/background/lock, RU/EN,
 TalkBack, no persistent changes. Manual native matrix unaffected.
+
+### B-003 thematic recall acceptance (NOT RUN)
+Exercise literal and question search with nonconsecutive matches,
+repeated passages, reordered ranked results, late/empty pages, altered
+original, query/page changes during verification and selection.
+Choose 1–8 exact hits, verify revealed literal source, question visible
+during prompt and retry but not persisted. No inferred answer or grading.
+Bookmark and sequential routes still work; lock/background dismisses
+session. Check RU/EN and TalkBack on physical device.

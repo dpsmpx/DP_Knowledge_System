@@ -1314,4 +1314,8 @@
     <string name="knowledge_book_recall_page">По текущей странице чтения</string>
     <string name="knowledge_book_recall_page_empty">На текущей странице нет подходящих фрагментов.</string>
     <string name="knowledge_book_recall_retry">Повторить оставшиеся</string>
+    <string name="knowledge_book_recall_question_results">По результатам подбора по вопросу</string>
+    <string name="knowledge_book_recall_search_results">По результатам поиска</string>
+    <string name="knowledge_book_recall_results_empty">В этих результатах нет подходящих фрагментов.</string>
+    <string name="knowledge_book_recall_question_prompt">Ваш вопрос: %1$s\nОбдумайте вопрос с опорой на выбранный фрагмент; совпадение слов не подтверждает ответ.</string>
 </resources>

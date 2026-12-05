@@ -67,6 +67,12 @@ class SequentialReaderTests(unittest.TestCase):
         self.assertIn("run.canRetry()", block)
         self.assertIn("run.retry()", block)
         self.assertIn("!activePassageQuery.isEmpty()", block)
+        self.assertIn("KnowledgeBookRecall.searchCandidates", block)
+        self.assertIn("recallPageCurrent", block)
+        self.assertIn("run.question()", block)
+        self.assertIn("KnowledgeBookQuestionEvidence.find(fresh, query)", helper)
+        self.assertIn("fresh.searchPage(query, page, 40)", helper)
+        self.assertIn("fresh.passages.get(index) != reranked.get(i)", helper)
         self.assertIn("size > 40", helper)
         self.assertNotIn("Context", helper)
         for folder in ("values", "values-ru"):
@@ -75,4 +81,6 @@ class SequentialReaderTests(unittest.TestCase):
             self.assertTrue({"knowledge_book_recall_title", "knowledge_book_recall_prompt",
                              "knowledge_book_recall_counts", "knowledge_book_recall_page",
                              "knowledge_book_recall_bookmarks", "knowledge_book_recall_page_empty",
-                             "knowledge_book_recall_retry"} <= names)
+                             "knowledge_book_recall_retry", "knowledge_book_recall_question_results",
+                             "knowledge_book_recall_search_results", "knowledge_book_recall_results_empty",
+                             "knowledge_book_recall_question_prompt"} <= names)

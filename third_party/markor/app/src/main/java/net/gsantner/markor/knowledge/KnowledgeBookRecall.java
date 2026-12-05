@@ -80,8 +80,51 @@ final class KnowledgeBookRecall {
         return Collections.unmodifiableList(cards);
     }
 
+    /** Re-run the exact lexical selection against the freshly verified extraction.
+     *  Never treat a ranked hit as a sequential reading position.
+     */
+    static List<Card> searchCandidates(final String filename, final KnowledgeBookText.Result shown,
+            final KnowledgeBookText.Result fresh, final List<KnowledgeBookText.Passage> visible,
+            final String query, final int page, final boolean question) throws IOException {
+        if (KnowledgeBookReadingPosition.key(filename) == null || shown == null || fresh == null
+                || visible == null || visible.size() > 40 || page < 0 || query == null
+                || query.trim().isEmpty() || shown.passages.size() != fresh.passages.size())
+            throw new IOException("Invalid recall search");
+        final List<KnowledgeBookText.Passage> reranked = new ArrayList<>();
+        if (question) {
+            for (final KnowledgeBookQuestionEvidence.Hit hit :
+                    KnowledgeBookQuestionEvidence.find(fresh, query).page(page))
+                reranked.add(hit.passage);
+        } else {
+            reranked.addAll(fresh.searchPage(query, page, 40).hits);
+        }
+        if (visible.size() != reranked.size()) throw new IOException("Recall search changed");
+        final List<Card> cards = new ArrayList<>();
+        final Set<Integer> seen = new HashSet<>();
+        final String sha = filename.substring(0, 64);
+        for (int i = 0; i < visible.size(); i++) {
+            if (Thread.currentThread().isInterrupted()) throw new IOException("Recall cancelled");
+            final KnowledgeBookText.Passage passage = visible.get(i);
+            final int index = shown.passages.indexOf(passage);
+            if (index < 0 || !seen.add(index) || fresh.passages.get(index) != reranked.get(i))
+                throw new IOException("Recall search position changed");
+            if (passage.text.length() > 20_000) continue;
+            final Card card = new Card(KnowledgeBookNoteLink.create(sha, passage, index), passage, index, false);
+            card.resolve(filename, fresh);
+            cards.add(card);
+        }
+        return Collections.unmodifiableList(cards);
+    }
+
     static KnowledgeBookRecall start(final List<Card> available, final List<Integer> positions)
             throws IOException {
+        return start(available, positions, "");
+    }
+
+    static KnowledgeBookRecall start(final List<Card> available, final List<Integer> positions,
+            final String question) throws IOException {
+        if (question == null) throw new IOException("Invalid study question");
+        if (!question.isEmpty()) KnowledgeBookQuestionEvidence.validateQuestion(question);
         if (available == null || positions == null || positions.isEmpty()
                 || positions.size() > MAX_CARDS) throw new IOException("Select 1–8 cards");
         final List<Card> cards = new ArrayList<>();
@@ -94,15 +137,16 @@ final class KnowledgeBookRecall {
                 throw new IOException("Duplicate selection");
             cards.add(card);
         }
-        return new KnowledgeBookRecall(Collections.unmodifiableList(cards), Collections.emptyList(), 0, 0, 0);
+        return new KnowledgeBookRecall(Collections.unmodifiableList(cards), Collections.emptyList(), question, 0, 0, 0);
     }
 
     private final List<Card> cards, pending;
+    private final String question;
     private final int recalled, reviewAgain, skipped;
 
     private KnowledgeBookRecall(final List<Card> cards, final List<Card> pending,
-            final int recalled, final int reviewAgain, final int skipped) {
-        this.cards = cards; this.pending = pending;
+            final String question, final int recalled, final int reviewAgain, final int skipped) {
+        this.cards = cards; this.pending = pending; this.question = question;
         this.recalled = recalled; this.reviewAgain = reviewAgain; this.skipped = skipped;
     }
 
@@ -115,9 +159,10 @@ final class KnowledgeBookRecall {
     boolean canRetry() { return finished() && !pending.isEmpty(); }
     KnowledgeBookRecall retry() {
         if (!canRetry()) throw new IllegalStateException("No completed retry set");
-        return new KnowledgeBookRecall(pending, Collections.emptyList(), 0, 0, 0);
+        return new KnowledgeBookRecall(pending, Collections.emptyList(), question, 0, 0, 0);
     }
 
+    String question() { return question; }
     int total() { return cards.size(); }
     int recalled() { return recalled; }
     int reviewAgain() { return reviewAgain; }
@@ -130,11 +175,11 @@ final class KnowledgeBookRecall {
     }
     KnowledgeBookRecall assess(final boolean remembered) {
         final Card card = current();
-        return new KnowledgeBookRecall(cards, remembered ? pending : withPending(card),
+        return new KnowledgeBookRecall(cards, remembered ? pending : withPending(card), question,
                 recalled + (remembered ? 1 : 0), reviewAgain + (remembered ? 0 : 1), skipped);
     }
     KnowledgeBookRecall skip() {
         final Card card = current();
-        return new KnowledgeBookRecall(cards, withPending(card), recalled, reviewAgain, skipped + 1);
+        return new KnowledgeBookRecall(cards, withPending(card), question, recalled, reviewAgain, skipped + 1);
     }
 }

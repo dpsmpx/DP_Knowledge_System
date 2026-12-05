@@ -96,6 +96,46 @@ public class KnowledgeBookRecallTest {
         assertEquals(0, initial.completed());
     }
 
+    @Test public void rankedSearchUsesExactDisplayedPositionsAndRetainsQuestion() throws Exception {
+        final KnowledgeBookText.Passage other = new KnowledgeBookText.Passage("Chapter", 3, "Secret third");
+        final KnowledgeBookText.Result source = new KnowledgeBookText.Result(Arrays.asList(FIRST, other, SECOND));
+        final String question = "What secret answer?";
+        final List<KnowledgeBookText.Passage> ranked = Arrays.asList(FIRST, SECOND, other);
+        final List<KnowledgeBookRecall.Card> cards = KnowledgeBookRecall.searchCandidates(
+                FILE, source, source, ranked, question, 0, true);
+        assertEquals(3, cards.size());
+        assertEquals(2, cards.get(1).index);
+        assertEquals(1, cards.get(2).index);
+        assertFalse(cards.get(1).requiresBookmark);
+        final KnowledgeBookRecall run = KnowledgeBookRecall.start(cards, Arrays.asList(1));
+        assertEquals("", run.question());
+        final KnowledgeBookRecall withQuestion = KnowledgeBookRecall.start(cards, Arrays.asList(1), question);
+        assertEquals(question, withQuestion.question());
+        assertEquals(question, withQuestion.skip().retry().question());
+        final List<KnowledgeBookRecall.Card> literal = KnowledgeBookRecall.searchCandidates(
+                FILE, source, source, Arrays.asList(FIRST, SECOND), "answer", 0, false);
+        assertEquals(2, literal.get(1).index);
+        try {
+            KnowledgeBookRecall.searchCandidates(FILE, source, source, ranked, question, 1, true);
+            fail("Wrong page accepted");
+        } catch (IOException expected) { }
+        try {
+            KnowledgeBookRecall.searchCandidates(FILE, source, source, Arrays.asList(FIRST, other, SECOND),
+                    question, 0, true);
+            fail("Wrong ranked order accepted");
+        } catch (IOException expected) { }
+        final KnowledgeBookText.Result changed = new KnowledgeBookText.Result(Arrays.asList(
+                FIRST, other, new KnowledgeBookText.Passage("Chapter", 1, "Secret source answer changed")));
+        try {
+            KnowledgeBookRecall.searchCandidates(FILE, source, changed, ranked, question, 0, true);
+            fail("Changed source accepted");
+        } catch (IOException expected) { }
+        try {
+            KnowledgeBookRecall.start(cards, Arrays.asList(0), "what?");
+            fail("Invalid question accepted");
+        } catch (IOException expected) { }
+    }
+
     @Test public void wrongOrChangedSourceAndInvalidSelectionRefused() throws Exception {
         final List<KnowledgeBookRecall.Card> cards = cards();
         final KnowledgeBookText.Result changed = new KnowledgeBookText.Result(Arrays.asList(
