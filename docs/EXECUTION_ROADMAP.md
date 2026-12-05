@@ -785,3 +785,20 @@ top-K and native model parity/physical measurements remain required.
 M5 partial, no real inference PASS. Next: M6 explicit manual label
 collection while native gates remain pending; no training on unverified
 labels. No main merge or release.
+
+### M6 session-only manual relevance labels and logistic baseline
+HEAD 8ba5d05: Python 47566646904 / Android 47566646921 SUCCESS.
+Independent M6 first usable experiment: explicit consent from Library
+query tools, shared Markdown only, query + byte-verified indexed excerpts,
+manual relevant / irrelevant / skip, fresh source recheck before label,
+96-example session cap, relabel/undo/reset and model invalidation.
+Four normalized numeric features, deterministic class-balanced regularized
+logistic CPU fit, connected query/path/identical-byte grouping with fixed
+holdout assignment, both-class/sample minima, separate explicit evaluation
+with precision/recall/F1/balanced accuracy and fixed coverage baseline.
+No external runtime or production ranking activation, no journal, network
+or persistent labels/model. Session dialogs close with workspace/lock/pause;
+ordinary Java object lifetime, not guaranteed memory zeroization.
+RU/EN and JVM/static tests; physical QA NOT RUN. M6 partial; persistence,
+versioned application/rollback, additional classes, embeddings and full
+benchmark remain open. No main merge or release.

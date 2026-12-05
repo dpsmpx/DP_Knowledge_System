@@ -42,6 +42,7 @@ class RedesignTests(unittest.TestCase):
                 "knowledge_ask": "promptKnowledgeQuery()",
                 "knowledge_llm_ask": "promptLlmQuestion()",
                 "knowledge_semantic_search": "promptSemanticQuestion()",
+                "knowledge_personalization": "new KnowledgePersonalizationDialog(this, notebook, worker).show()",
             }),
             (hub, "knowledge_journal_tools", "KnowledgeHubActivity.java", {
                 "knowledge_daily_backup": "showDailyBackup()",

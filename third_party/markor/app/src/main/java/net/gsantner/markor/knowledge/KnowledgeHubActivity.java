@@ -2209,6 +2209,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             if (id == R.id.knowledge_ask) promptKnowledgeQuery();
             else if (id == R.id.knowledge_llm_ask) promptLlmQuestion();
             else if (id == R.id.knowledge_semantic_search) promptSemanticQuestion();
+            else if (id == R.id.knowledge_personalization) new KnowledgePersonalizationDialog(this, notebook, worker).show();
             else return false;
             return true;
         });
@@ -7143,6 +7144,70 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     }
                 })
                 .show();
+    }
+
+    /** Separate opt-in M6 labels use only the shared vault and fresh indexed bytes. */
+    static final class PersonalizationCandidate {
+        final String path, excerpt;
+        final KnowledgeLlmEvidence.ConsentSeal seal;
+        final String sourceDigest;
+        final int rank;
+        PersonalizationCandidate(String path, String excerpt, KnowledgeLlmEvidence.ConsentSeal seal,
+                String sourceDigest, int rank) {
+            this.path = path; this.excerpt = excerpt; this.seal = seal;
+            this.sourceDigest = sourceDigest; this.rank = rank;
+        }
+    }
+
+    boolean personalizationAllowed(final File expectedNotebook) {
+        return expectedNotebook != null && modelManagerForeground && policyDialogAvailable(expectedNotebook)
+                && !KnowledgeNotesMode.isPrivate(this);
+    }
+
+    List<PersonalizationCandidate> personalizationCandidates(final String question,
+            final KnowledgeSpecializedReviewSession session, final int generation) throws Exception {
+        if (!session.isOpen() || !personalizationAllowed(notebook)
+                || scanGeneration.get() != generation) throw new IOException("Personalization expired");
+        if (question == null || question.trim().isEmpty() || question.length() > 1200)
+            throw new IOException("Invalid personalization query");
+        final List<PersonalizationCandidate> result = new ArrayList<>();
+        final List<KnowledgeLocalIndex.Hit> hits = index.evidenceSearch(question, 12);
+        for (int i = 0; i < hits.size() && i < 12; i++) {
+            if (!session.isOpen() || !personalizationAllowed(notebook)
+                    || scanGeneration.get() != generation || Thread.currentThread().isInterrupted())
+                throw new IOException("Personalization expired");
+            final KnowledgeLocalIndex.Hit hit = hits.get(i);
+            if (!hit.confirmedInLastScan) continue;
+            try {
+                final File file = new File(notebook, hit.relativePath);
+                if (!KnowledgeLlmEvidence.matchesIndexedSnapshot(file, hit.modifiedAtMillis, hit.sizeBytes)) continue;
+                final SelectedSource source = readSelectedSource(hit.relativePath);
+                try {
+                    if (!KnowledgeLlmEvidence.matchesIndexedSnapshot(file, hit.modifiedAtMillis, hit.sizeBytes)
+                            || !index.matchesIndexedEvidenceSource(hit.relativePath, hit.modifiedAtMillis,
+                                hit.sizeBytes, source.bytes)) continue;
+                    final String excerpt = KnowledgeLlmEvidence.excerpt(source.text, question);
+                    if (excerpt.trim().isEmpty()) continue;
+                    result.add(new PersonalizationCandidate(hit.relativePath, excerpt,
+                            new KnowledgeLlmEvidence.ConsentSeal(hit.relativePath, hit.modifiedAtMillis,
+                                hit.sizeBytes, source.bytes), sha256Hex(source.bytes), i + 1));
+                } finally {
+                    Arrays.fill(source.bytes, (byte) 0);
+                }
+            } catch (IOException unavailable) { /* Stale/unavailable candidate is excluded. */ }
+        }
+        if (!session.isOpen() || !personalizationAllowed(notebook)
+                || scanGeneration.get() != generation) throw new IOException("Personalization expired");
+        return result;
+    }
+
+    int personalizationGeneration() { return scanGeneration.get(); }
+
+    boolean personalizationCurrent(final PersonalizationCandidate candidate,
+            final KnowledgeSpecializedReviewSession session, final int generation) {
+        return session.isOpen() && personalizationAllowed(notebook)
+                && consentEvidenceStillCurrent(Collections.singletonList(candidate.seal), generation)
+                && session.isOpen() && personalizationAllowed(notebook);
     }
 
     private void prepareLlmEvidence(final String question, final URL endpoint,

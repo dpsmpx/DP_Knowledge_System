@@ -765,3 +765,10 @@ Native source implements actual yes/no logit scoring, not a string or
 embedding approximation; device, weights and native compiler remain
 NOT RUN. Small graded lexical comparison is not FTS/hybrid acceptance.
 No production selection enabled and no M5 completion claim.
+
+## M6 first session-only binary relevance experiment
+See [MODEL_M6_SESSION.md](MODEL_M6_SESSION.md). Explicit label collection
+from verified shared-vault excerpts and separate real Java logistic fit
+and evaluation. No persistent training, model activation, imported model,
+or automatic conversion of journal decisions. The first experiment
+uses only manual labels and four lexical features; not a completed M6.
