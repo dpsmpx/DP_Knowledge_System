@@ -481,10 +481,10 @@ SUCCESS. Explicit receive mode (separate from read-only inspection)
 validates scoped peer trust, signature and full replay before saving.
 Port #74 inbox and high-water design to scoped no-backup directory,
 separate device-only AES-GCM keys, AAD binds record to local scope/name.
-Ledger keys hash scope and signer; proper ancestor event IDs instead of
-raw byte prefixes resist equivalent JSON serialization. Observe before
+Ledger keys hash scope and signer; full SHA-256 commitments of proper canonical history prefixes instead
+of raw byte prefixes or legacy short event IDs resist equivalent JSON serialization. Observe before
 publishing; reject known ancestor even after inbox deletion, permit
-divergent branches, deduplicate equivalent heads. Missing key/ledger
+divergent branches, deduplicate equivalent full history commitments. Missing key/ledger
 fails closed. Scoped listing, reauthenticated preview and explicit
 delete (does not clear ledger); revoked peers cannot reopen payload.
 Device-local ciphertext/ledger excluded from migration export/restore.
@@ -492,3 +492,9 @@ Bounded records per scope and global ancestor commitments; no portable
 ledger recovery yet; no event replay, merge or remote polling. New CI
 pending; device NOT RUN. Next causal comparison and manual review.
 No main merge or release.
+
+Correction before acceptance: core J: IDs are 16 hex digits, not 64.
+Use separate domain-separated incremental SHA-256 commitments of
+validated canonical semantic events via Python; record ID uses full
+history commitment, not the short journal head. Add source-level
+regression for canonical-equivalent serialization and divergent prefix.

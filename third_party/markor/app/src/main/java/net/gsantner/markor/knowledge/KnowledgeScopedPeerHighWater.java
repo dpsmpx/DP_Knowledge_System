@@ -29,7 +29,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 /**
  * Independent, non-clearable-via-inbox high-water history for paired journal
- * signatures. Store authenticated IDs of all proper ancestors, not only the most
+ * signatures. Store full SHA-256 commitments of all proper ancestors, not only the most
  * recent head: this rejects old signed prefixes without misclassifying forks.
  * Persisted in noBackupFilesDir with a separate Android Keystore AES-GCM key.
  */
@@ -64,7 +64,7 @@ final class KnowledgeScopedPeerHighWater {
         return digest((scope + ":" + fingerprint).getBytes(StandardCharsets.US_ASCII));
     }
 
-    /** Event IDs are authenticated by the validated journal chain.
+    /** Full commitments are computed from the validated journal chain.
      * Alternate whitespace/JSON serialization cannot evade this rule. */
     static void recordAncestors(Map<String, Set<String>> history, String signer, String[] ids) throws IOException {
         if (signer == null || !signer.matches(DIGEST_PATTERN) || ids == null
@@ -72,7 +72,7 @@ final class KnowledgeScopedPeerHighWater {
         Set<String> seen = history.get(signer);
         Set<String> updated = seen == null ? new HashSet<>() : new HashSet<>(seen);
         for (String id : ids) if (id == null || !id.matches(DIGEST_PATTERN))
-            throw new IOException("Invalid authenticated event ID");
+            throw new IOException("Invalid authenticated history commitment");
         if (updated.contains(ids[ids.length - 1]))
             throw new IOException("Observed peer rollback");
         for (int i = 0; i < ids.length - 1; i++) updated.add(ids[i]);

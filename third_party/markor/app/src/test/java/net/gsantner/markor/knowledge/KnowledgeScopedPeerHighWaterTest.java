@@ -23,9 +23,9 @@ public class KnowledgeScopedPeerHighWaterTest {
         KnowledgeScopedPeerHighWater.recordAncestors(history, signer, new String[]{hash('1'), hash('4')});
         KnowledgeScopedPeerHighWater.recordAncestors(history, signer, new String[]{hash('1'), hash('4')});
         KnowledgeScopedPeerHighWater.recordAncestors(history, foreign, new String[]{hash('1'), hash('2')});
-        String record = KnowledgeScopedPeerInbox.recordName(hash('c'), "J:" + hash('3'));
+        String record = KnowledgeScopedPeerInbox.recordName(hash('c'), hash('3'));
         assertFalse(Arrays.equals(KnowledgeScopedPeerInbox.aad(scope, record), KnowledgeScopedPeerInbox.aad(other, record)));
         assertFalse(Arrays.equals(KnowledgeScopedPeerInbox.aad(scope, record),
-                KnowledgeScopedPeerInbox.aad(scope, KnowledgeScopedPeerInbox.recordName(hash('c'), "J:" + hash('4')))));
+                KnowledgeScopedPeerInbox.aad(scope, KnowledgeScopedPeerInbox.recordName(hash('c'), hash('4')))));
     }
 }

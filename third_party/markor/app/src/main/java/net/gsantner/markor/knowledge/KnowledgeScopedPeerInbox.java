@@ -44,11 +44,11 @@ final class KnowledgeScopedPeerInbox {
         return directory(base(context, create), scope, create);
     }
 
-    static String recordName(String fingerprint, String head) throws IOException {
+    static String recordName(String fingerprint, String commitment) throws IOException {
         if (fingerprint == null || !fingerprint.matches("[0-9a-f]{64}")
-                || head == null || !head.matches("J:[0-9a-f]{64}"))
+                || commitment == null || !commitment.matches("[0-9a-f]{64}"))
             throw new IOException("Invalid peer record identity");
-        return fingerprint + "_" + head.substring(2) + ".dpkspeer";
+        return fingerprint + "_" + commitment + ".dpkspeer";
     }
 
     private static File record(File dir, String name) throws IOException {
@@ -93,25 +93,31 @@ final class KnowledgeScopedPeerInbox {
         return names.toArray(new String[0]);
     }
 
-    private static String[] eventIds(byte[] journal, KnowledgePeerTransport.Preview preview) throws Exception {
-        ArrayList<String> ids = new ArrayList<>();
-        for (String line : KnowledgePeerTransport.text(journal).split("\n")) {
-            if (line.trim().isEmpty()) continue;
-            String id = new JSONObject(line).getString("id");
-            if (!id.matches("J:[0-9a-f]{64}")) throw new IOException("Invalid verified event ID");
-            ids.add(id.substring(2));
-            if (ids.size() > 100000) throw new IOException("Too many peer events");
+    private static String[] commitments(Context context, byte[] journal, KnowledgePeerTransport.Preview preview,
+            KnowledgeWorkspaceOperations.Access access) throws Exception {
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
+        JSONObject result = KnowledgePythonBridge.peerJournalCommitments(context,
+                KnowledgePeerTransport.text(journal), preview.sha);
+        org.json.JSONArray values = result.getJSONArray("commitments");
+        if (!"dpksys.backup.v1".equals(result.getString("protocol"))
+                || !preview.sha.equals(result.getString("sha256"))
+                || !preview.head.equals(result.getString("head"))
+                || values.length() != preview.count || values.length() < 1 || values.length() > 100000)
+            throw new IOException("Peer commitment inventory changed");
+        String[] commits = new String[values.length()];
+        for (int i = 0; i < commits.length; i++) {
+            commits[i] = values.getString(i);
+            if (!commits[i].matches("[0-9a-f]{64}")) throw new IOException("Invalid peer commitment");
         }
-        if (ids.size() != preview.count || ids.isEmpty()
-                || !("J:" + ids.get(ids.size() - 1)).equals(preview.head))
-            throw new IOException("Peer event inventory changed");
-        return ids.toArray(new String[0]);
+        KnowledgeWorkspaceOperations.requireReadAccess(access);
+        return commits;
     }
 
     static KnowledgePeerTransport.Preview save(Context context, File root, String scope,
             KnowledgePortableArchive.PeerPayload payload, KnowledgeWorkspaceOperations.Access access) throws Exception {
         KnowledgePeerTransport.Preview preview = KnowledgePeerTransport.validatePayload(context, root, scope, payload, access);
-        String name = recordName(preview.fingerprint, preview.head);
+        String[] commits = commitments(context, payload.journal, preview, access);
+        String name = recordName(preview.fingerprint, commits[commits.length - 1]);
         String[] records = list(context, root, scope, access);
         File dir = scoped(context, root, scope, true, access), target = record(dir, name);
         if (target.exists()) {
@@ -119,7 +125,7 @@ final class KnowledgeScopedPeerInbox {
             if (!existing.head.equals(preview.head) || !existing.fingerprint.equals(preview.fingerprint))
                 throw new IOException("Peer identity changed");
         } else if (records.length >= MAX_RECORDS) throw new IOException("Peer inbox full");
-        KnowledgeScopedPeerHighWater.observe(context, root, scope, preview.fingerprint, eventIds(payload.journal, preview), access);
+        KnowledgeScopedPeerHighWater.observe(context, root, scope, preview.fingerprint, commits, access);
         if (target.exists()) { preview.retention = 2; return preview; }
 
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -176,7 +182,8 @@ final class KnowledgeScopedPeerInbox {
             in.readFully(journal);
             try (KnowledgePortableArchive.PeerPayload payload = new KnowledgePortableArchive.PeerPayload(journal, proof)) {
                 KnowledgePeerTransport.Preview preview = KnowledgePeerTransport.validatePayload(context, root, scope, payload, access);
-                if (!name.equals(recordName(preview.fingerprint, preview.head)))
+                String[] commits = commitments(context, payload.journal, preview, access);
+                if (!name.equals(recordName(preview.fingerprint, commits[commits.length - 1])))
                     throw new IOException("Peer record identity mismatch");
                 return preview;
             }

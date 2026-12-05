@@ -3148,6 +3148,33 @@ def portable_journal_validate(content: str, expected_sha256: str) -> str:
     return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
 
 
+def peer_journal_commitments(content: str, expected_sha256: str) -> str:
+    """Full SHA-256 prefix commitments, independent of legacy short event IDs.
+
+    Complete replay is checked before computing commitments; only the semantic
+    fields used by the authoritative event validator are included. No storage.
+    """
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    running = hashlib.sha256(b"DPKS-PEER-HISTORY-V1\n")
+    commitments = []
+    for line in content.split("\n"):
+        if not line.strip():
+            continue
+        if len(commitments) >= 100_000:
+            raise ValueError("Peer history commitment limit")
+        event = json.loads(line)
+        semantic = {field: event[field] for field in
+                    ("seq", "id", "prev", "ts", "actor", "op", "data")}
+        semantic["note"] = event.get("note")
+        canonical = canonical_json(semantic).encode("utf-8")
+        running.update(len(canonical).to_bytes(8, "big"))
+        running.update(canonical)
+        commitments.append(running.hexdigest())
+    if len(commitments) != info["count"]:
+        raise ValueError("Peer history inventory differs")
+    return json.dumps(dict(info, commitments=commitments), sort_keys=True)
+
+
 def portable_journal_source_preflight(content: str, expected_sha256: str,
                                      manifest_json: str) -> str:
     """Compare historical source revisions to authenticated archive hashes.
