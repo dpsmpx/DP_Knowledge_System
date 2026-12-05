@@ -1238,4 +1238,11 @@
     <string name="knowledge_relation_source_actions">Source actions</string>
     <string name="knowledge_relation_review_inspected">Review inspected statement</string>
     <string name="knowledge_relation_review_other">Review related statement</string>
+    <string name="knowledge_models_e5_retrieval">Test retrieval quality (real E5)</string>
+    <string name="knowledge_models_e5_retrieval_warning">Runs installed E5 weights on a fixed synthetic bilingual corpus, entirely offline. 12 passages, 4 questions and one warm-up. No notebook or index access. May take several minutes; cancel via model progress. This small test does not predict quality or speed on the full library.</string>
+    <string name="knowledge_models_e5_retrieval_running">Running synthetic E5 retrieval test…</string>
+    <string name="knowledge_models_e5_retrieval_done">E5 retrieval test completed (not a quality certification)</string>
+    <string name="knowledge_models_e5_retrieval_failed">E5 retrieval test failed or timed out; no partial scores.</string>
+    <string name="knowledge_models_e5_retrieval_copy">Copy results</string>
+    <string name="knowledge_models_e5_retrieval_report">Exact cosine ranking on synthetic data; %1$d queries, %2$d passages, %3$d timed encodings.\nRecall@5: %4$.1f%% · Recall@10: %5$.1f%%\nMRR@10: %6$.3f · Precision@5: %7$.1f%%\nModel open: %8$d ms\nPassage encode + inference p50/p95: %9$.1f / %10$.1f ms\nQuery encode + inference p50/p95: %11$.1f / %12$.1f ms\nWorker PSS (sampled): %13$s\nWorker VmHWM: %14$s\nOne warm-up excluded. No FTS/LSH, full-library, battery or thermal measurement.</string>
 </resources>

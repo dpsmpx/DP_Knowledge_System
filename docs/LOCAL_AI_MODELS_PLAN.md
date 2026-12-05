@@ -736,3 +736,17 @@ off-device контекст и отказ каждого типа провайд
 **Ни один из M0–M8 не считается выполненным по этому документу.**
 Автоматический CI, synthetic benchmark и аппаратное пользовательское QA —
 разные уровни доказательств, каждый указывается в PR отдельно.
+
+## 05.12.2026 — R5/M3/M7: real E5 retrieval probe
+
+For installed pinned E5 bundles, manually launch "Test retrieval quality"
+from model details. One warm-up, 12 synthetic passages and four queries
+(RU/EN, paraphrase and cross-language retrieval); exact cosine ranks against
+fixed gold labels. Report Recall@5/@10, MRR@10, Precision@5, separate
+passage/query nearest-rank p50/p95 (tokenizer + isolated inference),
+open time, sampled worker PSS/VmHWM and corpus/weight/manifest hashes.
+No download, user-note access, index writes, saved model choice change or
+automatic acceptance. Copy report only by explicit action. Small corpus
+is not a 760/20k or full quality benchmark. No physical measurement claimed.
+Existing smoke, historical measurements and four weight-free kernel
+benchmarks remain independent. M4–M8 and device acceptance remain open.

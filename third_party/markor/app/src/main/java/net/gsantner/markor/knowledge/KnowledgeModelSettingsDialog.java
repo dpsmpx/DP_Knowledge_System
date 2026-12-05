@@ -75,6 +75,7 @@ final class KnowledgeModelSettingsDialog {
     private final E5BuildRequest e5PackageBuilder;
     private final E5FdVerifyRequest e5FdVerifier;
     private final E5LocalSmokeRequest e5LocalSmoke;
+    private final E5LocalSmokeRequest e5RetrievalBenchmark;
     private final SmokeRequest smokeTester;
     private final FdSmokeRequest fdSmokeTester;
     private final BenchmarkRequest benchmarkRunner;
@@ -105,7 +106,8 @@ final class KnowledgeModelSettingsDialog {
                                  final E5GraphRequest e5Graph,
                                  final E5BuildRequest e5Build,
                                  final E5FdVerifyRequest e5FdVerify,
-                                 final E5LocalSmokeRequest localSmoke) {
+                                 final E5LocalSmokeRequest localSmoke,
+                                 final E5LocalSmokeRequest retrievalBenchmark) {
         context = activity;
         files = modelFiles;
         packages = modelPackages;
@@ -119,6 +121,7 @@ final class KnowledgeModelSettingsDialog {
         e5PackageBuilder = e5Build;
         e5FdVerifier = e5FdVerify;
         e5LocalSmoke = localSmoke;
+        e5RetrievalBenchmark = retrievalBenchmark;
         smokeTester = smoke;
         fdSmokeTester = fdSmoke;
         benchmarkRunner = benchmark;
@@ -887,6 +890,8 @@ final class KnowledgeModelSettingsDialog {
             if (KnowledgeE5LocalClient.available()) {
                 addDetailAction(body, page, entry, R.string.knowledge_models_e5_local_smoke,
                         () -> confirmLocalE5Run(entry));
+                addDetailAction(body, page, entry, R.string.knowledge_models_e5_retrieval,
+                        () -> confirmE5RetrievalBenchmark(entry));
             }
         }
         addDetailAction(body, page, entry, R.string.knowledge_models_package_help,
@@ -916,6 +921,21 @@ final class KnowledgeModelSettingsDialog {
                 .setPositiveButton(R.string.knowledge_models_e5_local_smoke,
                         (dialog, which) -> e5LocalSmoke.run(entry))
                 .show();
+    }
+
+    private void confirmE5RetrievalBenchmark(final KnowledgeModelFiles.Entry entry) {
+        try {
+            if (packages.installed(entry) == null) throw new IOException("Missing package");
+        } catch (IOException unavailable) {
+            managedBuilder().setMessage(R.string.knowledge_models_onnx_session_requires_package)
+                    .setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        managedBuilder().setTitle(R.string.knowledge_models_e5_retrieval)
+                .setMessage(R.string.knowledge_models_e5_retrieval_warning)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.knowledge_models_e5_retrieval,
+                        (dialog, which) -> e5RetrievalBenchmark.run(entry)).show();
     }
 
     /** The verify-only FD route requires its own consent before any weight IO. */

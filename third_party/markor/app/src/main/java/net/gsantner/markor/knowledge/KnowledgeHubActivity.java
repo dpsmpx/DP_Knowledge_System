@@ -332,7 +332,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                             this::runOnnxFdSmoke, this::runSyntheticModelBenchmark,
                             this::inspectOnnxCpuSession, this::runE5TokenizerGoldenQa,
                             this::runE5OnnxMetadataCheck, this::pickOfficialE5Companions,
-                            this::verifyE5FdOnly, this::runLocalE5Smoke);
+                            this::verifyE5FdOnly, this::runLocalE5Smoke, this::runLocalE5RetrievalBenchmark);
                     modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive
                             && !isAppAccessLocked() && !isFinishing() && !isDestroyed());
                     modelManager.setExternalPreferences(getPreferences(MODE_PRIVATE));
@@ -1037,6 +1037,80 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                         restoreModelButton();
                         modelStatus.setText(R.string.knowledge_models_e5_local_smoke_failed);
                     }
+                });
+            } finally {
+                client.close();
+                localE5Client.compareAndSet(client, null);
+            }
+        });
+    }
+
+    /** Explicit real-weight retrieval quality test, separate from the four-vector smoke. */
+    private void runLocalE5RetrievalBenchmark(final KnowledgeModelFiles.Entry entry) {
+        if (modelImportActive || embeddingActive || localE5Client.get() != null
+                || !modelManagerForeground || isAppAccessLocked()
+                || !KnowledgeE5LocalClient.available() || entry == null
+                || entry.role != KnowledgeModelPolicy.Role.EMBEDDING) return;
+        modelImportActive = true;
+        ((Button) findViewById(R.id.knowledge_models_open)).setText(R.string.knowledge_models_cancel_transfer);
+        final int operation = modelGeneration.incrementAndGet();
+        modelStatus.setText(R.string.knowledge_models_e5_retrieval_running);
+        runningModelImport = modelWorker.submit(() -> {
+            final KnowledgeE5LocalClient client = new KnowledgeE5LocalClient(this);
+            try {
+                if (!localE5Client.compareAndSet(null, client))
+                    throw new IOException("Another E5 CPU session is active");
+                final long started = SystemClock.elapsedRealtime();
+                client.open(modelPackages, entry);
+                final long loadMs = SystemClock.elapsedRealtime() - started;
+                final KnowledgeModelPackageStore.E5AuditedMetadata evidence = client.openedEvidence();
+                if (evidence == null) throw new IOException("E5 model evidence unavailable");
+                final KnowledgeModelPackageStore.E5TokenizerFile tokenizer = modelPackages.e5Tokenizer(entry);
+                final KnowledgeE5RetrievalBenchmark.Report report;
+                try (KnowledgeE5SentencePiece.Session tokens = KnowledgeE5SentencePiece.open(
+                        this, tokenizer.file, tokenizer.bytes, tokenizer.sha256)) {
+                    report = KnowledgeE5RetrievalBenchmark.run(
+                            (purpose, text) -> client.embed(tokens.encode(purpose, text)),
+                            () -> modelGeneration.get() == operation);
+                }
+                final String pss = KnowledgeE5RuntimeTimings.workerPssMiB(client.openMemory(), client.lastMemory());
+                final String hwm = KnowledgeE5RuntimeTimings.workerVmHwmMiB(client.openMemory(), client.lastMemory());
+                if (modelGeneration.get() != operation || !evidence.manifestSha256.equals(
+                        modelPackages.installedManifestSha256(entry))) throw new IOException("Model changed");
+                final String summary = getString(R.string.knowledge_models_e5_retrieval_report,
+                        report.queries, report.passages, report.samples, report.recall5 * 100.0,
+                        report.recall10 * 100.0, report.mrr10, report.precision5 * 100.0,
+                        loadMs, report.passageP50Ms, report.passageP95Ms,
+                        report.queryP50Ms, report.queryP95Ms, pss, hwm)
+                        + "\n\n" + entry.name + "\nSHA-256: " + entry.sha256
+                        + "\nManifest SHA-256: " + evidence.manifestSha256
+                        + "\nCorpus SHA-256: " + report.corpusSha256
+                        + "\nBackend: E5 ONNX CPU · Android API " + android.os.Build.VERSION.SDK_INT;
+                client.close();
+                localE5Client.compareAndSet(client, null);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_e5_retrieval_done);
+                    if (!modelManagerForeground || isAppAccessLocked()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.knowledge_models_e5_retrieval)
+                            .setMessage(summary)
+                            .setNeutralButton(R.string.knowledge_models_e5_retrieval_copy, (d, w) -> {
+                                if (!modelManagerForeground || isAppAccessLocked()
+                                        || modelGeneration.get() != operation) return;
+                                final ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                                if (clipboard != null) clipboard.setPrimaryClip(
+                                        ClipData.newPlainText("DPKS E5 retrieval benchmark", summary));
+                            })
+                            .setPositiveButton(android.R.string.ok, null).show();
+                });
+            } catch (Exception failed) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || modelGeneration.get() != operation) return;
+                    modelImportActive = false;
+                    restoreModelButton();
+                    modelStatus.setText(R.string.knowledge_models_e5_retrieval_failed);
                 });
             } finally {
                 client.close();

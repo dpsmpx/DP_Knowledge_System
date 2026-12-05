@@ -216,3 +216,21 @@ New CI pending; device NOT RUN. If green, close R4 for this development pass
 and proceed R5; full accessibility/font/IME/rotation, UI visual acceptance,
 physical source navigation and remaining UI refinements stay in UI-41/UX-20
 and R8, not removed. No main merge or release.
+
+### R5 real-model retrieval checkpoint — 05.12.2026
+
+R4 HEAD f07a069: Python 47354683069 and Android 47354683025 SUCCESS;
+device NOT RUN. R5/M3/M7: separate user-confirmed real-weight E5 retrieval
+benchmark in pinned model details. Same audited isolated CPU session and
+tokenizer as existing manual smoke, no note/index/network access. Fixed
+12-passage / four-query RU/EN corpus, gold relevance, exact cosine ranking,
+Recall@5/@10, MRR@10, Precision@5, passage/query p50/p95 tokenization +
+inference, model open duration, sampled worker memory, corpus/model/manifest
+identity and manual copy for comparison. Single warm-up excluded, stable tie
+order, fail closed on invalid vectors/cancellation, no partial scores.
+Unit tests evaluate metric calculation without weights; no new dependencies.
+CI pending; actual model run/device NOT RUN. This is a small real-model
+quality probe, not the R3 20k synthetic FTS/LSH benchmark, not a local LLM,
+reranker or personal model. Those remain M4–M8; next block after green CI
+moves to R6 (control acceptance), with additional model runtime work retained
+for the next development pass rather than repeated diagnostic micro-slices.

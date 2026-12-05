@@ -1238,4 +1238,11 @@
     <string name="knowledge_relation_source_actions">Действия с источниками</string>
     <string name="knowledge_relation_review_inspected">Проверить исходное утверждение</string>
     <string name="knowledge_relation_review_other">Проверить связанное утверждение</string>
+    <string name="knowledge_models_e5_retrieval">Тест качества поиска (реальная E5)</string>
+    <string name="knowledge_models_e5_retrieval_warning">Запуск установленных весов E5 на фиксированном двуязычном синтетическом корпусе, полностью офлайн. 12 фрагментов, 4 вопроса и один прогрев. Без доступа к блокноту или индексу. Может занять несколько минут; отмена через прогресс модели. Малый тест не предсказывает качество или скорость на всей библиотеке.</string>
+    <string name="knowledge_models_e5_retrieval_running">Выполняется синтетический тест поиска E5…</string>
+    <string name="knowledge_models_e5_retrieval_done">Тест поиска E5 завершён (не сертификат качества)</string>
+    <string name="knowledge_models_e5_retrieval_failed">Тест поиска E5 прерван или завершился ошибкой; частичные оценки не показаны.</string>
+    <string name="knowledge_models_e5_retrieval_copy">Копировать результаты</string>
+    <string name="knowledge_models_e5_retrieval_report">Точное косинусное ранжирование синтетики: %1$d запросов, %2$d фрагментов, %3$d замеров.\nRecall@5: %4$.1f%% · Recall@10: %5$.1f%%\nMRR@10: %6$.3f · Precision@5: %7$.1f%%\nОткрытие модели: %8$d мс\nФрагменты, кодирование + инференс p50/p95: %9$.1f / %10$.1f мс\nЗапросы, кодирование + инференс p50/p95: %11$.1f / %12$.1f мс\nPSS процесса (выборки): %13$s\nVmHWM процесса: %14$s\nОдин прогрев исключён. Без измерений FTS/LSH, полного блокнота, батареи и температуры.</string>
 </resources>
