@@ -161,7 +161,12 @@ class RedesignTests(unittest.TestCase):
             self.assertIn("this::" + handler, modes)
         self.assertIn("!busy && !isAppAccessLocked()", source)
         for lifecycle in ("onStop()", "onDestroy()"):
-            self.assertIn(lifecycle + " {\n        dismissReaderChrome();", source)
+            block = source.split(lifecycle + " {", 1)[1].split("\n    }", 1)[0]
+            self.assertIn("dismissReaderChrome();", block)
+            self.assertLess(block.index("readerForeground = false;"),
+                            block.index("dismissReaderChrome();"))
+            self.assertLess(block.index("readerSession++;"),
+                            block.index("dismissReaderChrome();"))
 
 
     def test_collection_actions_follow_current_results_and_mode(self):

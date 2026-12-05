@@ -286,3 +286,14 @@ question worksheets, citations, backlinks, bookmarks and manual study
 remain available. OCR, physical PDF coordinates, local AI and physical
 reader UX remain open. After green CI advance to R8 integration acceptance;
 no main merge or release.
+
+### R7 CI correction — 05.12.2026
+
+HEAD 4261b4c: Python 47531641742 ran 817 tests, one failure in
+test_book_reader_controls_consolidated_without_losing_routes; Android
+47531641759 failed javac on missing net.gsantner.markor.R import.
+Add the resource import and retain the lifecycle contract with explicit
+ordering assertions (foreground invalidation and session epoch before
+dialog dismissal). Static sequential reader test now checks the import.
+No tests disabled, no change to feature scope. New CI pending, device
+NOT RUN; R8 begins once both workflows succeed.

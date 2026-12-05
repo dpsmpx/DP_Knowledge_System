@@ -19,6 +19,7 @@ class SequentialReaderTests(unittest.TestCase):
                        "copyReadingQuote(quote, session)", "activeQuoteDialog.dismiss()",
                        "activeQuoteActions.dismiss()", "readerSession++"):
             self.assertIn(marker, ui)
+        self.assertIn("import net.gsantner.markor.R;", ui)
         self.assertIn("store.verify(book)", navigation)
         self.assertIn("KnowledgeBookNoteLink.findVerifiedPassage(text, reference)", navigation)
         self.assertNotIn("KnowledgeBookReadThrough", navigation)
