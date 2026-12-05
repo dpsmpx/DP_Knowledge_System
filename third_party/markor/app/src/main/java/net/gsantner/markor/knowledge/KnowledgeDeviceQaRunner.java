@@ -569,8 +569,17 @@ public final class KnowledgeDeviceQaRunner {
                 || Math.abs(metrics.precision5 - 0.15) > 0.000001
                 || !metrics.corpusSha256.matches("[0-9a-f]{64}"))
             throw new SyntheticMismatch("verdict=E5_RANK_METRIC_MISMATCH");
+        final KnowledgeComparativeRetrievalRunner.Report comparative =
+                KnowledgeComparativeRetrievalRunner.run(context,
+                        (purpose,text)->new float[]{1,0,0,0,0,0,0,0},()->!isCancelled());
+        if (comparative.documents != 24 || comparative.queries != 14
+                || comparative.fts.answerable != 12 || comparative.fts.noGold != 2
+                || comparative.semantic.noGoldWithHits != 2
+                || !comparative.corpusSha256.matches("[0-9a-f]{64}"))
+            throw new SyntheticMismatch("verdict=M7_COMPARATIVE_FIXTURE_MISMATCH");
         return "12 passages, 4 questions, 16 timed samples, deterministic tie/gold metrics; "
-                + "artificial vectors only, no weights or quality measurement";
+                + "M7 actual isolated FTS4/LSH/RRF, 24 notes/14 questions; "
+                + "artificial vectors only, no weights or model quality measurement";
     }
 
     private String checkSyntheticSequentialReader() throws Exception {

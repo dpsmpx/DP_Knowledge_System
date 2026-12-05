@@ -1388,4 +1388,12 @@
     <string name="knowledge_personalization_preview_gate">Обучите или загрузите модель, затем отдельно сравните её. Для предпросмотра F1 и balanced accuracy на малой выборке не должны ухудшиться.</string>
     <string name="knowledge_personalization_preview_info">Сравните до 12 тех же свежих кандидатов буквального поиска до и после модели. Баллы не являются калиброванными вероятностями. Разовый предпросмотр не изменяет обычный поиск и не доказывает качество.</string>
     <string name="knowledge_personalization_preview_row">Буквальный поиск №%1$d → предпросмотр №%2$d · балл %3$.3f\n%4$s</string>
+    <string name="knowledge_models_comparative">Сравнительный бенчмарк поиска (M7)</string>
+    <string name="knowledge_models_comparative_warning">Запустить выбранную локальную модель E5 на фиксированном синтетическом корпусе: реальный Android FTS4, локальные эмбеддинги и LSH, гибридный RRF. Без личных заметок, сети и изменения обычного поиска. Временный приватный кэш удаляется после прогона. Это не стресс-тест 20 тысяч заметок.</string>
+    <string name="knowledge_models_comparative_running">Выполняется сравнительный бенчмарк поиска…</string>
+    <string name="knowledge_models_comparative_done">Сравнительный бенчмарк поиска завершён.</string>
+    <string name="knowledge_models_comparative_failed">Бенчмарк не выполнен или отменён. Провайдер не активирован.</string>
+    <string name="knowledge_models_comparative_header">Документов: %1$d · запросов: %2$d\nС ответом: %3$d · без эталона: %4$d\nЗагрузка модели: %5$d мс · FTS-индекс: %6$d мс · эмбеддинги и индекс: %7$d мс</string>
+    <string name="knowledge_models_comparative_metrics">Recall@5: %1$.3f · Precision@5: %2$.3f\nMRR@5: %3$.3f · nDCG@5: %4$.3f\np50/p95: %5$.3f / %6$.3f мс\nЗапросов без эталона с выдачей: %7$d/%8$d</string>
+    <string name="knowledge_models_comparative_limits">Средние метрики качества только для запросов с ответом. Выдача без эталона показана отдельно и не доказывает ложность утверждений. E5 включает эмбеддинг запроса и поиск; задержка RRF — сумма двух поисков и объединения. Один прогрев, по одному измерению на запрос. Без решения о включении, персональной модели и результата 20 тысяч.</string>
 </resources>

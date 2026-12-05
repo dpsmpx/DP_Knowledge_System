@@ -785,3 +785,10 @@ Three distinct versions in a single authenticated file; v1 checkpoint
 read compatibility, explicit restore and promotion. One-shot same-candidate
 preview only after explicit non-regressed comparison. No production search
 activation. See MODEL_M6_SESSION.md. M6 device and portable gates remain open.
+
+## M7 same-corpus Android comparative retrieval
+See [MODEL_M7_COMPARATIVE.md](MODEL_M7_COMPARATIVE.md). Actual FTS4,
+E5/LSH and RRF with a fixed 24-note/14-query graded fixture in isolated
+cache. Existing weight-free device QA exercises plumbing with artificial
+vectors; real E5 run is separate opt-in. No actual device metrics yet;
+no activation, personalized or reranker comparison claim.

@@ -840,3 +840,19 @@ M6 remains partial: no cross-device migration, ordinary search apply/OFF,
 larger FTS/hybrid quality benchmark, additional label types. Switch next
 to independent M7 comparative benchmark/acceptance rather than repeatedly
 expanding M6 storage. No main merge or release.
+
+### M7 actual Android comparative FTS4/E5/LSH/RRF retrieval
+HEAD de99ba1: Python 47569767034 / Android 47569767020 SUCCESS.
+New fixed 24-document/14-query RU/EN/cross-language graded corpus,
+12 answerable and 2 no-gold; actual production KnowledgeLocalIndex
+FTS4 and semantic LSH/cosine in fresh private cache with verified
+synthetic source bytes, same 24-candidate limits and RRF K=60.
+Selected audited local E5 package through existing isolated client,
+no model download or network. Separate opt-in action, copyable report:
+Recall/Precision/MRR/nDCG@5, no-gold returned hits separately, index and
+model load times, per-query p50/p95, exact corpus/weight/manifest SHA.
+Existing E5-RANK-M7 device QA extended with artificial vectors (not
+model quality); JVM metric tests and static route checks. No new workflow,
+real notes, provider activation or persistent benchmark data. Android
+device/real weights NOT RUN; classifier/reranker and 20k comparative
+quality remain separate acceptance work. No main merge or release.

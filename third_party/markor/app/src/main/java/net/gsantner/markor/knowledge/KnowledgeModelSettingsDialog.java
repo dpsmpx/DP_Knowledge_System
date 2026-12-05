@@ -77,6 +77,7 @@ final class KnowledgeModelSettingsDialog {
     private final E5FdVerifyRequest e5FdVerifier;
     private final E5LocalSmokeRequest e5LocalSmoke;
     private final E5LocalSmokeRequest e5RetrievalBenchmark;
+    private final E5LocalSmokeRequest e5ComparativeBenchmark;
     private final LocalGenerationRequest localGeneration;
     private final SmokeRequest smokeTester;
     private final FdSmokeRequest fdSmokeTester;
@@ -110,7 +111,8 @@ final class KnowledgeModelSettingsDialog {
                                  final E5FdVerifyRequest e5FdVerify,
                                  final E5LocalSmokeRequest localSmoke,
                                  final E5LocalSmokeRequest retrievalBenchmark,
-                                 final LocalGenerationRequest generationRequest) {
+                                 final LocalGenerationRequest generationRequest,
+                                 final E5LocalSmokeRequest comparativeBenchmark) {
         context = activity;
         files = modelFiles;
         packages = modelPackages;
@@ -126,6 +128,7 @@ final class KnowledgeModelSettingsDialog {
         e5LocalSmoke = localSmoke;
         e5RetrievalBenchmark = retrievalBenchmark;
         localGeneration = generationRequest;
+        e5ComparativeBenchmark = comparativeBenchmark;
         smokeTester = smoke;
         fdSmokeTester = fdSmoke;
         benchmarkRunner = benchmark;
@@ -896,6 +899,8 @@ final class KnowledgeModelSettingsDialog {
                         () -> confirmLocalE5Run(entry));
                 addDetailAction(body, page, entry, R.string.knowledge_models_e5_retrieval,
                         () -> confirmE5RetrievalBenchmark(entry));
+                addDetailAction(body, page, entry, R.string.knowledge_models_comparative,
+                        () -> confirmComparativeBenchmark(entry));
             }
         }
         if (KnowledgeLocalGenerationClient.available() && KnowledgeLocalGenerationContract.approved(entry)) {
@@ -960,6 +965,21 @@ final class KnowledgeModelSettingsDialog {
                 .setPositiveButton(R.string.knowledge_models_e5_local_smoke,
                         (dialog, which) -> e5LocalSmoke.run(entry))
                 .show();
+    }
+
+    private void confirmComparativeBenchmark(final KnowledgeModelFiles.Entry entry) {
+        try {
+            if (packages.installed(entry) == null) throw new IOException("Missing package");
+        } catch (IOException unavailable) {
+            managedBuilder().setMessage(R.string.knowledge_models_onnx_session_requires_package)
+                    .setPositiveButton(android.R.string.ok,null).show();
+            return;
+        }
+        managedBuilder().setTitle(R.string.knowledge_models_comparative)
+                .setMessage(R.string.knowledge_models_comparative_warning)
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(R.string.knowledge_models_comparative,
+                        (dialog,which)->e5ComparativeBenchmark.run(entry)).show();
     }
 
     private void confirmE5RetrievalBenchmark(final KnowledgeModelFiles.Entry entry) {
