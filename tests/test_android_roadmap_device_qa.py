@@ -13,11 +13,21 @@ class RoadmapDeviceQaTests(unittest.TestCase):
         for code, method in (("POLICY-34", "checkSyntheticRegisteredPolicy"),
                              ("MIGRATE-V2-R6", "checkSyntheticScopedPortableFiles"),
                              ("E5-RANK-M7", "checkSyntheticE5Ranking"),
-                             ("BOOK-READ-R7", "checkSyntheticSequentialReader")):
+                             ("BOOK-READ-R7", "checkSyntheticSequentialReader"),
+                             ("PEER-REVIEW-R8", "checkSyntheticPeerReview"),
+                             ("PEER-SCOPE-R8", "checkSyntheticPeerScope"),
+                             ("BACKUP-V2-R8", "checkSyntheticPortableCipher")):
             self.assertIn(f'step("{code}", this::{method})', block)
         self.assertIn('report.add("SKIP", "ROADMAP-UI-R8"', block)
+        self.assertIn('report.add("SKIP", "PEER-DEVICE-R8"', block)
+        self.assertIn("KnowledgePythonBridge.recordPeerReview(", source)
+        self.assertIn("KnowledgeScopedPeerHighWater.recordAncestors(", source)
+        self.assertIn("KnowledgePortableCipher.decryptToVerifiedStaging(", source)
+        self.assertIn("PEER_STALE_SOURCE_ACCEPTED", source)
+        self.assertIn("PEER_DUPLICATE_WRITE", source)
         for method in ("checkSyntheticRegisteredPolicy", "checkSyntheticScopedPortableFiles",
-                       "checkSyntheticSequentialReader"):
+                       "checkSyntheticSequentialReader", "checkSyntheticPeerReview",
+                       "checkSyntheticPortableCipher"):
             check = source.split("private String " + method + "()", 1)[1].split("\n    }", 1)[0]
             self.assertIn('new File(context.getCacheDir(), "dpks-device-qa-"', check)
             self.assertIn("removeSandbox(sandbox)", check)

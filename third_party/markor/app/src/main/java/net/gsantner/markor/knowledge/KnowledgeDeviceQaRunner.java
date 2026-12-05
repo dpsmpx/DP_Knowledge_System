@@ -211,6 +211,11 @@ public final class KnowledgeDeviceQaRunner {
                     step("MIGRATE-V2-R6", this::checkSyntheticScopedPortableFiles);
                     step("E5-RANK-M7", this::checkSyntheticE5Ranking);
                     step("BOOK-READ-R7", this::checkSyntheticSequentialReader);
+                    step("PEER-REVIEW-R8", this::checkSyntheticPeerReview);
+                    step("PEER-SCOPE-R8", this::checkSyntheticPeerScope);
+                    step("BACKUP-V2-R8", this::checkSyntheticPortableCipher);
+                    report.add("SKIP", "PEER-DEVICE-R8", 0,
+                            "two installations, real Keystore trust/inbox, SAF, revocation and OEM backup timing need manual acceptance");
                     report.add("SKIP", "ROADMAP-UI-R8", 0,
                             "registered review, actual reader gestures and real model ranking need "
                                     + "manual UI/device acceptance; synthetic checks are not those measurements");
@@ -400,6 +405,157 @@ public final class KnowledgeDeviceQaRunner {
                     + "synthetic cache only, no SAF, journal replay or activation";
         } finally {
             Arrays.fill(password, '\0');
+            removeSandbox(sandbox);
+        }
+    }
+
+    /** Actual bridge, with a disposable journal and no real peer trust or keys. */
+    private String checkSyntheticPeerReview() throws Exception {
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Cannot create peer QA sandbox");
+        try {
+            final File vault = new File(sandbox, "vault");
+            if (!vault.mkdir()) throw new IOException("Cannot create peer fixture");
+            final String foreign = new File(sandbox, "foreign").getAbsolutePath();
+            final String local = new File(sandbox, "local").getAbsolutePath();
+            final String other = new File(sandbox, "other").getAbsolutePath();
+            final String path = "synthetic-peer.md";
+            final String source = "# Synthetic\nСтресс приводит к бессоннице.\n";
+            final File note = new File(vault, path);
+            writeFixture(note, source);
+            ensureRunning();
+            final String fragment = KnowledgePythonBridge.inspect(context, path, source)
+                    .getJSONArray("fragments").getJSONObject(1).getString("id");
+            final JSONObject reading = KnowledgePythonBridge.preview(context, foreign, path, source, fragment);
+            KnowledgePythonBridge.decide(context, foreign, path, source, fragment,
+                    reading.getJSONObject("preview").getJSONArray("options").getJSONObject(0).getString("reading_id"),
+                    "claim", reading.getString("source_hash"), null);
+            final File foreignJournal = new File(foreign, "data/formal/journal.jsonl");
+            final byte[] raw = readFixtureBytes(foreignJournal);
+            final String text = new String(raw, StandardCharsets.UTF_8);
+            final String remoteSha = syntheticModelSha(raw);
+            final String emptySha = syntheticModelSha(new byte[0]);
+            final String fingerprint = new String(new char[64]).replace((char) 0, 'a');
+            final String vaultPath = vault.getCanonicalPath();
+            final JSONObject pre = KnowledgePythonBridge.peerJournalCompare(context, local,
+                    text, remoteSha, emptySha, 0, 1, fingerprint, vaultPath);
+            final JSONObject detail = pre.getJSONObject("detail");
+            if (!detail.getBoolean("can_adopt_statement") || new File(local).exists()
+                    || pre.getJSONObject("review_counts").getInt("unreviewed") != 1)
+                throw new SyntheticMismatch("verdict=PEER_PREVIEW_MISMATCH");
+            final String token = detail.getString("statement_token");
+            ensureRunning();
+            writeFixture(note, source + "\nSynthetic changed");
+            boolean refused = false;
+            try {
+                KnowledgePythonBridge.recordPeerReview(context, local, text, remoteSha,
+                        emptySha, fingerprint, 1, "adopt_statement", vaultPath, token);
+            } catch (Exception expected) { refused = true; }
+            final File journal = new File(local, "data/formal/journal.jsonl");
+            if (!refused || journal.exists()) throw new SyntheticMismatch("verdict=PEER_STALE_SOURCE_ACCEPTED");
+            writeFixture(note, source);
+            ensureRunning();
+            KnowledgePythonBridge.recordPeerReview(context, local, text, remoteSha,
+                    emptySha, fingerprint, 1, "hold", vaultPath, "");
+            final String heldSha = syntheticModelSha(readFixtureBytes(journal));
+            if (KnowledgePythonBridge.activeDecisions(context, local, 0).getInt("total") != 0
+                    || !"hold".equals(KnowledgePythonBridge.peerJournalCompare(context, local, text,
+                    remoteSha, heldSha, 0, 1, fingerprint, vaultPath).getJSONObject("detail").getString("review_state")))
+                throw new SyntheticMismatch("verdict=PEER_HOLD_ACTIVATED");
+            ensureRunning();
+            final JSONObject fresh = KnowledgePythonBridge.peerJournalCompare(context, local, text,
+                    remoteSha, heldSha, 0, 1, fingerprint, vaultPath).getJSONObject("detail");
+            KnowledgePythonBridge.recordPeerReview(context, local, text, remoteSha,
+                    heldSha, fingerprint, 1, "adopt_statement", vaultPath, fresh.getString("statement_token"));
+            final byte[] accepted = readFixtureBytes(journal);
+            final String acceptedSha = syntheticModelSha(accepted);
+            final JSONObject replay = KnowledgePythonBridge.peerJournalCommitments(context,
+                    new String(accepted, StandardCharsets.UTF_8), acceptedSha);
+            if (replay.getInt("count") != 2 || KnowledgePythonBridge.activeDecisions(context, local, 0).getInt("total") != 1)
+                throw new SyntheticMismatch("verdict=PEER_ACCEPT_REPLAY_MISMATCH");
+            ensureRunning();
+            if (!KnowledgePythonBridge.recordPeerReview(context, local, text, remoteSha, acceptedSha,
+                    fingerprint, 1, "adopt_statement", vaultPath, fresh.getString("statement_token")).getBoolean("duplicate")
+                    || !Arrays.equals(accepted, readFixtureBytes(journal)))
+                throw new SyntheticMismatch("verdict=PEER_DUPLICATE_WRITE");
+            refused = false;
+            try {
+                KnowledgePythonBridge.recordPeerReview(context, local, text, remoteSha, acceptedSha,
+                        fingerprint, 1, "reject", vaultPath, "");
+            } catch (Exception expected) { refused = true; }
+            if (!refused || !Arrays.equals(accepted, readFixtureBytes(journal)))
+                throw new SyntheticMismatch("verdict=PEER_TERMINAL_CHANGED");
+            ensureRunning();
+            final JSONObject isolated = KnowledgePythonBridge.peerJournalCompare(context, other,
+                    text, remoteSha, emptySha, 0, 1, fingerprint, vaultPath).getJSONObject("detail");
+            if (!isolated.getString("review_state").isEmpty() || new File(other).exists()
+                    || !Arrays.equals(raw, readFixtureBytes(foreignJournal))
+                    || !source.equals(new String(readFixtureBytes(note), StandardCharsets.UTF_8)))
+                throw new SyntheticMismatch("verdict=PEER_SCOPE_OR_SOURCE_CHANGED");
+            return "read-only preview, stale source refusal, hold, adoption, replay, idempotency, terminal verdict, isolated workspace; synthetic only";
+        } finally {
+            removeSandbox(sandbox);
+        }
+    }
+
+    /** Pure high-water/AAD primitives, without opening device keys or trust prefs. */
+    private String checkSyntheticPeerScope() throws Exception {
+        final String a = new String(new char[64]).replace((char) 0, 'a');
+        final String b = new String(new char[64]).replace((char) 0, 'b');
+        final String c = new String(new char[64]).replace((char) 0, 'c');
+        final String d = new String(new char[64]).replace((char) 0, 'd');
+        final String scope = a + "_SCOPED", other = b + "_SCOPED";
+        final String signer = KnowledgeScopedPeerHighWater.signer(scope, a);
+        final String otherSigner = KnowledgeScopedPeerHighWater.signer(other, a);
+        Map<String, java.util.Set<String>> history = new HashMap<>();
+        KnowledgeScopedPeerHighWater.recordAncestors(history, signer, new String[]{a, b, c});
+        history = KnowledgeScopedPeerHighWater.decode(KnowledgeScopedPeerHighWater.encode(history));
+        ensureRunning();
+        boolean refused = false;
+        try {
+            KnowledgeScopedPeerHighWater.recordAncestors(history, signer, new String[]{a, b});
+        } catch (IOException expected) { refused = true; }
+        if (!refused || signer.equals(otherSigner))
+            throw new SyntheticMismatch("verdict=PEER_ANCESTOR_OR_SCOPE_MISMATCH");
+        KnowledgeScopedPeerHighWater.recordAncestors(history, signer, new String[]{a, d});
+        KnowledgeScopedPeerHighWater.recordAncestors(history, otherSigner, new String[]{a, b});
+        final String record = KnowledgeScopedPeerInbox.recordName(a, c);
+        if (Arrays.equals(KnowledgeScopedPeerInbox.aad(scope, record), KnowledgeScopedPeerInbox.aad(other, record)))
+            throw new SyntheticMismatch("verdict=PEER_AAD_SCOPE_MISMATCH");
+        return "canonical ledger roundtrip; ancestor refusal, divergent branch allowed, scope and AAD isolation; no device key access";
+    }
+
+    /** Production chunked cipher using an isolated cache, not scheduled backup. */
+    private String checkSyntheticPortableCipher() throws Exception {
+        final File sandbox = new File(context.getCacheDir(), "dpks-device-qa-" + UUID.randomUUID());
+        if (!sandbox.mkdir()) throw new IOException("Cannot create portable cipher QA sandbox");
+        final char[] password = "synthetic-portable-qa-password".toCharArray();
+        final byte[] plain = new byte[1024 * 1024 + 17];
+        Arrays.fill(plain, (byte) 42);
+        try {
+            ensureRunning();
+            final ByteArrayOutputStream encrypted = new ByteArrayOutputStream();
+            try (OutputStream out = KnowledgePortableCipher.encrypt(encrypted, password)) {
+                out.write(plain);
+            }
+            final byte[] sealed = encrypted.toByteArray();
+            final File staged = KnowledgePortableCipher.decryptToVerifiedStaging(
+                    new ByteArrayInputStream(sealed), sandbox, password, this::isCancelled);
+            if (!Arrays.equals(plain, readFixtureBytes(staged)) || !staged.delete())
+                throw new SyntheticMismatch("verdict=PORTABLE_CIPHER_ROUNDTRIP");
+            ensureRunning();
+            boolean refused = false;
+            try {
+                KnowledgePortableCipher.decryptToVerifiedStaging(new ByteArrayInputStream(
+                        Arrays.copyOf(sealed, sealed.length - 1)), sandbox, password, this::isCancelled);
+            } catch (Exception expected) { refused = true; }
+            final String[] remaining = sandbox.list();
+            if (!refused || remaining == null || remaining.length != 0)
+                throw new SyntheticMismatch("verdict=PORTABLE_CIPHER_TRUNCATION");
+            return "DPKSB002 multi-chunk roundtrip, mandatory authenticated final record, failed staging cleanup; synthetic only";
+        } finally {
+            Arrays.fill(password, (char) 0);
+            Arrays.fill(plain, (byte) 0);
             removeSandbox(sandbox);
         }
     }

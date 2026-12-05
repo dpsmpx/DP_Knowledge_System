@@ -56,3 +56,13 @@ DPKS-компоненты и правообладателей. Этот экра
 статический контракт. Полный аудит third-party license/NOTICE и signing ID
 кандидата **открыт** до проверки фактической поставки. Зелёный CI,
 синтетический APK и этот документ не заменяют release QA.
+
+### Exact debug APK evidence inventory (05.12.2026)
+Normal Android CI now adds APK_INVENTORY.json alongside SOURCE_COMMIT
+and SHA256SUMS, describing the actual debug APK digest, compressed and
+uncompressed entry totals, JNI ABI inventory and byte counts, Chaquopy
+payload counts, and candidate notice/license entry names. This is
+metadata-only and runs after existing package/privacy/native gates
+without an extra workflow. It does not inspect license text, resolve
+transitive Gradle dependencies, establish rights or verify the final
+signed APK; the mandatory release audit above remains OPEN.

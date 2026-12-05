@@ -131,3 +131,14 @@ journal-bearing DPKSB002 adapter to scoped pending restore implemented.
 CI pending; device NOT RUN. Notes-only restoration, archive deletion,
 automatic external transfer, peer archives/merge, actual clean-install
 restoration and full release acceptance remain open.
+
+### Updated candidate scope (05.12.2026)
+PR #318 extends #299 with adapted BACKUP-SCOPE-01a–d: scoped encrypted
+daily capture/schedule/export/restore, paired signed journal exchange,
+encrypted inbox, high-water and manual causal review. HEAD 922af6f
+passed both normal workflows. The original #74 is not blindly merged;
+full physical acceptance and remaining unsupported operations are open.
+Earlier exclusion above describes #299, not the current #318 candidate.
+The new debug artifact adds APK_INVENTORY.json; verify SHA256SUMS and
+SOURCE_COMMIT, distinguish unsigned-release candidate/debug signing
+from final signed release. Inventory is descriptive, not license clearance.

@@ -614,3 +614,19 @@ and common causal prefix checks; installation-wide inbox key recreation
 guard; synthetic round-trip/alias/receipt/scope tests; physical test
 matrix. CI pending. Physical integration NOT RUN. No automatic replay,
 foreign policy/schema or source annotations activation. No main merge.
+
+### R8 integration acceptance: exact-candidate evidence and synthetic device suite
+HEAD 922af6f: Python 47551565528 / Android 47551565487 SUCCESS.
+Stop narrow peer implementation pass; remaining context/policy/schema
+adoption remains separate backlog, not automatic activation. Extend
+existing one-button device QA with real isolated bridge peer preview,
+stale source rejection, hold/accept/replay, idempotency/terminal and
+workspace separation; pure high-water ledger and AAD tests; chunked
+portable cipher roundtrip, truncation refusal and cleanup. Explicit
+PEER-DEVICE-R8 SKIP for real trust, SAF, two installations and scheduler.
+Existing normal Android CI exports deterministic exact-debug-APK
+inventory (source commit/SHA, byte counts, native ABI, Python payload,
+notice candidates). Not SBOM, signed release or legal signoff.
+New CI pending; device NOT RUN. Next independent R8 gates: resolved
+release dependency/NOTICE audit, exact-candidate native ONNX and signed
+device acceptance; no main merge or release without owner approval.

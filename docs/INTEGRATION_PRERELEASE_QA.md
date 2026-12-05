@@ -132,3 +132,14 @@ Record each case PASS/FAIL/SKIP with app version and Android API:
 No personal contents, passwords, fingerprints or paths in the report.
 No device results collected; automated synthetic regressions are not
 a substitute for Android Keystore/SAF and multi-device verification.
+
+### R8 device QA extension (candidate after 922af6f)
+One existing unified button additionally runs PEER-REVIEW-R8 (actual
+Java/Python isolated journal, stale source refusal, hold, adoption,
+replay and idempotency), PEER-SCOPE-R8 (pure ancestor ledger/AAD), and
+BACKUP-V2-R8 (multi-chunk authenticated cipher and truncated-tail
+cleanup). These checks use disposable cache or in-memory fixtures only.
+PEER-DEVICE-R8 remains SKIP: actual Keystore, SAF, pairing, revocation,
+two-device transfer and scheduled background execution require manual QA.
+New reports therefore contain more named tests; do not compare totals
+without checking version. Physical acceptance NOT RUN.

@@ -12,6 +12,7 @@ on:
       - 'schemas/**'
       - 'scripts/ci_verify_apk_privacy.py'
       - 'scripts/ci_verify_apk_packaging.py'
+      - 'scripts/ci_apk_evidence_inventory.py'
   workflow_dispatch:
 
 # Keep only the latest unmerged candidate running when the PR changes.
@@ -154,6 +155,8 @@ jobs:
           cp -- "${apks[0]}" "$output/dpks-integration-debug.apk"
           (cd "$output" && sha256sum dpks-integration-debug.apk > SHA256SUMS)
           printf '%s\n' "$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"
+          python3 scripts/ci_apk_evidence_inventory.py "$output/dpks-integration-debug.apk" \
+            "$(git rev-parse HEAD)" > "$output/APK_INVENTORY.json"
       - name: Upload verified debug QA candidate (not a release)
         uses: actions/upload-artifact@v7
         with:
