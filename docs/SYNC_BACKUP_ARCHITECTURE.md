@@ -309,3 +309,13 @@ activated. Terminal decisions require a separate future reconsideration
 protocol; not implemented. Older clients without peer_review support
 will reject the new journal operation. General causal replay and
 source-verified assertion adoption still open.
+
+### Source-verified manual adoption
+Single ordinary CNL statement only, matching exact local UTF-8 bytes,
+fragment, reading, canonical node and displayed role. Reconstruct local
+provenance, check current foreign acceptance, local duplicate/rejection,
+complementary support and transition preflight. Recompute plan hash on
+explicit commit under the existing scoped trust and journal CAS. No
+foreign policy/confidence or direct foreign event replay. Local note
+writes by unrelated external processes are not serialized with the
+journal; source is checked again during preparation, not locked.

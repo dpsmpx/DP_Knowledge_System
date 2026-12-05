@@ -3177,7 +3177,7 @@ def peer_journal_commitments(content: str, expected_sha256: str) -> str:
 
 def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
                          local_sha: str = "", offset: int = 0, detail_seq: int = -1,
-                         fingerprint: str = "") -> str:
+                         fingerprint: str = "", vault_dir: str = "") -> str:
     """Read-only scoped comparison. Android authenticates sender and pins route."""
     from ksys.store.journal_recovery import _snapshot
     from ksys.store.peer_comparison import compare_histories
@@ -3202,6 +3202,19 @@ def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
         annotate_review(result, local, remote, remote_info["commitments"],
                         fingerprint, Workspace(workspace).config().get("actor", "human:me"),
                         detail_seq)
+        if detail_seq >= 0 and vault_dir:
+            detail = result["detail"]
+            detail["can_adopt_statement"] = False
+            if detail["review_state"] in ("", "hold") and detail["operation"] == "accept":
+                try:
+                    plan = _peer_statement_plan(workspace, vault_dir, local, remote, detail_seq)
+                    detail.update(can_adopt_statement=True, statement_role=plan["role"],
+                                  statement_source=plan["provenance"]["document"],
+                                  statement_text=plan["provenance"]["text"],
+                                  statement_ksf=node_from_dict(plan["node"]).ksf(),
+                                  statement_token=_peer_statement_token(plan))
+                except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
+                    detail["statement_blocked"] = True
     # No payloads appear in summary pages. Detail is bounded, explicit and local.
     return json.dumps(dict(result, protocol="dpksys.backup.v1",
                            local_sha256=local_digest, remote_sha256=remote_sha,
@@ -3209,8 +3222,89 @@ def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
                       ensure_ascii=False, sort_keys=True)
 
 
+def _peer_statement_token(plan: dict) -> str:
+    return hashlib.sha256(canonical_json(plan).encode("utf-8")).hexdigest()
+
+
+def _peer_statement_plan(workspace: Workspace, vault_dir: str, local: str,
+                         remote: str, seq: int) -> dict:
+    """Reconstruct one CNL statement against the exact live local note.
+
+    No remote path outside the selected vault, no manual paraphrase,
+    policy authority, confidence, override, schema or source metadata import.
+    """
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.state import KnowledgeState
+    from ksys.ir.validate import check_node
+    from ksys.core.errors import Severity
+    events = [json.loads(line) for line in remote.split("\n") if line.strip()]
+    event = events[seq - 1]
+    data = event["data"]
+    if event["op"] != "accept" or data.get("role") not in ("claim", "hypothesis", "fact"):
+        raise ValueError("Only ordinary statement acceptance is supported")
+    if set(data) - {"node", "role", "provenance", "confidence", "candidates"} or data.get("candidates"):
+        raise ValueError("Special acceptance requires separate local review")
+    source = data["provenance"]
+    if (source.get("source_type") != "vault_note" or source.get("extraction", {}).get("method") != "cnl"
+            or source.get("review_policy") is not None or source.get("human_statement") is not None):
+        raise ValueError("Unsupported foreign provenance")
+    relative = source["document"]
+    if (not isinstance(relative, str) or not relative or len(relative) > 1024
+            or "\\" in relative or any(ord(ch) < 32 for ch in relative)
+            or any(part in ("", ".", "..") for part in relative.split("/"))
+            or not relative.lower().endswith((".md", ".markdown"))):
+        raise ValueError("Unsafe source path")
+    vault = Path(vault_dir)
+    target = vault / relative
+    if not vault.is_absolute() or vault.resolve() != vault or target.resolve() != target or not target.is_file():
+        raise ValueError("Local source unavailable or redirected")
+    raw = _snapshot(target, MAX_IMPORT_BYTES)
+    if raw is None or hashlib.sha256(raw).hexdigest() != source.get("document_sha"):
+        raise ValueError("Local source differs")
+    markdown = raw.decode("utf-8", errors="strict")
+    fragment = _fragment(relative, markdown, source["fragment_id"])
+    if (list(fragment.span) != source.get("span") or fragment.text != source.get("text")
+            or fragment.text_hash != source.get("text_hash") or fragment.locator != source.get("locator")
+            or len(fragment.text.encode("utf-8")) > 8192):
+        raise ValueError("Foreign fragment differs")
+    reading = source["extraction"]["reading_id"]
+    kb = _kb(str(workspace.root))
+    local_raw = _snapshot(workspace.journal_path, MAX_JOURNAL_BYTES)
+    if (local_raw or b"") != local.encode("utf-8"):
+        raise ValueError("Local journal changed during source validation")
+    preview = kb.preview(fragment.plain, origin=fragment.id, mode="import")
+    option = next((o for o in preview.options if o["reading_id"] == reading), None)
+    if (preview.formalization.status in ("NO_PARSE", "UNRESOLVED", "AMBIGUOUS")
+            or option is None or len(option["nodes"]) != 1 or option["unresolved"]
+            or any(str(d.get("severity", "")).lower() == "error" for d in option["diagnostics"])):
+        raise ValueError("Local interpretation differs or is ambiguous")
+    node = convert_role(option["nodes"][0], data["role"])
+    if (node.to_dict() != data["node"] or node.TYPE != data["role"]
+            or node.id in kb.state.records or node.id in kb.state.rejected
+            or kb.conflicts_for([node])
+            or any(d.severity == Severity.ERROR for d in check_node(node))):
+        raise ValueError("Local knowledge differs, conflicts or was already decided")
+    remote_state = KnowledgeState.replay([Entry(e["seq"], e["id"], e["prev"], e["ts"],
+                              e["actor"], e["op"], e["data"], e.get("note")) for e in events])
+    record = remote_state.records.get(node.id)
+    if not remote_state.active(node.id) or record is None or record.journal[-1] != event["id"]:
+        raise ValueError("Foreign acceptance has been superseded")
+    kb._preflight_transition([], [node])
+    if _snapshot(target, MAX_IMPORT_BYTES) != raw:
+        raise ValueError("Local source changed during validation")
+    provenance = {"source_type": "vault_note", "document": relative,
+                  "document_sha": source["document_sha"], "fragment_id": fragment.id,
+                  "locator": fragment.locator, "span": list(fragment.span),
+                  "text": fragment.text, "text_hash": fragment.text_hash,
+                  "extraction": {"method": "cnl", "reading_id": reading}}
+    _attach_reviewed_context(provenance, fragment, markdown)
+    return {"node": node.to_dict(), "role": node.TYPE, "provenance": provenance,
+            "confidence": None, "candidates": []}
+
+
 def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
-                       local_sha: str, fingerprint: str, seq: int, verdict: str) -> str:
+                       local_sha: str, fingerprint: str, seq: int, verdict: str,
+                       vault_dir: str = "", expected_plan: str = "") -> str:
     """Explicit local append. Android must reauthenticate scoped signer and grant."""
     from ksys.store.journal_recovery import _snapshot
     from ksys.store.peer_review import prepare_review
@@ -3236,6 +3330,12 @@ def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
     if prior is not None:
         return json.dumps({"protocol": "dpksys.backup.v1", "journal_id": prior,
                            "duplicate": True, "verdict": verdict})
+    if verdict == "adopt_statement":
+        plan = _peer_statement_plan(workspace, vault_dir, local, remote, seq)
+        if not expected_plan or _peer_statement_token(plan) != expected_plan:
+            raise ValueError("Source or interpretation changed after confirmation")
+        plan["peer_review"] = payload
+        payload = plan
     # Journal.append checks its captured stamp under the cross-process writer lock.
     # Keep bounded journal export/review viable even after adding a receipt.
     if len(entries) >= 100_000 or len(local.encode()) + len(canonical_json(payload).encode()) + 2048 > MAX_JOURNAL_BYTES:

@@ -73,4 +73,8 @@
     <string name="knowledge_peer_adopt_warning">Explicitly replace or set the displayed local label? A new local label event will retain references to both histories. No facts, claims or source files are imported.</string>
     <string name="knowledge_peer_receipt_warning">Append a local review receipt referencing both histories? This does not apply the incoming event. Reject and keep-local are final for this event; defer may be reconsidered.</string>
     <string name="knowledge_peer_review_saved">Review recorded in local history</string>
+    <string name="knowledge_peer_adopt_statement">Adopt verified statement</string>
+    <string name="knowledge_peer_statement_values">Verified local source\nRole: %1$s\nNote: %2$s\nFragment: %3$s\nFormal statement: %4$s</string>
+    <string name="knowledge_peer_statement_blocked">Acceptance unavailable: local source, interpretation, previous decision or conflict checks did not pass.</string>
+    <string name="knowledge_peer_statement_warning">Accept the displayed statement in its displayed role as a new local decision? Matching source bytes and interpretation will be checked again. Peer confidence and policies are not imported.</string>
 </resources>

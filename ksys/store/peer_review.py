@@ -5,7 +5,7 @@ import json
 import re
 import unicodedata
 
-VERDICTS = {"hold", "reject", "keep_local", "adopt_label"}
+VERDICTS = {"hold", "reject", "keep_local", "adopt_label", "adopt_statement"}
 FIELDS = {"peer_fingerprint", "remote_event_commitment", "remote_branch_commitment",
           "local_commitment", "common_commitment", "local_sha256", "remote_sha256",
           "remote_seq", "verdict"}
@@ -38,15 +38,15 @@ def _receipts(events, actor, fingerprint):
         if e["actor"] != actor:
             continue
         data = e["data"]
-        receipt = data if e["op"] == "peer_review" else data.get("peer_review") if e["op"] == "label" else None
+        receipt = data if e["op"] == "peer_review" else data.get("peer_review") if e["op"] in ("label", "accept") else None
         if receipt is None:
             continue
         try:
             validate_receipt(receipt)
         except (ValueError, TypeError, KeyError):
             continue
-        if (receipt["peer_fingerprint"] != fingerprint
-                or (receipt["verdict"] == "adopt_label") != (e["op"] == "label")):
+        expected_op = {"adopt_label": "label", "adopt_statement": "accept"}.get(receipt["verdict"], "peer_review")
+        if receipt["peer_fingerprint"] != fingerprint or e["op"] != expected_op:
             continue
         key = receipt["remote_event_commitment"]
         if key not in latest or latest[key][0] == "hold":
@@ -127,4 +127,8 @@ def prepare_review(local_text, remote_text, local_commits, remote_commits,
             raise ValueError("Only a bounded current foreign label can be adopted")
         return "label", {"key": label["label_key"], "label": label["incoming_label"],
                          "peer_review": receipt}, None
+    if verdict == "adopt_statement":
+        # The Android bridge must independently reconstruct and validate the
+        # source-bound payload before appending. Never replay foreign data.
+        return "accept", receipt, None
     return "peer_review", receipt, None

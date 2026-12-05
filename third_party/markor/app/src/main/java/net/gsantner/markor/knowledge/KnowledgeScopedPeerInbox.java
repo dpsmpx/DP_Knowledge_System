@@ -175,7 +175,7 @@ final class KnowledgeScopedPeerInbox {
             if (!journal.equals(journal.getCanonicalFile()) || (journal.exists() && !journal.isFile()))
                 throw new IOException("Local journal path unavailable");
             JSONObject result = KnowledgePythonBridge.peerJournalCompare(context, workspace.getAbsolutePath(),
-                    KnowledgePeerTransport.text(payload.journal), preview.sha, localSha, offset, detailSeq, preview.fingerprint);
+                    KnowledgePeerTransport.text(payload.journal), preview.sha, localSha, offset, detailSeq, preview.fingerprint, root.getCanonicalPath());
             if (!preview.sha.equals(result.getString("remote_sha256")) || !result.getBoolean("read_only"))
                 throw new IOException("Unexpected peer comparison");
             KnowledgeScopedPeerIdentity.requireScope(context, root, scope, access);
@@ -185,7 +185,7 @@ final class KnowledgeScopedPeerInbox {
     }
 
     static JSONObject review(Context context, File root, String scope, String name,
-            String localSha, String remoteSha, String grant, int seq, String verdict,
+            String localSha, String remoteSha, String grant, int seq, String verdict, String plan,
             KnowledgeWorkspaceOperations.Access access) throws Exception {
         return readAuthenticated(context, root, scope, name, access, (payload, preview) -> {
             if (!preview.sha.equals(remoteSha) || !preview.grant.equals(grant))
@@ -198,7 +198,7 @@ final class KnowledgeScopedPeerInbox {
             KnowledgeWorkspaceOperations.requireReadAccess(access);
             JSONObject result = KnowledgePythonBridge.recordPeerReview(context, workspace.getAbsolutePath(),
                     KnowledgePeerTransport.text(payload.journal), remoteSha, localSha,
-                    preview.fingerprint, seq, verdict);
+                    preview.fingerprint, seq, verdict, root.getCanonicalPath(), plan);
             if (!verdict.equals(result.getString("verdict"))) throw new IOException("Unexpected review result");
             return result;
         });

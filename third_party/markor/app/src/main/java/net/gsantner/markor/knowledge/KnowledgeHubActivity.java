@@ -2586,8 +2586,13 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     ? "\n\n" + getString(R.string.knowledge_peer_label_values,
                         event.optString("label_key"), event.isNull("local_label") ? getString(R.string.knowledge_peer_no_label)
                                 : event.getString("local_label"), event.getString("incoming_label")) : "";
+            final String statementSummary = event.optBoolean("can_adopt_statement")
+                    ? "\n\n" + getString(R.string.knowledge_peer_statement_values,
+                        event.optString("statement_role"), event.optString("statement_source"),
+                        event.optString("statement_text"), event.optString("statement_ksf"))
+                    : event.optBoolean("statement_blocked") ? "\n\n" + getString(R.string.knowledge_peer_statement_blocked) : "";
             message.setText(getString(R.string.knowledge_peer_detail_warning) + "\n\n"
-                    + event.getString("event_json") + labelSummary + "\n\n"
+                    + event.getString("event_json") + labelSummary + statementSummary + "\n\n"
                     + getString(peerReviewStateLabel(reviewed)));
             final android.widget.ScrollView scroll = new android.widget.ScrollView(this);
             scroll.addView(message);
@@ -2645,6 +2650,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
             case "reject": return R.string.knowledge_peer_reject;
             case "keep_local": return R.string.knowledge_peer_keep_local;
             case "adopt_label": return R.string.knowledge_peer_adopt_label;
+            case "adopt_statement": return R.string.knowledge_peer_adopt_statement;
             default: return R.string.knowledge_peer_unreviewed;
         }
     }
@@ -2663,6 +2669,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
         }
         final String[] choices = event.optBoolean("can_adopt_label")
                 ? new String[]{"hold", "reject", "keep_local", "adopt_label"}
+                : event.optBoolean("can_adopt_statement")
+                ? new String[]{"hold", "reject", "keep_local", "adopt_statement"}
                 : new String[]{"hold", "reject", "keep_local"};
         final String[] labels = new String[choices.length];
         for (int i = 0; i < choices.length; i++) labels[i] = getString(peerReviewStateLabel(choices[i]));
@@ -2671,7 +2679,8 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                     if (!access.allowed()) return;
                     final String verdict = choices[which];
                     final String warning = getString("adopt_label".equals(verdict)
-                            ? R.string.knowledge_peer_adopt_warning : R.string.knowledge_peer_receipt_warning);
+                            ? R.string.knowledge_peer_adopt_warning : "adopt_statement".equals(verdict)
+                            ? R.string.knowledge_peer_statement_warning : R.string.knowledge_peer_receipt_warning);
                     showDailyBackupDialog(new AlertDialog.Builder(this)
                             .setTitle(labels[which]).setMessage(warning)
                             .setNegativeButton(android.R.string.cancel, null)
@@ -2682,7 +2691,7 @@ public final class KnowledgeHubActivity extends MarkorBaseActivity {
                                         final JSONObject result;
                                         synchronized (KnowledgeWorkspaceOperations.LOCK) {
                                             result = KnowledgeScopedPeerInbox.review(this, root, scope, record,
-                                                    localSha, remoteSha, grant, seq, verdict, access);
+                                                    localSha, remoteSha, grant, seq, verdict, event.optString("statement_token"), access);
                                         }
                                         runOnUiThread(() -> {
                                             if (!access.allowed()) return;

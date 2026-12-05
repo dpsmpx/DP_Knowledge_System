@@ -544,3 +544,19 @@ preview); Python 47545205306 test module import failure under root
 unittest discovery (833 tests, 1 loader error). Correct both in one
 commit; no assertions or workflows disabled. Recheck CI before extending
 source-verified adoption. Device NOT RUN.
+
+### BACKUP-SCOPE-01d source-verified statement adoption — 05.12.2026
+Manual review correction HEAD 680b7fc: Python 47545835912 / Android
+47545835948 SUCCESS. Add explicit single CNL accept translation for
+fact/claim/hypothesis. Exact selected local note path (no redirects),
+UTF-8 byte hash, fragment ID/text/hash/span/locator, matching reading,
+canonical node and displayed role; reparse and compare again on commit.
+Require current foreign active acceptance and no local duplicate,
+rejection or complementary support; transition dry-run. New local
+accept carries causal receipt and reconstructed provenance/context,
+no copied confidence, policy, override, manual paraphrase or metadata.
+Pin source-derived plan digest, both journal hashes and peer grant.
+Page review status includes accept receipts. No automatic replay.
+Tests added for adoption, stale source/token, unsafe path, duplicate.
+CI pending; device NOT RUN. Broader structural/context/batch translations
+and physical integration acceptance remain; no main merge/release.
