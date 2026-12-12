@@ -31,6 +31,7 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
 
+import net.gsantner.markor.R;
 import net.gsantner.markor.activity.MarkorBaseActivity;
 import net.gsantner.markor.model.AppSettings;
 
@@ -86,6 +87,10 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private Button collectionTools;
     private AlertDialog activeLibraryQuestionDialog;
     private AlertDialog activeReaderStatus;
+    private AlertDialog activeQuoteDialog;
+    private AlertDialog activeQuoteActions;
+    private boolean readerForeground;
+    private int readerSession;
     private PopupMenu activeReaderMenu;
     private String activeCollectionQuery = "";
     private boolean collectionQuestionMode;
@@ -133,18 +138,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         shelf = column();
         shelf.addView(label("Библиотека книг", 23));
         shelf.addView(label("Изучение без сети · PDF с текстом, EPUB, FB2, DOCX, TXT, Markdown.", 14));
-        shelf.addView(button("Форматы и защита данных", () -> new AlertDialog.Builder(this)
-                .setTitle("Как DPKS хранит книги")
-                .setMessage("Оригиналы книг хранятся в приватном каталоге приложения БЕЗ "
-                        + "дополнительного шифрования и входят в полный пакет миграции "
-                        + "в открытом виде. DPKS не отправляет книги в Интернет. "
-                        + "TXT и Markdown должны быть в UTF-8. Поддерживается только текстовая "
-                        + "часть EPUB, FB2 и DOCX, а также текстовый слой PDF до 300 страниц. "
-                        + "Сканированные PDF, изображения, DRM и PDF с паролем не анализируются. "
-                        + "Копирование в системный буфер обмена делает текст доступным другим "
-                        + "приложениям. Markdown-цитаты через SAF тоже сохраняются открытыми. "
-                        + "Нейросетевой анализ и API — отдельные будущие этапы.")
-                .setPositiveButton(android.R.string.ok, null).show()));
+        shelf.addView(menuButton(getString(R.string.knowledge_book_shelf_tools), this::showShelfTools));
         importButton = button("Импортировать книгу", () -> chooseBook());
         shelf.addView(importButton);
         final LinearLayout collectionControls = new LinearLayout(this);
@@ -420,18 +414,187 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
                             book.file, book.extension);
                     return new OpenedBook(text, reference == null ? null
                             : KnowledgeBookNoteLink.findVerifiedPassage(text, reference));
-                }, opened -> {
-                    selected = book;
-                    extracted = opened.text;
-                    bookTitle.setText(book.title);
-                    query.setText("");
-                    updateReadingPosition(book, opened.text);
-                    reader.setVisibility(View.VISIBLE);
-                    shelf.setVisibility(View.GONE);
-                    back.setEnabled(true);
-                    showPassagesPage("", 0);
-                    if (opened.linkedPassage != null) showPassage(book, opened.linkedPassage);
-                });
+                }, opened -> displayOpenedBook(book, opened));
+    }
+
+    private void displayOpenedBook(final KnowledgeBookStore.Book book, final OpenedBook opened) {
+        selected = book;
+        extracted = opened.text;
+        bookTitle.setText(book.title);
+        query.setText("");
+        updateReadingPosition(book, opened.text);
+        reader.setVisibility(View.VISIBLE);
+        shelf.setVisibility(View.GONE);
+        back.setEnabled(true);
+        final int index = opened.linkedPassage == null ? 0 : opened.text.passages.indexOf(opened.linkedPassage);
+        showPassagesPage("", Math.max(0, index) / PASSAGE_PAGE_SIZE);
+        if (opened.linkedPassage != null) showPassage(book, opened.linkedPassage);
+    }
+
+    private void showBookFormats() {
+        new AlertDialog.Builder(this)
+                .setTitle("Как DPKS хранит книги")
+                .setMessage("Оригиналы книг хранятся в приватном каталоге приложения БЕЗ "
+                        + "дополнительного шифрования и входят в полный пакет миграции "
+                        + "в открытом виде. DPKS не отправляет книги в Интернет. "
+                        + "TXT и Markdown должны быть в UTF-8. Поддерживается только текстовая "
+                        + "часть EPUB, FB2 и DOCX, а также текстовый слой PDF до 300 страниц. "
+                        + "Сканированные PDF, изображения, DRM и PDF с паролем не анализируются. "
+                        + "Копирование в системный буфер обмена делает текст доступным другим "
+                        + "приложениям. Markdown-цитаты через SAF тоже сохраняются открытыми. "
+                        + "Нейросетевой анализ и API — отдельные будущие этапы.")
+                .setPositiveButton(android.R.string.ok, null).show();
+    }
+
+    private void showShelfTools(final View anchor) {
+        if (busy || !readerForeground || isAppAccessLocked()) return;
+        final PopupMenu menu = readerMenu(anchor);
+        addAction(menu, getString(R.string.knowledge_book_progress_overview),
+                () -> showProgressPage(false, 0));
+        addAction(menu, getString(R.string.knowledge_book_formats), this::showBookFormats);
+        menu.show();
+    }
+
+    private String progressCheckpoint(final KnowledgeBookStore.Book book) {
+        final String key = KnowledgeBookReadThrough.key(book.file.getName());
+        if (key == null) return "invalid";
+        try {
+            return getSharedPreferences(PROGRESS_PREFERENCES, MODE_PRIVATE).getString(key, null);
+        } catch (ClassCastException malformed) {
+            return "invalid";
+        }
+    }
+
+    private void showProgressPage(final boolean markedOnly, final int page) {
+        if (busy || !readerForeground || isAppAccessLocked()
+                || shelf.getVisibility() != View.VISIBLE || page < 0) return;
+        final int session = readerSession;
+        final List<KnowledgeBookStore.Book> snapshot = new ArrayList<>(books);
+        execute(getString(R.string.knowledge_book_progress_checking), () -> {
+            final List<KnowledgeBookStore.Book> filtered = new ArrayList<>();
+            final java.util.Map<String, String> markers = new java.util.HashMap<>();
+            for (final KnowledgeBookStore.Book book : snapshot) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Cancelled");
+                final String marker = progressCheckpoint(book);
+                if (!markedOnly || marker != null) {
+                    filtered.add(book);
+                    markers.put(book.file.getName(), marker);
+                }
+            }
+            final int offset = KnowledgeBookProgressOverview.offset(page, filtered.size());
+            final List<KnowledgeBookProgressOverview.Row> rows = new ArrayList<>();
+            for (int i = offset; i < Math.min(offset + KnowledgeBookProgressOverview.PAGE_SIZE, filtered.size()); i++) {
+                if (Thread.currentThread().isInterrupted()) throw new IOException("Cancelled");
+                final KnowledgeBookStore.Book book = filtered.get(i);
+                rows.add(KnowledgeBookProgressOverview.inspect(store, book, markers.get(book.file.getName())));
+            }
+            return new ProgressPage(rows, filtered.size(), snapshot.size(), offset);
+        }, result -> {
+            if (!readerForeground || session != readerSession || isAppAccessLocked()
+                    || shelf.getVisibility() != View.VISIBLE) return;
+            final String[] labels = new String[result.rows.size()];
+            for (int i = 0; i < labels.length; i++) {
+                final KnowledgeBookProgressOverview.Row row = result.rows.get(i);
+                final String description;
+                switch (row.state) {
+                    case IN_PROGRESS:
+                    case COMPLETE:
+                        description = getString(row.state == KnowledgeBookProgressOverview.State.COMPLETE
+                                ? R.string.knowledge_book_progress_complete : R.string.knowledge_book_progress_partial,
+                                row.ordinal, row.total);
+                        break;
+                    case STALE: description = getString(R.string.knowledge_book_progress_stale); break;
+                    case UNAVAILABLE: description = getString(R.string.knowledge_book_progress_unavailable); break;
+                    default: description = getString(R.string.knowledge_book_progress_unmarked);
+                }
+                labels[i] = row.book.title + " · " + row.book.file.getName().substring(0, 12) + "…\n" + description;
+            }
+            final String heading = getString(R.string.knowledge_book_progress_page,
+                    markedOnly ? getString(R.string.knowledge_book_progress_marked_filter)
+                            : getString(R.string.knowledge_book_progress_all_filter),
+                    result.rows.isEmpty() ? 0 : result.offset + 1,
+                    result.offset + result.rows.size(), result.filtered, result.library);
+            final LinearLayout contents = column();
+            contents.setPadding(dp(16), dp(8), dp(16), dp(8));
+            contents.addView(label(heading, 14));
+            contents.addView(label(getString(R.string.knowledge_book_progress_explanation), 14));
+            final ListView list = new ListView(this);
+            list.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, labels));
+            contents.addView(list, new LinearLayout.LayoutParams(-1, dp(320)));
+            final AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_progress_overview).setView(contents)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setNeutralButton(markedOnly ? R.string.knowledge_book_progress_all_filter
+                            : R.string.knowledge_book_progress_marked_filter,
+                            (d, w) -> showProgressPage(!markedOnly, 0))
+                    .setPositiveButton(R.string.knowledge_book_progress_pages,
+                            (d, w) -> showProgressPages(markedOnly, page, result.filtered, session))
+                    .create();
+            list.setOnItemClickListener((parent, view, position, id) -> {
+                if (!readerForeground || session != readerSession || busy || isAppAccessLocked()
+                        || position < 0 || position >= result.rows.size()) return;
+                dialog.dismiss();
+                chooseProgressBook(result.rows.get(position), session);
+            });
+            showLibraryQuestionDialog(dialog);
+        });
+    }
+
+    private static final class ProgressPage {
+        final List<KnowledgeBookProgressOverview.Row> rows;
+        final int filtered, library, offset;
+        ProgressPage(final List<KnowledgeBookProgressOverview.Row> rows, final int filtered,
+                final int library, final int offset) {
+            this.rows = rows; this.filtered = filtered; this.library = library; this.offset = offset;
+        }
+    }
+
+    private void showProgressPages(final boolean markedOnly, final int page, final int total,
+            final int session) {
+        if (!readerForeground || session != readerSession || busy || isAppAccessLocked()) return;
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_progress_pages)
+                .setNegativeButton(android.R.string.cancel, null);
+        if (page > 0) dialog.setNeutralButton(R.string.knowledge_book_read_previous,
+                (d, w) -> showProgressPage(markedOnly, page - 1));
+        if ((long) (page + 1) * KnowledgeBookProgressOverview.PAGE_SIZE < total)
+            dialog.setPositiveButton(R.string.knowledge_book_read_next,
+                    (d, w) -> showProgressPage(markedOnly, page + 1));
+        showLibraryQuestionDialog(dialog.create());
+    }
+
+    private void chooseProgressBook(final KnowledgeBookProgressOverview.Row row, final int session) {
+        if (!readerForeground || session != readerSession || busy || isAppAccessLocked()) return;
+        if (row.state != KnowledgeBookProgressOverview.State.IN_PROGRESS) {
+            open(row.book);
+            return;
+        }
+        showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                .setTitle(row.book.title)
+                .setItems(new String[]{getString(R.string.knowledge_book_progress_open),
+                        getString(R.string.knowledge_book_progress_continue)}, (d, which) -> {
+                    if (!readerForeground || session != readerSession || busy || isAppAccessLocked()) return;
+                    if (which == 0) open(row.book);
+                    else openAfterCheckpoint(row.book, row.checkpoint);
+                }).setNegativeButton(android.R.string.cancel, null).create());
+    }
+
+    private void openAfterCheckpoint(final KnowledgeBookStore.Book book, final String checkpoint) {
+        if (busy || !readerForeground || isAppAccessLocked()) return;
+        final int session = readerSession;
+        execute(getString(R.string.knowledge_book_progress_checking), () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result text = KnowledgeBookReader.extract(book.file, book.extension);
+            final int next = KnowledgeBookProgressOverview.nextIndex(book.file.getName(), text, checkpoint);
+            store.verify(book);
+            if (!checkpoint.equals(progressCheckpoint(book)))
+                throw new IOException("Reading checkpoint changed");
+            return new OpenedBook(text, text.passages.get(next));
+        }, opened -> {
+            if (!readerForeground || session != readerSession || isAppAccessLocked()
+                    || !checkpoint.equals(progressCheckpoint(book))) return;
+            displayOpenedBook(book, opened);
+        });
     }
 
     private void showSearchModes(final View anchor, final boolean wholeCollection) {
@@ -455,7 +618,15 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
             addAction(menu, "Метки страниц EPUB · перейти", this::showEpubPages);
         }
         addAction(menu, "Закладки этой книги", this::showBookmarks);
+        addAction(menu, getString(R.string.knowledge_book_recall_title), this::startBookRecall);
         addAction(menu, "Прогресс чтения…", this::showReadThroughActions);
+        final String checkpoint = progressCheckpoint(selected);
+        final KnowledgeBookReadThrough.Checked marked = savedReadThrough(selected, extracted);
+        if (checkpoint != null && marked != null && marked.ordinal < marked.total) {
+            final KnowledgeBookStore.Book book = selected;
+            addAction(menu, getString(R.string.knowledge_book_progress_continue),
+                    () -> openAfterCheckpoint(book, checkpoint));
+        }
         addAction(menu, "Статус чтения и навигации", this::showReaderStatus);
         addAction(menu, "Библиографическая карточка", this::showBibliography);
         addAction(menu, "Заметки и аннотации по этой книге", this::showRelatedNotes);
@@ -489,6 +660,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void dismissReaderChrome() {
         if (activeReaderMenu != null) activeReaderMenu.dismiss();
         if (activeReaderStatus != null) activeReaderStatus.dismiss();
+        if (activeQuoteDialog != null) activeQuoteDialog.dismiss();
+        if (activeQuoteActions != null) activeQuoteActions.dismiss();
     }
 
     private void addAction(final PopupMenu menu, final String title, final Runnable action) {
@@ -1361,6 +1534,163 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         });
     }
 
+    /** A disposable recall session uses user-selected, verified source fragments. */
+    private void startBookRecall() {
+        if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final int session = readerSession;
+        final boolean ranked = questionMode || !activePassageQuery.isEmpty();
+        final int sourceLabel = questionMode ? R.string.knowledge_book_recall_question_results
+                : ranked ? R.string.knowledge_book_recall_search_results : R.string.knowledge_book_recall_page;
+        showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_recall_title)
+                .setItems(new String[]{getString(R.string.knowledge_book_recall_bookmarks),
+                        getString(sourceLabel)}, (d, w) -> {
+                    if (recallCurrent(book, session)) startBookRecall(w == 1);
+                }).setNegativeButton(android.R.string.cancel, null).create());
+    }
+
+    private void startBookRecall(final boolean fromPage) {
+        if (busy || !readerForeground || isAppAccessLocked() || selected == null || extracted == null) return;
+        final KnowledgeBookStore.Book book = selected;
+        final int session = readerSession;
+        final KnowledgeBookText.Result shown = extracted;
+        final int page = passagePageIndex;
+        final int start = page * PASSAGE_PAGE_SIZE;
+        final boolean rankedQuestion = questionMode;
+        final String phrase = rankedQuestion ? activeEvidenceQuestion : activePassageQuery;
+        final boolean ranked = rankedQuestion || !phrase.isEmpty();
+        final List<KnowledgeBookText.Passage> visible = new ArrayList<>(results);
+        execute(getString(R.string.knowledge_book_recall_checking), () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
+            final List<KnowledgeBookRecall.Card> cards;
+            if (fromPage && ranked) {
+                cards = KnowledgeBookRecall.searchCandidates(book.file.getName(), shown, fresh,
+                        visible, phrase, page, rankedQuestion);
+            } else if (fromPage) {
+                cards = KnowledgeBookRecall.pageCandidates(book.file.getName(), shown, fresh,
+                        start, PASSAGE_PAGE_SIZE);
+            } else {
+                final KnowledgeBookBookmarks.Checked checked =
+                        KnowledgeBookBookmarks.resolve(book.file.getName(), fresh, savedBookmarks(book));
+                cards = KnowledgeBookRecall.candidates(book.file.getName(), fresh, checked);
+            }
+            store.verify(book);
+            return cards;
+        }, candidates -> {
+            if (!recallCurrent(book, session) || (fromPage && !recallPageCurrent(
+                    shown, page, rankedQuestion, phrase, visible))) return;
+            if (candidates.isEmpty()) {
+                visibleResultStatus(getString(fromPage && ranked ? R.string.knowledge_book_recall_results_empty
+                        : fromPage ? R.string.knowledge_book_recall_page_empty : R.string.knowledge_book_recall_empty));
+                return;
+            }
+            final String[] labels = new String[candidates.size()];
+            final boolean[] chosen = new boolean[candidates.size()];
+            for (int i = 0; i < labels.length; i++) {
+                final KnowledgeBookRecall.Card card = candidates.get(i);
+                labels[i] = card.section + " · " + card.unit + " " + card.number
+                        + " · #" + (card.index + 1);
+            }
+            showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_recall_select)
+                    .setMultiChoiceItems(labels, chosen, (d, w, checked) -> chosen[w] = checked)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.knowledge_book_recall_start, (d, w) -> {
+                        if (!recallCurrent(book, session) || (fromPage && !recallPageCurrent(
+                                shown, page, rankedQuestion, phrase, visible))) return;
+                        final List<Integer> positions = new ArrayList<>();
+                        for (int i = 0; i < chosen.length; i++) if (chosen[i]) positions.add(i);
+                        try {
+                            final KnowledgeBookRecall run = KnowledgeBookRecall.start(candidates, positions,
+                                    fromPage && rankedQuestion ? phrase : "");
+                            showRecallPrompt(book, session, run);
+                        } catch (IOException invalid) {
+                            visibleResultStatus(getString(R.string.knowledge_book_recall_select));
+                        }
+                    }).create());
+        });
+    }
+
+    private boolean recallPageCurrent(final KnowledgeBookText.Result shown, final int page,
+            final boolean rankedQuestion, final String phrase, final List<KnowledgeBookText.Passage> visible) {
+        return extracted == shown && page == passagePageIndex && rankedQuestion == questionMode
+                && phrase.equals(rankedQuestion ? activeEvidenceQuestion : activePassageQuery)
+                && (!rankedQuestion || phrase.contentEquals(query.getText())) && visible.equals(results);
+    }
+
+    private boolean recallCurrent(final KnowledgeBookStore.Book book, final int session) {
+        return !busy && readerForeground && session == readerSession && !isAppAccessLocked()
+                && selected != null && selected.file.getName().equals(book.file.getName())
+                && reader.getVisibility() == View.VISIBLE;
+    }
+
+    private void showRecallPrompt(final KnowledgeBookStore.Book book, final int session,
+            final KnowledgeBookRecall run) {
+        if (!recallCurrent(book, session)) return;
+        if (run.finished()) {
+            final AlertDialog.Builder summary = new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_recall_summary)
+                    .setMessage(getString(R.string.knowledge_book_recall_counts,
+                            run.recalled(), run.reviewAgain(), run.skipped(), run.total()))
+                    .setPositiveButton(android.R.string.ok, null);
+            if (run.canRetry()) summary.setNeutralButton(R.string.knowledge_book_recall_retry,
+                    (d, w) -> {
+                        if (recallCurrent(book, session)) showRecallPrompt(book, session, run.retry());
+                    });
+            showLibraryQuestionDialog(summary.create());
+            return;
+        }
+        final KnowledgeBookRecall.Card card = run.current();
+        final String prompt = getString(R.string.knowledge_book_recall_prompt,
+                run.completed() + 1, run.total(), card.section, card.unit, card.number, card.index + 1);
+        showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_recall_title)
+                .setMessage(run.question().isEmpty() ? prompt : prompt + "\n\n"
+                        + getString(R.string.knowledge_book_recall_question_prompt, run.question()))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setNeutralButton(R.string.knowledge_book_recall_skip, (d, w) -> {
+                    if (recallCurrent(book, session)) showRecallPrompt(book, session,
+                            run.skip());
+                })
+                .setPositiveButton(R.string.knowledge_book_recall_reveal, (d, w) ->
+                        revealRecallSource(book, session, run)).create());
+    }
+
+    private void revealRecallSource(final KnowledgeBookStore.Book book, final int session,
+            final KnowledgeBookRecall run) {
+        if (!recallCurrent(book, session) || run.finished()) return;
+        execute(getString(R.string.knowledge_book_recall_checking), () -> {
+            store.verify(book);
+            final KnowledgeBookText.Result fresh = KnowledgeBookReader.extract(book.file, book.extension);
+            final KnowledgeBookRecall.Card card = run.current();
+            if (card.requiresBookmark) {
+                final KnowledgeBookBookmarks.Checked checked = KnowledgeBookBookmarks.resolve(
+                        book.file.getName(), fresh, savedBookmarks(book));
+                if (!checked.passageIndices.contains(card.index))
+                    throw new IOException("Recall bookmark no longer available");
+            }
+            final KnowledgeBookText.Passage quote = card.resolve(book.file.getName(), fresh);
+            store.verify(book);
+            return quote.text;
+        }, quote -> {
+            if (!recallCurrent(book, session)) return;
+            showLibraryQuestionDialog(new AlertDialog.Builder(this)
+                    .setTitle(R.string.knowledge_book_recall_source)
+                    .setMessage(quote + "\n\n" + getString(R.string.knowledge_book_recall_self_assess))
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setNeutralButton(R.string.knowledge_book_recall_again, (d, w) -> {
+                        if (recallCurrent(book, session)) showRecallPrompt(book, session,
+                                run.assess(false));
+                    })
+                    .setPositiveButton(R.string.knowledge_book_recall_ok, (d, w) -> {
+                        if (recallCurrent(book, session)) showRecallPrompt(book, session,
+                                run.assess(true));
+                    }).create());
+        });
+    }
+
     private void showBookmarks() {
         if (busy || isAppAccessLocked() || selected == null || extracted == null) return;
         final KnowledgeBookStore.Book book = selected;
@@ -1968,7 +2298,7 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     private void showPassage(final KnowledgeBookStore.Book book,
                              final KnowledgeBookText.Passage part,
                              final int passageIndex) {
-        if (book == null || isAppAccessLocked()) return;
+        if (book == null || !readerForeground || busy || isAppAccessLocked()) return;
         if (part.text.length() > 20_000) {
             visibleResultStatus("Абзац слишком велик для безопасного просмотра цитаты. "
                     + "Используйте исходную книгу; неполная цитата не будет создана.");
@@ -1976,24 +2306,161 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         }
         final String quote = part.text + "\n\nИсточник: " + part.citation(book.title)
                 + "\nSHA-256 оригинала: " + book.file.getName().substring(0, 64);
+        final KnowledgeBookText.Result text = extracted;
+        final boolean sequential = selected != null && text != null
+                && selected.file.getName().equals(book.file.getName())
+                && passageIndex >= 0 && passageIndex < text.passages.size()
+                && text.passages.get(passageIndex) == part;
+        final int session = readerSession;
         final AlertDialog quoteDialog = new AlertDialog.Builder(this)
                 .setTitle(part.section + " · " + part.unit + " " + part.number)
-                .setMessage(quote).setNegativeButton(android.R.string.cancel, null)
-                .setNeutralButton("Сохранить…", (dialog, which) ->
-                        chooseNoteType(book, part, passageIndex))
-                .setPositiveButton("Скопировать цитату", (dialog, which) -> {
-                    if (isAppAccessLocked()) return;
-                    final ClipboardManager clipboard = (ClipboardManager)
-                            getSystemService(Context.CLIPBOARD_SERVICE);
-                    if (clipboard != null) clipboard.setPrimaryClip(
-                            ClipData.newPlainText("Цитата из книги DPKS", quote));
-                }).show();
+                .setMessage(sequential ? getString(R.string.knowledge_book_read_position,
+                        passageIndex + 1, text.passages.size()) + "\n\n" + quote : quote)
+                .setNegativeButton(sequential ? R.string.knowledge_book_read_previous : android.R.string.cancel,
+                        (dialog, which) -> {
+                            if (sequential) moveReading(book, text, passageIndex, -1, session);
+                        })
+                .setNeutralButton(sequential ? getString(R.string.knowledge_book_read_actions) : "Сохранить…",
+                        (dialog, which) -> {
+                            if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+                            if (sequential) showReadingActions(book, part, passageIndex, quote, session);
+                            else chooseNoteType(book, part, passageIndex);
+                        })
+                .setPositiveButton(sequential ? getString(R.string.knowledge_book_read_next) : "Скопировать цитату",
+                        (dialog, which) -> {
+                            if (sequential) moveReading(book, text, passageIndex, 1, session);
+                            else copyReadingQuote(quote, session);
+                        }).create();
+        if (activeQuoteDialog != null) activeQuoteDialog.dismiss();
+        activeQuoteDialog = quoteDialog;
+        quoteDialog.setOnDismissListener(dialog -> {
+            if (activeQuoteDialog == quoteDialog) activeQuoteDialog = null;
+        });
+        quoteDialog.show();
+        if (sequential) {
+            quoteDialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(passageIndex > 0);
+            quoteDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(passageIndex + 1 < text.passages.size());
+        }
         if ("код".equals(part.unit)) {
             final TextView message = quoteDialog.findViewById(android.R.id.message);
             if (message != null) message.setTypeface(Typeface.MONOSPACE);
         }
         // Record only a fragment the user actually opened; never infer completed reading.
         rememberOpenedPassage(book, part);
+    }
+
+    /** Move in extraction order, not search ranking; no implicit read-through confirmation. */
+    private void moveReading(final KnowledgeBookStore.Book book, final KnowledgeBookText.Result text,
+            final int index, final int delta, final int session) {
+        if (!readerForeground || session != readerSession || busy || isAppAccessLocked()
+                || selected == null || extracted != text
+                || !selected.file.getName().equals(book.file.getName())) return;
+        execute(getString(R.string.knowledge_book_read_verifying),
+                () -> KnowledgeBookReadingNavigation.move(store, book, text, index, delta),
+                step -> {
+                    if (!readerForeground || session != readerSession || isAppAccessLocked()
+                            || selected == null || extracted != text
+                            || !selected.file.getName().equals(book.file.getName())) return;
+                    showPassage(book, step.passage, step.index);
+                });
+    }
+
+    private void copyReadingQuote(final String quote, final int session) {
+        if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+        final ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) clipboard.setPrimaryClip(ClipData.newPlainText("Цитата из книги DPKS", quote));
+    }
+
+    private void showReadingActions(final KnowledgeBookStore.Book book,
+            final KnowledgeBookText.Passage part, final int index, final String quote, final int session) {
+        if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+        final AlertDialog actions = new AlertDialog.Builder(this)
+                .setTitle(R.string.knowledge_book_read_actions)
+                .setItems(new String[]{getString(R.string.knowledge_book_read_save),
+                        getString(R.string.knowledge_book_read_copy),
+                        getString(R.string.knowledge_book_read_return),
+                        getString(R.string.knowledge_book_passage_notes)}, (d, w) -> {
+                    if (!readerForeground || session != readerSession || isAppAccessLocked()) return;
+                    if (w == 0) chooseNoteType(book, part, index);
+                    else if (w == 1) copyReadingQuote(quote, session);
+                    else if (w == 2) showPassage(book, part, index);
+                    else showPassageNotes(book, part, index, session);
+                }).setNegativeButton(android.R.string.cancel, null).create();
+        if (activeQuoteActions != null) activeQuoteActions.dismiss();
+        activeQuoteActions = actions;
+        actions.setOnDismissListener(dialog -> {
+            if (activeQuoteActions == actions) activeQuoteActions = null;
+        });
+        actions.show();
+    }
+
+    /** Exact position filter, never a book-wide fallback or a new note index. */
+    private void showPassageNotes(final KnowledgeBookStore.Book book,
+            final KnowledgeBookText.Passage part, final int index, final int session) {
+        if (!recallCurrent(book, session)) return;
+        final boolean privateMode = KnowledgeNotesMode.isPrivate(this);
+        final File notebook = privateMode ? null : AppSettings.get(this).getNotebookDirectory();
+        final String sha = book.file.getName().substring(0, 64);
+        execute(getString(R.string.knowledge_book_passage_notes_check), () -> {
+            final int verified = verifiedCitationIndex(book, part, index);
+            if (verified != index) throw new IOException("Passage position changed");
+            return KnowledgeBookNoteLink.create(sha, part, index);
+        }, uri -> {
+            if (!recallCurrent(book, session) || privateMode != KnowledgeNotesMode.isPrivate(this)) return;
+            if (privateMode) {
+                final Intent intent = new Intent(this, KnowledgePrivateNotesActivity.class);
+                intent.putExtra(KnowledgeBookBacklinks.EXTRA_BOOK_SHA, sha);
+                intent.putExtra(KnowledgeBookBacklinks.EXTRA_PASSAGE_URI, uri);
+                startActivity(intent);
+                return;
+            }
+            if (!notebook.equals(AppSettings.get(this).getNotebookDirectory())) return;
+            execute(getString(R.string.knowledge_book_passage_notes_check), () -> {
+                store.verify(book);
+                final KnowledgeBookBacklinks.Summary summary =
+                        KnowledgeBookBacklinks.sharedNotebook(notebook, sha, uri);
+                store.verify(book);
+                return summary;
+            }, summary -> showPassageNotesPage(book, notebook, sha, uri, summary, 0, session));
+        });
+    }
+
+    private boolean passageNotesCurrent(final KnowledgeBookStore.Book book,
+            final File notebook, final int session) {
+        return recallCurrent(book, session) && !KnowledgeNotesMode.isPrivate(this)
+                && notebook.equals(AppSettings.get(this).getNotebookDirectory());
+    }
+
+    private void showPassageNotesPage(final KnowledgeBookStore.Book book, final File notebook,
+            final String sha, final String uri, final KnowledgeBookBacklinks.Summary summary,
+            final int page, final int session) {
+        if (!passageNotesCurrent(book, notebook, session)) return;
+        final int pages = KnowledgeBookBacklinks.pageCount(summary);
+        final AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.knowledge_book_passage_notes_count, summary.names.size()))
+                .setNegativeButton(android.R.string.cancel, null);
+        if (pages == 0) {
+            dialog.setMessage(getString(R.string.knowledge_book_passage_notes_empty, summary.scannedNotes));
+        } else {
+            final List<String> names = KnowledgeBookBacklinks.page(summary, page);
+            dialog.setTitle(getString(R.string.knowledge_book_passage_notes_count, summary.names.size())
+                    + " · " + (page + 1) + "/" + pages)
+                    .setItems(names.toArray(new String[0]), (d, w) -> {
+                        if (!passageNotesCurrent(book, notebook, session)) return;
+                        execute(getString(R.string.knowledge_book_passage_notes_check), () -> {
+                            store.verify(book);
+                            return KnowledgeBookBacklinks.verifiedSharedNote(notebook, names.get(w), sha, uri);
+                        }, file -> {
+                            if (passageNotesCurrent(book, notebook, session))
+                                KnowledgeDocumentActivity.open(this, file);
+                        });
+                    });
+            if (page > 0) dialog.setNeutralButton(R.string.knowledge_book_read_previous,
+                    (d, w) -> showPassageNotesPage(book, notebook, sha, uri, summary, page - 1, session));
+            if (page + 1 < pages) dialog.setPositiveButton(R.string.knowledge_book_read_next,
+                    (d, w) -> showPassageNotesPage(book, notebook, sha, uri, summary, page + 1, session));
+        }
+        showLibraryQuestionDialog(dialog.create());
     }
 
     private void chooseNoteType(final KnowledgeBookStore.Book book,
@@ -2616,7 +3083,14 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
+    @Override protected void onStart() {
+        super.onStart();
+        readerForeground = true;
+    }
+
     @Override protected void onStop() {
+        readerForeground = false;
+        readerSession++;
         dismissReaderChrome();
         dismissLibraryQuestionDialog();
         // A typed but unsaved personal thought must not remain in a dialog after backgrounding.
@@ -2648,6 +3122,8 @@ public final class KnowledgeBooksActivity extends MarkorBaseActivity {
     }
 
     @Override protected void onDestroy() {
+        readerForeground = false;
+        readerSession++;
         dismissReaderChrome();
         dismissLibraryQuestionDialog();
         ++generation;

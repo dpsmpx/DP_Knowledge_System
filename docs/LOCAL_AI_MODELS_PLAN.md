@@ -736,3 +736,67 @@ off-device контекст и отказ каждого типа провайд
 **Ни один из M0–M8 не считается выполненным по этому документу.**
 Автоматический CI, synthetic benchmark и аппаратное пользовательское QA —
 разные уровни доказательств, каждый указывается в PR отдельно.
+
+## 05.12.2026 — R5/M3/M7: real E5 retrieval probe
+
+For installed pinned E5 bundles, manually launch "Test retrieval quality"
+from model details. One warm-up, 12 synthetic passages and four queries
+(RU/EN, paraphrase and cross-language retrieval); exact cosine ranks against
+fixed gold labels. Report Recall@5/@10, MRR@10, Precision@5, separate
+passage/query nearest-rank p50/p95 (tokenizer + isolated inference),
+open time, sampled worker PSS/VmHWM and corpus/weight/manifest hashes.
+No download, user-note access, index writes, saved model choice change or
+automatic acceptance. Copy report only by explicit action. Small corpus
+is not a 760/20k or full quality benchmark. No physical measurement claimed.
+Existing smoke, historical measurements and four weight-free kernel
+benchmarks remain independent. M4–M8 and device acceptance remain open.
+
+## 05.12.2026 — M4 experimental real-token CPU adapter
+First opt-in llama.cpp implementation for two existing SHA-pinned Qwen3
+0.6B GGUF variants. See [MODEL_M4_EXPERIMENTAL.md](MODEL_M4_EXPERIMENTAL.md).
+Native build is manual and separately gated, default APK remains
+unchanged. Fixed synthetic prompts only. This is not a production chat
+backend, real-weight PASS or M4 completion. M5/M6 remain independent.
+
+## 05.12.2026 — M5 experimental neural scorer
+Separate fixed-pair CPU reranker path on the M4 experimental debug-only
+native candidate. See [MODEL_M5_EXPERIMENTAL.md](MODEL_M5_EXPERIMENTAL.md).
+Native source implements actual yes/no logit scoring, not a string or
+embedding approximation; device, weights and native compiler remain
+NOT RUN. Small graded lexical comparison is not FTS/hybrid acceptance.
+No production selection enabled and no M5 completion claim.
+
+## M6 first session-only binary relevance experiment
+See [MODEL_M6_SESSION.md](MODEL_M6_SESSION.md). Explicit label collection
+from verified shared-vault excerpts and separate real Java logistic fit
+and evaluation. No persistent training, model activation, imported model,
+or automatic conversion of journal decisions. The first experiment
+uses only manual labels and four lexical features; not a completed M6.
+
+## M6 encrypted local checkpoint
+Explicit per-vault save/load/delete of one historical labelled dataset
+and optional fitted model in no-backup private storage, AES-GCM with
+AndroidKeyStore and root AAD. Schema v1 and content SHA identity.
+See MODEL_M6_SESSION.md. No silent persistence, portable export, model
+activation or multi-version rollback; native/device gates remain open.
+
+## M6 bounded encrypted history and preview
+Three distinct versions in a single authenticated file; v1 checkpoint
+read compatibility, explicit restore and promotion. One-shot same-candidate
+preview only after explicit non-regressed comparison. No production search
+activation. See MODEL_M6_SESSION.md. M6 device and portable gates remain open.
+
+## M7 same-corpus Android comparative retrieval
+See [MODEL_M7_COMPARATIVE.md](MODEL_M7_COMPARATIVE.md). Actual FTS4,
+E5/LSH and RRF with a fixed 24-note/14-query graded fixture in isolated
+cache. Existing weight-free device QA exercises plumbing with artificial
+vectors; real E5 run is separate opt-in. No actual device metrics yet;
+no activation, personalized or reranker comparison claim.
+
+## M7 paired synthetic M6 evaluation
+The comparative report now includes a distinct actual FTS12 baseline
+and real M6 fit/reranking of the same shortlist. Training uses a
+separate six-topic 24-note index (16 fit/8 internal validation), not
+user data or test labels. External 14-query metrics and paired delta,
+candidate-recall ceiling and regression warning; no activation.
+See MODEL_M7_COMPARATIVE.md. Device metrics NOT RUN.

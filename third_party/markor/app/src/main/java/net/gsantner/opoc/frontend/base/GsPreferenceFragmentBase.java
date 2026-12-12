@@ -77,6 +77,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.rarepebble.colorpicker.ColorPreference;
 
 import net.gsantner.opoc.model.GsSharedPreferencesPropertyBackend;
+import net.gsantner.opoc.model.GsCoordinatedPreferenceDataStore;
 import net.gsantner.opoc.util.GsContextUtils;
 import net.gsantner.opoc.wrapper.GsCallback;
 
@@ -156,6 +157,11 @@ public abstract class GsPreferenceFragmentBase<AS extends GsSharedPreferencesPro
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
         Activity activity = getActivity();
         getPreferenceManager().setSharedPreferencesName(getSharedPreferencesName());
+        // Install before XML inflation, including initial/default-value persistence.
+        final Context context = requireContext();
+        getPreferenceManager().setPreferenceDataStore(
+                new GsCoordinatedPreferenceDataStore(context.getSharedPreferences(
+                        getSharedPreferencesName(), Context.MODE_PRIVATE)));
         addPreferencesFromResource(getPreferenceResourceForInflation());
 
         if (activity != null && activity.getTheme() != null) {

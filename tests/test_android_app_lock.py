@@ -96,9 +96,23 @@ class AppLockWiringTests(unittest.TestCase):
         self.assertIn('confirmDeviceCredential(save,', dialog)
         self.assertIn('setDisallowScreenshots(screenshots.isChecked())', dialog)
         self.assertIn('pref_key__dpks_app_setup', xml)
-        self.assertIn('AppSetupDialog.show(this, false)', hub)
+        self.assertIn('AppSetupDialog.showPrivacyOnly(this)', hub)
         self.assertIn('knowledge_open_privacy_setup', hub_layout)
         ET.parse(ROOT / 'src/main/res/layout/knowledge__activity.xml')
+
+    def test_first_run_and_hub_privacy_exclude_nonprivacy_tools(self):
+        dialog = source('activity/AppSetupDialog.java')
+        self.assertIn('showInternal(activity, firstRun, onSaved, !firstRun)', dialog)
+        self.assertIn('showInternal(activity, false, null, false)', dialog)
+        self.assertIn('activity.isAppAccessLocked()', dialog)
+        data = dialog.split('if (includeDataTools) {', 1)[1].split(
+            'final ScrollView scroll', 1)[0]
+        for target in ('KnowledgeSettingsTransferActivity',
+                       'KnowledgeMigrationActivity', 'KnowledgeAppUpdateActivity'):
+            self.assertIn(target + '.class', data)
+            self.assertEqual(1, dialog.count(target + '.class'))
+        for control in ('deviceLock', 'privateNotes', 'screenshots'):
+            self.assertIn(control + '.isChecked()', dialog)
 
     def test_lock_masks_both_widget_contents_and_rebuilds_remote_views(self):
         todo = source('widget/TodoWidgetRemoteViewsFactory.java')

@@ -4,4 +4,5 @@
     <item android:id="@+id/knowledge_ask" android:title="@string/knowledge_ask" />
     <item android:id="@+id/knowledge_llm_ask" android:title="@string/knowledge_llm_ask" />
     <item android:id="@+id/knowledge_semantic_search" android:title="@string/knowledge_semantic_search" />
+    <item android:id="@+id/knowledge_personalization" android:title="@string/knowledge_personalization" />
 </menu>

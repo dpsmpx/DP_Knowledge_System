@@ -532,8 +532,22 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
         # Two retrieval paths, remote embedding upload, local E5 indexing,
         # and the same post-consent send gate. Neither path trusts stale files.
-        self.assertEqual(4, hub.count("index.matchesIndexedEvidenceSource("))
-        self.assertEqual(4, hub.count("final SelectedSource source = readSelectedSource("))
+        # M6 has its own manually labelled, sealed retrieval route.
+        personal = hub.split("static final class PersonalizationCandidate", 1)[1].split(
+            "private void prepareLlmEvidence(", 1)[0]
+        self.assertEqual(1, personal.count("index.matchesIndexedEvidenceSource("))
+        self.assertIn("consentEvidenceStillCurrent(Collections.singletonList(candidate.seal), generation)", personal)
+        self.assertEqual(4, hub.replace(personal, "", 1).count("index.matchesIndexedEvidenceSource("))
+        # Registered policy review also reads raw bytes, but does not use
+        # the indexed-evidence retrieval path. Check its independent seal
+        # separately rather than conflating the two contracts.
+        policy = hub.split("JSONObject policyBatchSelection(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("final SelectedSource source = readSelectedSource(path)", policy)
+        self.assertIn("KnowledgeBookReviewGuard.verifyForReview(this, path, source.text)", policy)
+        self.assertIn('put("sha256", sha256Hex(source.bytes))', policy)
+        self.assertEqual(1, personal.count("final SelectedSource source = readSelectedSource("))
+        self.assertEqual(4, hub.replace(policy, "", 1).replace(personal, "", 1).count(
+            "final SelectedSource source = readSelectedSource("))
         self.assertIn("embeddingSourceUnchanged(note,", hub)
         self.assertIn("currentBytes.length != size", index)
         self.assertIn("KnowledgeLlmEvidence.matchesIndexedBytes(c.getBlob(0), currentBytes)", index)
@@ -620,7 +634,10 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         evidence = (folder / "KnowledgeLlmEvidence.java").read_text()
         qa = (folder / "KnowledgeDeviceQaRunner.java").read_text()
-        self.assertEqual(2, hub.count("new KnowledgeLlmEvidence.ConsentSeal("))
+        personal = hub.split("static final class PersonalizationCandidate", 1)[1].split(
+            "private void prepareLlmEvidence(", 1)[0]
+        self.assertEqual(1, personal.count("new KnowledgeLlmEvidence.ConsentSeal("))
+        self.assertEqual(2, hub.replace(personal, "", 1).count("new KnowledgeLlmEvidence.ConsentSeal("))
         guard = hub.index("if (!consentEvidenceStillCurrent(seals, generation))")
         network = hub.index("KnowledgeLlmClient.ask(endpoint, model, apiKey,", guard)
         self.assertLess(guard, network)
@@ -1208,7 +1225,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
         dialog = (folder / "KnowledgeSourceReviewDialog.java").read_text()
-        self.assertIn("new KnowledgeSourceReviewDialog(this, workspacePath()", hub)
+        self.assertIn("new KnowledgeSourceReviewDialog(this, notebook,", hub)
+        self.assertIn("this.workspaceSession = session.workspace();", dialog)
+        self.assertNotIn("captureLegacy(", dialog)
+        self.assertNotIn("captureSelected(", dialog)
+        self.assertIn("session.runWorkspace(workspaceSession, task::run)", dialog)
+        self.assertNotIn("private final String workspace;", dialog)
         self.assertIn("chooseLineagePartner(group, sourcePath)", hub)
         self.assertIn('"current".equals(source.optString("verification"))', hub)
         self.assertIn("paths.get(index) : \"\"", hub)
@@ -1248,7 +1270,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         dialog = (folder / "KnowledgeSourceAssessmentDialog.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
         python = (ROOT / "python/ksys_android_bridge.py").read_text()
-        self.assertIn("new KnowledgeSourceAssessmentDialog(this, workspacePath()", hub)
+        self.assertIn("new KnowledgeSourceAssessmentDialog(this, notebook,", hub)
+        self.assertIn("this.workspaceSession = session.workspace();", dialog)
+        self.assertNotIn("captureLegacy(", dialog)
+        self.assertNotIn("captureSelected(", dialog)
+        self.assertIn("session.runWorkspace(workspaceSession, task::run)", dialog)
+        self.assertNotIn("private final String workspace;", dialog)
         for method in ("sourceAssessmentDecisions", "previewSourceAssessment",
                        "confirmSourceAssessment", "previewSourceUnassessment",
                        "confirmSourceUnassessment"):
@@ -1392,7 +1419,12 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         hub = (folder / "KnowledgeHubActivity.java").read_text()
         dialog = (folder / "KnowledgeEntityReviewDialog.java").read_text()
         bridge = (folder / "KnowledgePythonBridge.java").read_text()
-        self.assertIn("new KnowledgeEntityReviewDialog(this, workspacePath()", hub)
+        self.assertIn("new KnowledgeEntityReviewDialog(this, notebook,", hub)
+        self.assertIn("this.workspaceSession = session.workspace();", dialog)
+        self.assertNotIn("captureLegacy(", dialog)
+        self.assertNotIn("captureSelected(", dialog)
+        self.assertIn("session.runWorkspace(workspaceSession, task::run)", dialog)
+        self.assertNotIn("private final String workspace;", dialog)
         for name in ("entityAliasWorkspace", "previewEntityAlias", "confirmEntityAlias",
                      "entityAliasDecisions", "previewEntityUnalias", "confirmEntityUnalias"):
             self.assertIn(name + "(", bridge)
@@ -1669,6 +1701,41 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
         )
         for name in required:
             self.assertEqual(1, observed.count("@+id/" + name), name)
+
+    def test_data_and_update_routes_are_direct_and_guarded(self):
+        hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        menu = ET.parse(ROOT / "res/menu/knowledge_journal_tools.xml").getroot()
+        routes = {
+            "knowledge_data_settings_transfer": "KnowledgeSettingsTransferActivity",
+            "knowledge_data_full_migration": "KnowledgeMigrationActivity",
+            "knowledge_data_updates": "KnowledgeAppUpdateActivity",
+        }
+        items = [item.get(ANDROID + "id") for item in menu.iter("item")]
+        handler = hub.split("private void showJournalTools(", 1)[1].split(
+            "private void showWorkspacePage(", 1)[0]
+        self.assertLess(handler.index("if (isAppAccessLocked()) return true;"),
+                        handler.index("final int id"))
+        for key, target in routes.items():
+            self.assertEqual(1, items.count("@+id/" + key))
+            self.assertIn("id == R.id." + key, handler)
+            self.assertIn("new Intent(this, " + target + ".class)", handler)
+        journal_routes = {
+            "knowledge_backup_export": "requestJournalExport()",
+            "knowledge_backup_import": "requestJournalImport()",
+            "knowledge_backup_recovery": "requestJournalRecovery()",
+            "knowledge_daily_backup": "showDailyBackup()",
+        }
+        for key, action in journal_routes.items():
+            self.assertEqual(1, items.count("@+id/" + key))
+            self.assertIn("id == R.id." + key, handler)
+            self.assertIn(action, handler)
+        self.assertCountEqual(
+            ["@+id/" + key for key in (*routes, *journal_routes)], items)
+        daily = hub.split("private void showDailyBackup()", 1)[1].split(
+            "private void showDailyBackupDialog(", 1)[0]
+        self.assertIn("!modelManagerForeground || !journalTransferCurrent(", daily)
+        self.assertIn("KnowledgeDailyBackup.stop(this, grant)", daily)
+        self.assertIn("KnowledgeDailyBackup.now(this, grant)", daily)
 
     def test_navigation_separates_library_decisions_processes_and_settings(self):
         layout = ET.parse(ROOT / "res/layout/knowledge__activity.xml").getroot()
@@ -2001,6 +2068,40 @@ class KnowledgeWorkspaceShellTests(unittest.TestCase):
                          "knowledge_editor_context_record_stale",
                          "knowledge_editor_context_conflict"):
                 self.assertIn(name, names)
+
+    def test_editor_dock_separates_evidence_relations_and_journal_rows(self):
+        shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()
+        list_scroll = next(e for e in shell.iter()
+                           if e.get(ANDROID + "id") == "@+id/knowledge_editor_context_list_scroll")
+        sections = ("knowledge_editor_context_records",
+                    "knowledge_editor_context_relations_list",
+                    "knowledge_editor_context_evidence_list")
+        ordered = [e.get(ANDROID + "id", "").removeprefix("@+id/")
+                   for e in list_scroll.iter()]
+        for name in sections:
+            self.assertEqual(1, ordered.count(name))
+        self.assertEqual(sorted(ordered.index(name) for name in sections),
+                         [ordered.index(name) for name in sections])
+        headings = {e.get(ANDROID + "text") for e in list_scroll.iter()
+                    if e.get(ANDROID + "accessibilityHeading") == "true"}
+        self.assertIn("@string/knowledge_evidence_title", headings)
+        java = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
+        render = java.split("private void renderKnowledgeContext(", 1)[1].split(
+            "private void appendContextWarning(", 1)[0]
+        self.assertIn("addContextRow(accepted,", render)
+        self.assertIn("addContextRow(related,", render)
+        self.assertIn("addContextRow(evidence,", render)
+        self.assertIn("showContextEvidence(group, selectedVault, context.optString", render)
+        self.assertIn("if (relationCount == 0)", render)
+        self.assertIn("if (evidenceCount == 0)", render)
+        for signature in ("private void refreshKnowledgeContext()", "protected void onStop()"):
+            body = java.split(signature, 1)[1].split("\n    private ", 1)[0] if signature.startswith("private") else java.split(signature, 1)[1].split("\n    @Override", 1)[0]
+            for name in sections:
+                self.assertIn("findViewById(R.id." + name + ")).removeAllViews()", body)
+        for locale in ("values", "values-ru"):
+            names = {e.get("name") for e in ET.parse(
+                ROOT / f"res/{locale}/knowledge_strings.xml").getroot()}
+            self.assertIn("knowledge_editor_context_empty_evidence", names)
 
     def test_editor_persistent_dock_expands_and_navigates_inline_with_stale_guard(self):
         shell = ET.parse(ROOT / "res/layout/knowledge__document_activity.xml").getroot()

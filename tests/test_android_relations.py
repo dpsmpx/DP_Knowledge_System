@@ -608,6 +608,11 @@ class RelationTests(unittest.TestCase):
 
         verified = self._relations("a.md", verified=True)
         self.assertFalse(verified["relation_checks_limited"])
+        for match in verified["matches"]:
+            for side, path in (("source", "a.md"), ("other", match["path"])):
+                self.assertEqual(hashlib.sha256((self.vault / path).read_bytes()).hexdigest(),
+                                 match[side + "_review_sha256"])
+                self.assertTrue(match[side + "_excerpt_available"])
         self.assertTrue(all(m["source_verification"] == "current"
                             and m["other_verification"] == "current"
                             and m["live_source_pair"] for m in verified["matches"]))
@@ -626,6 +631,8 @@ class RelationTests(unittest.TestCase):
         self.assertEqual("stale", statuses["b.md"])
         self.assertEqual("unavailable", statuses["c.md"])
         self.assertEqual("current", statuses["sub/e.markdown"])
+        self.assertTrue(all(m["other_review_sha256"] is None for m in historical["matches"]
+                            if m["path"] in ("b.md", "c.md")))
         self.assertFalse(historical["relation_checks_limited"])  # checked != current
         self.assertFalse(next(m for m in historical["matches"]
                               if m["path"] == "b.md")["live_source_pair"])

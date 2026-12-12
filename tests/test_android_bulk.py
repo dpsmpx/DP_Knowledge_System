@@ -90,6 +90,21 @@ class WholeVaultAndroidTests(unittest.TestCase):
         self.assertEqual([], json.loads(review_queue(str(self.workspace), queue["total"]))["candidates"])
         self.assertFalse((self.workspace / "data").exists())
 
+    def test_filtered_pending_queue_preserves_total_and_pages(self):
+        self._analyze()
+        all_rows = json.loads(review_queue(str(self.workspace), 0))
+        filtered = json.loads(review_queue(str(self.workspace), 0, "NESTED/"))
+        self.assertEqual(all_rows["total"], filtered["pending_total"])
+        self.assertGreater(filtered["total"], 0)
+        self.assertLess(filtered["total"], all_rows["total"])
+        self.assertTrue(all(row["path"].startswith("nested/") for row in filtered["candidates"]))
+        self.assertEqual([], json.loads(review_queue(
+            str(self.workspace), filtered["total"], "NESTED/"))["candidates"])
+        self.assertEqual(0, json.loads(review_queue(str(self.workspace), 0, "%"))["total"])
+        with self.assertRaises(ValueError):
+            review_queue(str(self.workspace), 0, "x" * 121)
+        self.assertFalse(Workspace(self.workspace).journal_path.exists())
+
     def test_missing_file_is_not_falsely_deleted(self):
         self._analyze()
         (self.vault / "nested" / "second.markdown").unlink()

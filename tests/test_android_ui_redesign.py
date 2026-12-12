@@ -42,11 +42,16 @@ class RedesignTests(unittest.TestCase):
                 "knowledge_ask": "promptKnowledgeQuery()",
                 "knowledge_llm_ask": "promptLlmQuestion()",
                 "knowledge_semantic_search": "promptSemanticQuestion()",
+                "knowledge_personalization": "new KnowledgePersonalizationDialog(this, notebook, worker).show()",
             }),
             (hub, "knowledge_journal_tools", "KnowledgeHubActivity.java", {
+                "knowledge_daily_backup": "showDailyBackup()",
                 "knowledge_backup_export": "requestJournalExport()",
                 "knowledge_backup_import": "requestJournalImport()",
                 "knowledge_backup_recovery": "requestJournalRecovery()",
+                "knowledge_data_settings_transfer": "new Intent(this, KnowledgeSettingsTransferActivity.class)",
+                "knowledge_data_full_migration": "new Intent(this, KnowledgeMigrationActivity.class)",
+                "knowledge_data_updates": "new Intent(this, KnowledgeAppUpdateActivity.class)",
             }),
             (editor, "knowledge_editor_tools", "KnowledgeDocumentActivity.java", {
                 "knowledge_editor_inspect": "inspectDocument()",
@@ -158,7 +163,12 @@ class RedesignTests(unittest.TestCase):
             self.assertIn("this::" + handler, modes)
         self.assertIn("!busy && !isAppAccessLocked()", source)
         for lifecycle in ("onStop()", "onDestroy()"):
-            self.assertIn(lifecycle + " {\n        dismissReaderChrome();", source)
+            block = source.split(lifecycle + " {", 1)[1].split("\n    }", 1)[0]
+            self.assertIn("dismissReaderChrome();", block)
+            self.assertLess(block.index("readerForeground = false;"),
+                            block.index("dismissReaderChrome();"))
+            self.assertLess(block.index("readerSession++;"),
+                            block.index("dismissReaderChrome();"))
 
 
     def test_collection_actions_follow_current_results_and_mode(self):
@@ -266,8 +276,12 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("modelManager.setAccessGuard(() -> modelManagerForeground && !modelImportActive", hub)
         self.assertIn("&& !isAppAccessLocked() && !isFinishing() && !isDestroyed()", hub)
         for lifecycle in ("onPause()", "onDestroy()"):
-            self.assertIn(lifecycle + " {\n        modelManagerForeground = false;\n"
-                          "        if (modelManager != null) modelManager.close();", hub)
+            block = hub.split(lifecycle + " {", 1)[1].split("\n    }", 1)[0]
+            self.assertLess(block.index("modelManagerForeground = false;"),
+                            block.index("if (modelManager != null) modelManager.close();"))
+            if lifecycle == "onDestroy()":
+                self.assertLess(block.index("workspaceSessionClosed = true;"),
+                                block.index("modelManagerForeground = false;"))
         for handler in ("pickModelFile", "pickModelPackage", "downloadModel", "auditModelPackage",
                         "prepareOnnxFiles", "runOnnxCpuSmoke", "runOnnxFdSmoke",
                         "runSyntheticModelBenchmark", "inspectOnnxCpuSession",
@@ -390,9 +404,11 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("if (modelImportActive) {\n                showModelOperationProgress();", hub)
         self.assertIn("private void restoreModelButton() {\n        dismissModelOperationProgress();", hub)
         for lifecycle in ("onPause()", "onDestroy()"):
-            self.assertIn(lifecycle + " {\n        modelManagerForeground = false;\n"
-                          "        if (modelManager != null) modelManager.close();\n"
-                          "        dismissModelOperationProgress();", hub)
+            block = hub.split(lifecycle + " {", 1)[1].split("\n    }", 1)[0]
+            self.assertLess(block.index("modelManagerForeground = false;"),
+                            block.index("if (modelManager != null) modelManager.close();"))
+            self.assertLess(block.index("if (modelManager != null) modelManager.close();"),
+                            block.index("dismissModelOperationProgress();"))
 
     def test_external_model_api_configuration_is_metadata_only_and_reuses_preferences(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
@@ -631,6 +647,92 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("specializedReviewForeground && !isAppAccessLocked()", editor)
         self.assertIn("reviewNotebookCurrent(expectedNotebook)", editor)
         self.assertIn("resetDockNavigation() {\n        closeSpecializedReview();", editor)
+
+    def test_hub_semantic_calls_use_pinned_workspace_gate(self):
+        import re
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        hub = (java / "KnowledgeHubActivity.java").read_text()
+        self.assertIn("KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
+        gate = hub.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
+        self.assertLess(gate.index("workspaceSessionClosed || Thread.currentThread().isInterrupted()"),
+                        gate.index("operation.run(workspace)"))
+        self.assertIn("workspaceSessionClosed = true;", hub)
+        methods = ["acceptReviewedBatch","activeDecisions","analyzeVault","auditPage","decide","decideManual","decisionDetail","decisionOverview","diagnostics","fullAudit","mergeDecisions","preview","previewManual","previewMerge","previewRetraction","previewReviewedBatch","previewRevision","previewSplit","query","relationships","retractDecision","reviewQueue","reviseDecision","splitDecision"]
+        for method in methods:
+            self.assertRegex(hub, r"runWorkspace\(workspace -> KnowledgePythonBridge\."
+                             + method + r"\(\s*this,\s*workspace\b")
+            self.assertNotRegex(hub, r"KnowledgePythonBridge\." + method
+                                + r"\(\s*this,\s*workspacePath\(")
+        # Raw workspace path calls remain only in the separate journal transfer slice.
+        self.assertTrue(all(name.startswith("journal") for name in re.findall(
+            r"KnowledgePythonBridge\.(\w+)\(\s*this,\s*workspacePath\(", hub)))
+
+    def test_hub_journal_transfer_stays_pinned_across_picker_and_confirmation(self):
+        hub = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeHubActivity.java").read_text()
+        self.assertNotIn("workspacePath()", hub)
+        gate = hub.split(" T runJournalTransfer(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspaceSession.withPath(", gate)
+        self.assertLess(gate.index("!journalTransferCurrent(scan)"), gate.index("operation.run(workspace)"))
+        snapshot = hub.split("private void prepareJournalExport(", 1)[1].split(
+            "private void requestJournalImport(", 1)[0]
+        for marker in ("plaintext = runJournalTransfer(scan", "journalExportInfo(this, workspace)",
+                       "journalRecoveryCandidate(", "readLimited(in,", "sha256Hex(snapshotBytes)",
+                       "Arrays.fill(snapshotBytes, (byte) 0)", "pendingExportScan = scan"):
+            self.assertIn(marker, snapshot)
+        self.assertLess(snapshot.index("sha256Hex(snapshotBytes)"),
+                        snapshot.index("KnowledgeJournalCrypto.encrypt("))
+        for marker in ("pendingImportScan = scan", "final int scan = pendingImportScan;",
+                       "final int scan = pendingExportScan;", "confirmJournalImport(journalText, preview, scan)",
+                       "runJournalTransfer(scan, workspace -> KnowledgePythonBridge.journalRestoreCommit"):
+            self.assertIn(marker, hub)
+        self.assertIn("workspace -> KnowledgePythonBridge.journalRestorePreview", hub)
+        self.assertIn("workspace -> KnowledgePythonBridge.journalRecoveryInspect", hub)
+
+    def test_editor_journal_reads_use_pinned_workspace_gate(self):
+        editor = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeDocumentActivity.java").read_text()
+        self.assertNotIn('"knowledge_workspace_v1"', editor)
+        self.assertIn("KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", editor)
+        gate = editor.split("private JSONObject runWorkspace(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspaceSession.withPath(() -> _appSettings.getNotebookDirectory()", gate)
+        self.assertLess(gate.index("requireWorkspaceCurrent(counter, generation)"),
+                        gate.index("operation.run(workspace)"))
+        guard = editor.split("private void requireWorkspaceCurrent(", 1)[1].split("\n    }", 1)[0]
+        for invariant in ("!workspaceCurrent()", "counter.get() != generation",
+                          "Thread.currentThread().isInterrupted()"):
+            self.assertIn(invariant, guard)
+        for counter, method in (("operationGeneration", "editorSourceRecords"),
+                                ("highlightGeneration", "editorHighlights"),
+                                ("dockGeneration", "editorContext")):
+            self.assertRegex(editor, r"runWorkspace\(" + counter
+                             + r", generation,\s*workspace -> KnowledgePythonBridge\." + method)
+        evidence = editor.split("private void inspectRecordEvidence(", 1)[1].split(
+            "private void renderRecordEvidence(", 1)[0]
+        self.assertEqual(2, evidence.count("KnowledgePythonBridge.editorRecordEvidence(this, workspace,"))
+        self.assertLess(evidence.index("runWorkspace(operationGeneration, generation, workspace ->"),
+                        evidence.index("KnowledgePythonBridge.editorRecordEvidence("))
+        self.assertLess(evidence.index("requireWorkspaceCurrent(operationGeneration, generation)"),
+                        evidence.index("KnowledgePythonBridge.editorRecordEvidence("))
+        self.assertIn("if (!current(generation)) return;", evidence)
+        self.assertIn("workspaceSessionClosed = true;", editor)
+
+    def test_specialized_workers_use_typed_workspace_gate(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        shared = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        gate = shared.split(" T runWorkspace(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("workspace.withPath(", gate)
+        self.assertLess(gate.index("if (!isOpen())"), gate.index("operation.run(path)"))
+        self.assertIn("AppSettings.get(activity).getNotebookDirectory()", gate)
+        for name in ("KnowledgeEntityReviewDialog", "KnowledgeSourceReviewDialog",
+                     "KnowledgeSourceAssessmentDialog", "KnowledgeVersionReviewDialog",
+                     "KnowledgePolicyRegistryDialog"):
+            source = (java / (name + ".java")).read_text()
+            self.assertIn("session.workspace()", source)
+            self.assertIn("session.runWorkspace(workspaceSession, task::run)", source)
+            self.assertNotIn("private final String workspace;", source)
+            self.assertNotIn("async(() ->", source)
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.requireLegacyLayout(base)", session)
 
     def test_specialized_history_rows_keep_exact_record_identity_and_return_routes(self):
         java = ROOT / "java/net/gsantner/markor/knowledge"
@@ -899,7 +1001,198 @@ class RedesignTests(unittest.TestCase):
         self.assertIn("&& notebookStillSelected(context, notebook)", background)
         index = (java / "KnowledgeLocalIndex.java").read_text()
         self.assertIn("checkCancelled(cancellation);\n            db.setTransactionSuccessful();", index)
-        self.assertIn('"knowledge_workspace_v1"', hub)
+        self.assertIn("KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch)", hub)
+        self.assertNotIn('"knowledge_workspace_v1"', hub)
         for folder in ("values", "values-ru"):
             strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
             self.assertTrue(strings["knowledge_vault_changed_reopen"])
+
+    def test_workspace_namespace_policy_does_not_infer_legacy_owner(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        route = (java / "KnowledgeWorkspaceRoute.java").read_text()
+        for marker in ('"knowledge_workspace_v1"', '"knowledge_workspaces_v2"',
+                       '"knowledge_workspace_v1.owner"', 'MessageDigest.getInstance("SHA-256")',
+                       "KnowledgeVaultBinding.capture(selectedRoot)", "exactChild(namespaces, key)",
+                       "Status.LEGACY_UNBOUND, null", "bound.equals(key)",
+                       "!legacy.isDirectory() || scoped.exists()", "child.getCanonicalFile()"):
+            self.assertIn(marker, route)
+        for forbidden in ("mkdir(", "mkdirs(", "FileOutputStream", "renameTo(", ".delete(",
+                          "vault_root", "setNotebookDirectory"):
+            self.assertNotIn(forbidden, route)
+        self.assertIn("marker.length() != 64", route)
+        self.assertIn('value.matches("[0-9a-f]{64}")', route)
+
+    def test_namespace_migration_guard_precedes_transfer_writes(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        inventory = (java / "KnowledgeMigrationInventory.java").read_text()
+        restore = (java / "KnowledgeMigrationRestore.java").read_text()
+        activity = (java / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.isOwnerStagingName(original.getName())", inventory)
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.requirePortablePath(path)", inventory)
+        self.assertEqual(2, inventory.count("KnowledgeWorkspaceMigrationGuard.requireLegacyLayout("))
+        for method in ("Preview inspect(", "Result install("):
+            block = restore.split(method, 1)[1]
+            self.assertLess(block.index("requireWorkspaceCompatibility(context, verified)"),
+                            block.index("DocumentFile.fromTreeUri"))
+        install = restore.split("Result install(", 1)[1]
+        self.assertLess(install.rindex("requireWorkspaceCompatibility(context, verified)"),
+                        install.index("int installed = 0;"))
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.requirePortablePath(entry.path)", restore)
+        export = activity.split("private void export(", 1)[1].split("private void inspectImport(", 1)[0]
+        self.assertLess(export.index("requireLegacyLayout("), export.index("openOutputStream("))
+        self.assertLess(export.index("requirePortablePath(source.path)"), export.index("openOutputStream("))
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("KnowledgeVaultBinding.matches(root, currentRoot)", session)
+        self.assertIn("route.status != status || !workspace.equals(route.workspace)", session)
+        self.assertNotIn("mkdir", session)
+
+    def test_portable_restore_preflight_remains_read_only(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        preview = (java / "KnowledgePortableRestorePreview.java").read_text()
+        self.assertIn("KnowledgePortableSafRoot.requireSelectedRoot", preview)
+        self.assertIn("KnowledgePortableJournalText.read(verified, plan.journalSha256, live)", preview)
+        self.assertIn("KnowledgePythonBridge.portableJournalValidate", preview)
+        self.assertIn("plan.recheck(verified", preview)
+        self.assertNotIn("portableJournalInstall", preview)
+        self.assertNotIn("setNotebookDirectory", preview)
+        staged = (java / "KnowledgePortableJournalText.java").read_text()
+        self.assertIn("onMalformedInput(CodingErrorAction.REPORT)", staged)
+        self.assertIn("onUnmappableCharacter(CodingErrorAction.REPORT)", staged)
+        inventory = (java / "KnowledgeMigrationInventory.java").read_text()
+        self.assertIn("KnowledgeWorkspaceMigrationGuard.isJournalStagingName(original.getName())", inventory)
+
+    def test_dpks_notebook_selection_uses_worker_and_preserves_local_root_on_import(self):
+        java = ROOT / "java/net/gsantner/markor"
+        operations = (java / "knowledge/KnowledgeWorkspaceOperations.java").read_text()
+        settings = (java / "activity/SettingsActivity.java").read_text()
+        model = (java / "model/AppSettings.java").read_text()
+        backup = (java / "util/BackupUtils.java").read_text()
+        upstream = (ROOT / "java/net/gsantner/opoc/util/GsBackupUtils.java").read_text()
+        change = operations.split("boolean changeSelectedRoot(", 1)[1]
+        self.assertLess(change.index("synchronized (LOCK)"), change.index("writer.write(root)"))
+        self.assertEqual(2, change.count("!KnowledgeVaultBinding.matches(expected, selection.current())"))
+        self.assertIn("!access.allowed()", change)
+        self.assertIn("!root.isDirectory()", change)
+        self.assertIn("!KnowledgeWorkspaceOperations.isHeldByCurrentThread()", model)
+        worker = settings.split("private void changeNotebook(", 1)[1].split("protected void onStop()", 1)[0]
+        self.assertLess(worker.index("rootWorker.submit"), worker.index("changeSelectedRoot"))
+        self.assertIn("() -> rootRequestCurrent(generation)", worker)
+        self.assertIn("rootWorker.shutdownNow()", settings)
+        self.assertIn("rootRequest.incrementAndGet()", settings)
+        self.assertIn("loadBackup(context, file, context.getString(R.string.pref_key__notebook_directory))", backup)
+        self.assertIn("!key.equals(localOnlyKey) && isPrefKeyAllowBackup(key)", upstream)
+
+    def test_workspace_selection_epoch_blocks_round_trip_revival(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        operations = (java / "KnowledgeWorkspaceOperations.java").read_text()
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("private static volatile long selectionEpoch", operations)
+        self.assertIn("(expectedEpoch & 1L) == 0", operations)
+        self.assertEqual(2, operations.count("selectionEpoch++;"))
+        self.assertIn("finally {", operations)
+        self.assertIn("!selectionCurrent() || !KnowledgeVaultBinding.matches(root, currentRoot)", session)
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", session)
+        for name in ("KnowledgeHubActivity.java", "KnowledgeDocumentActivity.java"):
+            source = (java / name).read_text()
+            self.assertIn("final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();", source)
+            self.assertIn("workspaceSession.selectionCurrent()", source)
+            self.assertIn("workspaceSession.selectionEpoch(),", source)
+        review = (java / "KnowledgeSpecializedReviewSession.java").read_text()
+        self.assertIn("!closed && KnowledgeWorkspaceOperations.isSelectionCurrent(selectionEpoch)", review)
+        settings = (ROOT / "java/net/gsantner/markor/activity/SettingsActivity.java").read_text()
+        self.assertIn("changeSelectedRoot(expected, expectedEpoch, requested", settings)
+
+    def test_owner_confirmation_rechecks_live_selection_before_publication(self):
+        owner = (ROOT / "java/net/gsantner/markor/knowledge/KnowledgeWorkspaceOwner.java").read_text()
+        self.assertIn("KnowledgeWorkspaceSession.RootSelection selection", owner)
+        self.assertIn("AccessGuard access", owner)
+        self.assertIn("!access.allowed()", owner)
+        self.assertIn("!KnowledgeVaultBinding.matches(root, selection.current())", owner)
+        self.assertIn("Thread.currentThread().isInterrupted()", owner)
+        guarded = owner.split("final AccessGuard access, final Publisher publisher)", 1)[1]
+        self.assertLess(guarded.index("synchronized (KnowledgeWorkspaceOperations.LOCK)"),
+                        guarded.index("requireCurrent(root, expectedEpoch, selection, access)"))
+        self.assertLess(owner.index("stream.getFD().sync()"),
+                        owner.index("recheck.run();\n            publisher.publish(temporary, marker);"))
+
+    def test_production_workspace_routes_and_explicit_owner_ui(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        session = (java / "KnowledgeWorkspaceSession.java").read_text()
+        self.assertIn("if (resolved == null) resolved = openSelected(base, root, selectionEpoch, selection)", session)
+        self.assertIn("resolved.requirePath(current)", session)
+        for name in ("KnowledgeHubActivity", "KnowledgeDocumentActivity", "KnowledgeEntityReviewDialog",
+                     "KnowledgeSourceReviewDialog", "KnowledgeSourceAssessmentDialog",
+                     "KnowledgeVersionReviewDialog", "KnowledgePolicyRegistryDialog"):
+            self.assertNotIn("captureLegacy(", (java / (name + ".java")).read_text())
+        migration = (java / "KnowledgeMigrationActivity.java").read_text()
+        owner = migration.split("private void inspectOwner()", 1)[1].split("private void inspectPending()", 1)[0]
+        self.assertIn("preview.route == KnowledgeWorkspaceRoute.Status.LEGACY_UNBOUND", owner)
+        self.assertIn("preview.root.getAbsolutePath()", owner)
+        self.assertIn("confirmOwner(preview, request, epoch)", owner)
+        self.assertIn("KnowledgeWorkspaceOwner.confirmSelected(", owner)
+        self.assertIn("() -> ownerCurrent(request, epoch)", owner)
+        self.assertIn("ownerRequest.incrementAndGet()", migration)
+        self.assertIn("ownerDialog.dismiss()", migration)
+        self.assertNotIn("KnowledgeWorkspaceOwner.confirmSelected(", (java / "KnowledgeHubActivity.java").read_text())
+
+    def test_portable_and_owner_confirmations_keep_original_selection_epoch(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        owner = (java / "KnowledgeWorkspaceOwner.java").read_text()
+        plan = (java / "KnowledgePortableWorkspacePlan.java").read_text()
+        preview = (java / "KnowledgePortableRestorePreview.java").read_text()
+        pending = (java / "KnowledgePendingRestore.java").read_text()
+        activity = (java / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", owner)
+        # Fresh and pending inspection must preserve the captured epoch and mode.
+        self.assertIn("inspectMode(verified, privateDirectory, selectedRoot, rootKey, selectionEpoch, pending, access)", plan)
+        for mode in ("false", "true"):
+            self.assertIn(
+                "inspectMode(verified, privateDirectory, selectedRoot, confirmedRootKey, expectedEpoch, " + mode + ", () -> true)",
+                plan,
+            )
+        self.assertIn("this.selectionEpoch = selectionEpoch;", plan)
+        self.assertIn("this.pending = pending;", plan)
+        self.assertIn("!KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", plan)
+        self.assertEqual(2, plan.count("requireEpoch(expectedEpoch);"))
+        self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK)", preview)
+        self.assertIn("destination, rootKey, selectionEpoch, pending, access)", preview)
+        self.assertIn("KnowledgeWorkspaceOperations.isSelectionCurrent(expectedEpoch)", preview)
+        self.assertIn("root, confirmedRootKey, expectedEpoch, pending, live)", preview)
+        self.assertIn("requireSame(current, missingJournal)", preview)
+        self.assertIn("KnowledgePortableWorkspacePlan.requireEpoch(expectedEpoch)", pending)
+        self.assertIn("inspect(context, confirmedRootKey, expectedEpoch)", pending)
+        self.assertIn("portableRootEpoch = expectedEpoch", activity)
+        self.assertIn("final long expectedEpoch = portableRootEpoch", activity)
+        self.assertIn("portableRootEpoch = -1L", activity)
+
+    def test_workspace_operation_barrier_and_pending_restore(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        for name in ("KnowledgePythonBridge.java", "KnowledgeMigrationActivity.java",
+                     "KnowledgeMigrationRestore.java", "KnowledgeWorkspaceOwner.java"):
+            self.assertIn("synchronized (KnowledgeWorkspaceOperations.LOCK)",
+                          (java / name).read_text())
+        route = (java / "KnowledgeWorkspaceRoute.java").read_text()
+        self.assertIn('".restore-pending"', route)
+        self.assertIn("if (pending.exists()) return new Selection(Status.RESTORE_PENDING, null);",
+                      route)
+
+    def test_portable_restore_ui_is_confirmed_and_does_not_fall_through(self):
+        java = ROOT / "java/net/gsantner/markor/knowledge"
+        activity = (java / "KnowledgeMigrationActivity.java").read_text()
+        self.assertIn("KnowledgeMigrationPackage.WORKSPACE_FORMAT.equals(result.format)", activity)
+        self.assertIn("preparePortablePreview(result);\n                return;", activity)
+        self.assertIn("pendingPortableRestoreUri = data.getData();", activity)
+        self.assertIn("previewPortableRestore(destination);", activity)
+        self.assertIn("!KnowledgeMigrationPackage.FORMAT.equals(stage.format)", activity)
+        self.assertIn("KnowledgePortableRestorePreview.inspect(this, stage, destination, rootKey, expectedEpoch,", activity)
+        self.assertIn("KnowledgePendingRestore.inspect(this, key, expectedEpoch)", activity)
+        for forbidden in ("portableJournalInstall(", "KnowledgePendingRestore.finish(",
+                          "setNotebookDirectory("):
+            self.assertNotIn(forbidden, activity)
+        self.assertIn("setActionsEnabled(false);", activity)
+        self.assertIn("setActionsEnabled(true);", activity)
+        for folder in ("values", "values-ru"):
+            strings = {e.get("name"): e.text for e in xml("res/" + folder + "/knowledge_strings.xml")}
+            for key in ("pending_check", "choose_root", "preview_ready", "pending_ready",
+                        "pending_unavailable", "preview_failed"):
+                self.assertTrue(strings["knowledge_portable_" + key])

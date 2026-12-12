@@ -37,7 +37,12 @@ public final class KnowledgePythonBridge {
 
     public static JSONObject reviewQueue(final Context context, final String workspace,
                                          final int offset) throws JSONException {
-        return invoke(context, "review_queue", workspace, offset);
+        return reviewQueue(context, workspace, offset, "");
+    }
+
+    public static JSONObject reviewQueue(final Context context, final String workspace,
+                                         final int offset, final String search) throws JSONException {
+        return invoke(context, "review_queue", workspace, offset, search);
     }
 
     public static JSONObject relationships(final Context context, final String workspace,
@@ -185,6 +190,16 @@ public final class KnowledgePythonBridge {
     public static JSONObject confirmPolicyRevoke(final Context context, final String workspace,
             final String policyId, final String grantId, final String token) throws JSONException {
         return invoke(context, "record_policy_revoke", workspace, policyId, grantId, token, true);
+    }
+
+    static JSONObject previewRegisteredPolicyBatch(final Context context, final String workspace,
+            final String notebook, final String request, final String grant) throws JSONException {
+        return invoke(context, "preview_registered_policy_batch", workspace, notebook, request, grant);
+    }
+
+    static JSONObject recordRegisteredPolicyBatch(final Context context, final String workspace,
+            final String notebook, final String request, final String grant, final String token) throws JSONException {
+        return invoke(context, "record_registered_policy_batch", workspace, notebook, request, grant, token, true);
     }
 
     /** Descriptive, revocable human interpretation of an exact dated source pair. */
@@ -482,8 +497,76 @@ public final class KnowledgePythonBridge {
         return invoke(context, "journal_restore_commit", workspace, text, expectedSha);
     }
 
+    /** Read-only complete-chain and authenticated-byte validation. */
+    static JSONObject portableJournalValidate(final Context context, final String text,
+            final String expectedSha) throws JSONException {
+        return invoke(context, "portable_journal_validate", text, expectedSha);
+    }
+
+    static JSONObject peerJournalCompare(final Context context, final String workspace,
+            final String text, final String remoteSha, final String localSha,
+            final int offset, final int detailSeq, final String fingerprint, final String vault) throws JSONException {
+        return invoke(context, "peer_journal_compare", workspace, text, remoteSha, localSha, offset, detailSeq, fingerprint, vault);
+    }
+
+    static JSONObject recordPeerReview(final Context context, final String workspace,
+            final String text, final String remoteSha, final String localSha,
+            final String fingerprint, final int seq, final String verdict, final String vault, final String plan) throws JSONException {
+        return invoke(context, "record_peer_review", workspace, text, remoteSha, localSha, fingerprint, seq, verdict, vault, plan);
+    }
+
+    static JSONObject peerJournalCommitments(final Context context, final String text,
+            final String expectedSha) throws JSONException {
+        return invoke(context, "peer_journal_commitments", text, expectedSha);
+    }
+
+    /** Read-only historical revision comparison; no filesystem paths are opened by Python. */
+    static JSONObject portableJournalValidate(final Context context, final String text,
+            final String expectedSha, final String sourceManifest) throws JSONException {
+        return invoke(context, "portable_journal_source_preflight", text, expectedSha, sourceManifest);
+    }
+
+    /** Internal primitive; activation and migration must be coordinated by caller. */
+    static JSONObject portableJournalInstall(final Context context, final String workspace,
+            final String text, final String expectedSha) throws JSONException {
+        return invoke(context, "portable_journal_install", workspace, text, expectedSha);
+    }
+
+    /** Mixed v2 journal publication retains the package-bound pending marker. */
+    static JSONObject portableJournalPrepareCoordinated(final Context context, final String workspace,
+            final String text, final String expectedSha, final String packageSha) throws JSONException {
+        return invoke(context, "portable_journal_prepare_coordinated", workspace, text, expectedSha, packageSha);
+    }
+
+    static JSONObject portableJournalRepairCoordinated(final Context context, final String workspace,
+            final String text, final String expectedSha, final String packageSha) throws JSONException {
+        return invoke(context, "portable_journal_repair_coordinated", workspace, text, expectedSha, packageSha);
+    }
+
+    static JSONObject portableRestoreCoordinatedFinish(final Context context, final String workspace,
+            final String sha256, final String head, final int count, final String packageSha) throws JSONException {
+        return invoke(context, "portable_restore_coordinated_finish", workspace, sha256, head, count, packageSha);
+    }
+
+    static JSONObject portableRestorePendingInspect(final Context context, final String workspace)
+            throws JSONException {
+        return invoke(context, "portable_restore_pending_inspect", workspace);
+    }
+
+    static JSONObject portableRestorePendingFinish(final Context context, final String workspace,
+            final String sha256, final String head, final int count) throws JSONException {
+        return invoke(context, "portable_restore_pending_finish", workspace, sha256, head, count);
+    }
+
     private static JSONObject invoke(final Context context, final String method,
                                      final Object... arguments) throws JSONException {
+        synchronized (KnowledgeWorkspaceOperations.LOCK) {
+            return invokeCoordinated(context, method, arguments);
+        }
+    }
+
+    private static JSONObject invokeCoordinated(final Context context, final String method,
+            final Object... arguments) throws JSONException {
         // Shared with the optional E5 SentencePiece bridge: Chaquopy may
         // initialize only once, even if two background tasks arrive together.
         synchronized (Python.class) {
@@ -515,7 +598,12 @@ public final class KnowledgePythonBridge {
                 || method.startsWith("accept_")
                 || "retract_decision".equals(method) || "revise_decision".equals(method)
                 || "split_decision".equals(method) || "merge_decisions".equals(method)
-                || "journal_restore_commit".equals(method);
+                || "journal_restore_commit".equals(method)
+                || "portable_journal_install".equals(method)
+                || "portable_journal_prepare_coordinated".equals(method)
+                || "portable_journal_repair_coordinated".equals(method)
+                || "portable_restore_coordinated_finish".equals(method)
+                || "portable_restore_pending_finish".equals(method);
     }
 
     /** Keep the Java transport allowlist in step with the Python bridge responses. */
@@ -525,6 +613,7 @@ public final class KnowledgePythonBridge {
                 || "dpksys.decision.v2".equals(protocol)
                 || "dpksys.query.v1".equals(protocol)
                 || "dpksys.backup.v1".equals(protocol)
+                || "dpksys.portable_sources.v1".equals(protocol)
                 || "dpksys.journal_recovery.v1".equals(protocol)
                 || "dpksys.bulk.v1".equals(protocol)
                 || "dpksys.relations.v1".equals(protocol)
@@ -533,6 +622,7 @@ public final class KnowledgePythonBridge {
                 || "dpksys.source_assessment.v1".equals(protocol)
                 || "dpksys.version_review.v1".equals(protocol)
                 || "dpksys.policy_registry.v1".equals(protocol)
+                || "dpksys.review_policy.v1".equals(protocol)
                 || "dpksys.stage18_version_selftest.v1".equals(protocol)
                 || "dpksys.editor_context.v1".equals(protocol)
                 || "dpksys.editor_highlights.v1".equals(protocol)

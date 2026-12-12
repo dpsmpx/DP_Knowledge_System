@@ -70,6 +70,9 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     private static final String JUMP_START = "dpks.editor.source.start";
     private static final String JUMP_END = "dpks.editor.source.end";
     private final ExecutorService knowledgeWorker = Executors.newSingleThreadExecutor();
+    private File boundNotebookRoot;
+    private KnowledgeWorkspaceSession workspaceSession;
+    private volatile boolean workspaceSessionClosed;
     private final AtomicInteger operationGeneration = new AtomicInteger();
     private final AtomicInteger dockGeneration = new AtomicInteger();
     private final AtomicInteger highlightGeneration = new AtomicInteger();
@@ -130,6 +133,9 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     @Override
     protected void onCreate(@Nullable final Bundle state) {
         super.onCreate(state);
+        final long selectionEpoch = KnowledgeWorkspaceOperations.selectionEpoch();
+        boundNotebookRoot = KnowledgeVaultBinding.capture(_appSettings.getNotebookDirectory());
+        workspaceSession = KnowledgeWorkspaceSession.captureSelected(getNoBackupFilesDir(), boundNotebookRoot, selectionEpoch);
         knowledgeStatus = findViewById(R.id.knowledge_editor_status);
         modeButtons = findViewById(R.id.knowledge_editor_modes);
         findViewById(R.id.knowledge_editor_edit_button).setOnClickListener(view -> setMode(false));
@@ -236,7 +242,10 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
     /** Canonical vault-relative paths only. Never follow symlinks outside the vault. */
     private String relativePath(final File file) throws IOException {
         final File vault = _appSettings.getNotebookDirectory();
-        if (vault == null || file == null) throw new IOException("No selected source vault");
+        if (workspaceSession == null || !workspaceSession.selectionCurrent()
+                || !KnowledgeVaultBinding.matches(boundNotebookRoot, vault) || file == null) {
+            throw new IOException("No selected source vault or vault changed");
+        }
         final String root = vault.getCanonicalPath() + File.separator;
         final String path = file.getCanonicalPath();
         if (!path.startsWith(root) || !file.isFile()
@@ -438,9 +447,9 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 if (!path.equals(relativePath(file))) throw new IOException("Vault changed");
                 final String saved = readSavedNote(file.getCanonicalFile());
                 if (!saved.equals(snapshot)) throw new IOException("Unsaved editor buffer");
-                final JSONObject result = KnowledgePythonBridge.editorSourceRecords(this,
-                        new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath(),
-                        path, saved, start, end);
+                final JSONObject result = runWorkspace(operationGeneration, generation,
+                        workspace -> KnowledgePythonBridge.editorSourceRecords(this, workspace,
+                                path, saved, start, end));
                 if (!sha256(saved).equals(result.optString("source_hash"))) {
                     throw new IOException("Source inspector snapshot changed");
                 }
@@ -603,15 +612,14 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 if (!path.equals(relativePath(file))) throw new IOException("Selected vault changed");
                 final String saved = readSavedNote(file.getCanonicalFile());
                 if (!saved.equals(editorSnapshot)) throw new IOException("Unsaved editor buffer");
-                final JSONObject result = KnowledgePythonBridge.editorHighlights(this,
-                        new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath(),
-                        path, saved);
+                final JSONObject result = runWorkspace(highlightGeneration, generation,
+                        workspace -> KnowledgePythonBridge.editorHighlights(this, workspace, path, saved));
                 if (!sha256(saved).equals(result.optString("source_hash"))) {
                     throw new IOException("Highlights do not match saved source");
                 }
                 runOnUiThread(() -> {
                     if (highlightGeneration.get() != generation || !highlightsRequested
-                            || isFinishing() || isDestroyed()) return;
+                            || !workspaceCurrent()) return;
                     final DocumentEditAndViewFragment current = editor();
                     if (current == null || current.isViewModeVisibility()
                             || !saved.equals(current.getTextString())) {
@@ -624,7 +632,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
             } catch (Exception ignored) {
                 runOnUiThread(() -> {
                     if (highlightGeneration.get() == generation && highlightsRequested
-                            && !isFinishing() && !isDestroyed()) {
+                            && workspaceCurrent()) {
                         clearEditorHighlights();
                         setKnowledgeStatus(R.string.knowledge_editor_highlights_stale);
                     }
@@ -865,6 +873,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 .setText(R.string.knowledge_editor_context_loading);
         ((LinearLayout) findViewById(R.id.knowledge_editor_context_records)).removeAllViews();
         ((LinearLayout) findViewById(R.id.knowledge_editor_context_relations_list)).removeAllViews();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_evidence_list)).removeAllViews();
         ((TextView) findViewById(R.id.knowledge_editor_context_warning))
                 .setText(R.string.knowledge_editor_context_disclaimer);
         knowledgeWorker.submit(() -> {
@@ -873,9 +882,9 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                     throw new IOException("Source no longer belongs to the selected vault");
                 }
                 final String saved = readSavedNote(file.getCanonicalFile());
-                final JSONObject context = KnowledgePythonBridge.editorContext(this,
-                        new File(getNoBackupFilesDir(), "knowledge_workspace_v1").getAbsolutePath(),
-                        path, saved, selectedVault.getAbsolutePath());
+                final JSONObject context = runWorkspace(dockGeneration, generation,
+                        workspace -> KnowledgePythonBridge.editorContext(this, workspace,
+                                path, saved, selectedVault.getAbsolutePath()));
                 runOnUiThread(() -> {
                     if (!currentDock(generation)) return;
                     final DocumentEditAndViewFragment currentEditor = editor();
@@ -961,16 +970,20 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                     view -> showContextRelation(item, label, selectedVault,
                             context.optString("path")));
         }
+        if (relationCount == 0) {
+            addContextEmpty(related, R.string.knowledge_editor_context_empty_relations);
+        }
+
+        final LinearLayout evidence = findViewById(R.id.knowledge_editor_context_evidence_list);
         final int evidenceCount = evidenceGroups == null ? 0 : evidenceGroups.length();
         for (int i = 0; i < evidenceCount; i++) {
             final JSONObject group = evidenceGroups.optJSONObject(i);
             if (group == null) continue;
-            addContextRow(related, getString(R.string.knowledge_evidence_title) + " · "
-                            + KnowledgeRelationPresentation.evidenceSummary(this, group),
+            addContextRow(evidence, KnowledgeRelationPresentation.evidenceSummary(this, group),
                     view -> showContextEvidence(group, selectedVault, context.optString("path")));
         }
-        if (relationCount == 0 && evidenceCount == 0) {
-            addContextEmpty(related, R.string.knowledge_editor_context_empty_relations);
+        if (evidenceCount == 0) {
+            addContextEmpty(evidence, R.string.knowledge_editor_context_empty_evidence);
         }
 
         final StringBuilder warnings = new StringBuilder(
@@ -1354,12 +1367,8 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         setKnowledgeStatus(R.string.knowledge_editor_working);
         knowledgeWorker.submit(() -> {
             try {
-                final String workspace = new File(getNoBackupFilesDir(),
-                        "knowledge_workspace_v1").getAbsolutePath();
-                JSONObject response = null;
-                File scopedVault = null;
-                try {
-                    scopedVault = _appSettings.getNotebookDirectory().getCanonicalFile();
+                final File evidenceVault = boundNotebookRoot;
+                final JSONObject evidence = runWorkspace(operationGeneration, generation, workspace -> {
                     String path = null;
                     String saved = null;
                     if (file != null) {
@@ -1375,21 +1384,15 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                             saved = null;
                         }
                     }
-                    if (!scopedVault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
-                        throw new IOException("Vault changed");
+                    requireWorkspaceCurrent(operationGeneration, generation);
+                    // History without a readable source is still available, but
+                    // only under the same pinned workspace and root.
+                    if (path == null || saved == null) {
+                        return KnowledgePythonBridge.editorRecordEvidence(this, workspace, recordId);
                     }
-                    response = KnowledgePythonBridge.editorRecordEvidence(this, workspace,
-                            recordId, path, saved, scopedVault.getAbsolutePath());
-                    if (!scopedVault.equals(_appSettings.getNotebookDirectory().getCanonicalFile())) {
-                        response = null;
-                    }
-                } catch (Exception ignored) {
-                    // History is still available without a selected-vault snapshot.
-                    response = null;
-                }
-                final File evidenceVault = response == null ? null : scopedVault;
-                final JSONObject evidence = response != null ? response
-                        : KnowledgePythonBridge.editorRecordEvidence(this, workspace, recordId);
+                    return KnowledgePythonBridge.editorRecordEvidence(this, workspace,
+                            recordId, path, saved, evidenceVault.getAbsolutePath());
+                });
                 if (!recordId.equals(evidence.optString("id"))
                         || !evidence.optBoolean("only_journal_records")
                         || !evidence.optBoolean("read_only")) {
@@ -1398,8 +1401,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 runOnUiThread(() -> {
                     if (!current(generation)) return;
                     try {
-                        if (evidenceVault != null && !evidenceVault.equals(
-                                _appSettings.getNotebookDirectory().getCanonicalFile())) {
+                        if (!KnowledgeVaultBinding.matches(evidenceVault, _appSettings.getNotebookDirectory())) {
                             throw new IOException("Vault changed");
                         }
                         renderRecordEvidence(evidence);
@@ -1695,8 +1697,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
                 || "temporal_uncertainty".equals(kind)) {
             addContextRow(body, getString(R.string.knowledge_version_action), view ->
                     new KnowledgeVersionReviewDialog(this,
-                            new File(getNoBackupFilesDir(), "knowledge_workspace_v1")
-                                    .getAbsolutePath(), selectedVault, knowledgeWorker,
+                            selectedVault, knowledgeWorker,
                             sourcePath, relation, this::refreshKnowledgeContext).show());
         }
         showDockPage(getString(title), body);
@@ -1851,18 +1852,39 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         });
     }
 
+    private boolean workspaceCurrent() {
+        return workspaceSession != null && workspaceSession.selectionCurrent()
+                && !workspaceSessionClosed && !isFinishing() && !isDestroyed()
+                && !isAppAccessLocked()
+                && KnowledgeVaultBinding.matches(boundNotebookRoot, _appSettings.getNotebookDirectory());
+    }
+
+    private void requireWorkspaceCurrent(final AtomicInteger counter, final int generation) throws IOException {
+        if (!workspaceCurrent() || counter.get() != generation || Thread.currentThread().isInterrupted()) {
+            throw new IOException("Editor workspace operation cancelled");
+        }
+    }
+
+    /** Worker-only: revalidate after acquiring the shared journal monitor. */
+    private JSONObject runWorkspace(final AtomicInteger counter, final int generation,
+            final KnowledgeWorkspaceSession.Operation<JSONObject, Exception> operation) throws Exception {
+        return workspaceSession.withPath(() -> _appSettings.getNotebookDirectory(), workspace -> {
+            requireWorkspaceCurrent(counter, generation);
+            return operation.run(workspace);
+        });
+    }
+
     private boolean current(final int generation) {
-        return !isFinishing() && !isDestroyed() && operationGeneration.get() == generation;
+        return workspaceCurrent() && operationGeneration.get() == generation;
     }
 
     private boolean currentDock(final int generation) {
-        return dockForeground && !isFinishing() && !isDestroyed()
-                && dockGeneration.get() == generation;
+        return dockForeground && workspaceCurrent() && dockGeneration.get() == generation;
     }
 
     KnowledgeSpecializedReviewSession beginSpecializedReview(final File expectedNotebook) {
         closeSpecializedReview();
-        specializedReview = new KnowledgeSpecializedReviewSession(this,
+        specializedReview = new KnowledgeSpecializedReviewSession(this, workspaceSession.selectionEpoch(), workspaceSession,
                 () -> specializedReviewForeground && !isAppAccessLocked()
                         && reviewNotebookCurrent(expectedNotebook));
         return specializedReview;
@@ -1902,6 +1924,11 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
         dockContextStale = true;
         dockInitAttempts = 0;
         resetDockNavigation();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_records)).removeAllViews();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_relations_list)).removeAllViews();
+        ((LinearLayout) findViewById(R.id.knowledge_editor_context_evidence_list)).removeAllViews();
+        ((TextView) findViewById(R.id.knowledge_editor_context_warning))
+                .setText(R.string.knowledge_editor_context_disclaimer);
         ((TextView) findViewById(R.id.knowledge_editor_context_summary))
                 .setText(R.string.knowledge_editor_dock_initial);
         super.onStop();
@@ -1909,6 +1936,7 @@ public final class KnowledgeDocumentActivity extends DocumentActivity {
 
     @Override
     protected void onDestroy() {
+        workspaceSessionClosed = true;
         specializedReviewForeground = false;
         closeSpecializedReview();
         operationGeneration.incrementAndGet();

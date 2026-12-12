@@ -579,3 +579,477 @@ preference updates; already-committed work and the shared journal remain
 unchanged. A fresh Hub still uses the existing global workspace contract;
 root namespace/binding and safe switching require a subsequent slice.
 CI and device QA pending.
+
+## Slice 6c.3b.1 — Read-only per-vault workspace resolution policy (2026-12-03)
+
+Inventory: Hub.workspacePath() and five editor references use the same
+no-backup knowledge_workspace_v1 directory. Java bridge receives the
+workspace explicitly, including journal export/recovery/restore. Python
+importer stores vault_root in its disposable semantic index and resets
+source projections on a different root; this is not proof of journal
+ownership. Existing journal authority is not automatically assigned.
+
+Added a pure Java resolver: stable SHA-256 canonical-root namespace under
+knowledge_workspaces_v2, explicit legacy binding format (exact 64 ASCII
+hex bytes in a sibling owner marker), four outcomes SCOPED, LEGACY_BOUND,
+LEGACY_UNBOUND, UNAVAILABLE. Nonempty unbound legacy directory returns no
+route; a valid owner maps only that root to the legacy directory; a second
+store for the same owner is ambiguous and blocked. Malformed binding,
+redirected workspace paths and vault/private-directory overlap fail closed.
+Resolver is read-only: no directory creation, no marker writes, no migration,
+no change to existing authority. JVM tests use synthetic directories only.
+
+This slice is deliberately not wired into production routes yet: existing
+Hub/editor still use the legacy path. Next slice must implement explicit
+owner confirmation and atomic marker persistence, then migrate ALL
+workspace call sites together (including journal transfer) before exposing
+folder switching. A root hash is a routing identifier, not encryption.
+CI and device acceptance pending.
+
+## Slice 6c.3b.2a — Atomic explicit legacy owner marker (2026-12-03)
+
+Added an isolated confirmation primitive that requires the exact digest of
+the explicitly confirmed canonical root, rejects a competing scoped store,
+and refuses to claim an empty or unavailable legacy workspace. An existing
+valid binding to that same root is idempotent. The exact 64 ASCII bytes
+are staged privately and file-synced before atomic no-replace publication
+using Android Os.link (API 21+, app minSdk 24). No fallback to overwrite or
+copy; concurrent confirmations cannot replace the winning marker.
+Only the unique staging file is cleaned up; journal contents and locations
+are unchanged. A failure after publication requires inspection, not marker
+rollback. File sync is not a guarantee of directory-entry durability across
+power loss; process-death staging leftovers are inert. JVM cases cover
+stale confirmation, competing store, failure, idempotency and racing owners.
+
+This is not yet a production route or owner-confirmation UI. Before enabling
+the feature, coordinate all workspace activation and writes (including
+legacy writers and journal import/export) with the confirmation flow and
+switch every call site together. No new folder picker, storage migration,
+main merge or release. Android CI and physical-device QA pending.
+
+## Slice 6c.3b.2b.1 — Pinned workspace session and migration interlock (2026-12-03)
+
+Full migration v1 inventories the entire no-backup directory and restores
+files by relative name, while notebook destination is a separately chosen
+SAF tree. Root digests are device/path-dependent: copying the owner marker
+or namespaced directory unchanged can orphan or misassociate journals.
+
+A new immutable session captures the canonical root, route and workspace
+path; subsequent access rejects a changed selected root or route instead
+of following a new journal. No directories are created and no binding
+is inferred. Tests exercise aliases, stale roots, unbound legacy data,
+route transitions and removed markers.
+
+Full migration v1 now refuses owner/namespace layouts and corresponding
+archive paths before restore preview or installation, with another check
+after preference validation and before installation. Export inventory
+and final export check the layout; temporary owner staging entries at
+the no-backup root are excluded. Existing legacy layout and ordinary
+notebook filenames remain supported. No archive-format change and no
+silent omission of authoritative namespaced data: full migration must
+remain blocked for such layouts until authenticated root remapping exists.
+This is a preflight, not a lock; future activation must serialize with
+migration and journal writes. The session is not wired into Hub/editor
+yet; all existing workspace callers retain their original routes. No
+folder switching UI, main merge, release or device QA. CI pending.
+
+## Slice 6c.3b.2b.2a — Authenticated portable journal codec and destination plan
+
+The Python workspace defines only data/formal/journal.jsonl as authoritative;
+its SQLite index and reports are derived, and ks.json can carry a local vault
+path. Added an explicit, versioned single-vault migration codec
+(dpks-migration-workspace-v2) with exactly one authenticated, bounded
+workspace/journal.jsonl entry. It does not contain a source path digest or
+copy raw legacy workspace, owner marker or namespace files. V1 keeps its
+existing format, but cannot carry portable journal entries; the existing
+full migration UI still rejects this new entry before destination writes.
+
+A read-only destination plan requires an exact confirmed local canonical
+root digest, a fresh nonexistent routed workspace, and repeats the staged
+journal length/SHA-256 check against the authenticated entry. Recheck
+refuses substituted roots, existing workspaces and modified staged bytes.
+This verifies packaging and route identity, NOT the journal hash chain,
+source-note correspondence, SAF-to-local-root mapping or write authorization.
+The new format is not yet exposed for export/import; no data is moved.
+Next: bind the UI's SAF destination to the actual local root, use existing
+chain verification, coordinate writers and implement safe installation.
+Multi-vault full migration requires an explicit mapping for every included
+vault; a single-vault codec must never be sold as a complete backup.
+Three added JVM methods cover codec and read-only mapping; CI/device QA
+pending. No main merge or release.
+
+## Slice 6c.3b.2b.2b — Complete-chain validation and fresh journal installation
+
+Added read-only Python portable_journal_validate using the existing complete
+hash-chain and semantic replay gate, bound to the authenticated SHA-256.
+Unlike the legacy restore preview it never opens or initializes a workspace.
+The isolated portable_journal_install primitive revalidates the bytes,
+requires a canonical digest-named scoped destination, stages and file-syncs
+the complete journal, reserves the fresh workspace exclusively and publishes
+the journal through a no-replace hard link under the existing journal lock.
+Readback checks the exact hash and head; no derived SQLite/config or note
+writes. Existing empty workspaces are refused as well. A failed operation
+after reservation may leave a blocked workspace; no automatic removal or
+retry and no guarantee of directory-entry durability across power loss.
+
+Java bridge uses the existing backup protocol and serializes the new write
+method with other journal mutations. Five synthetic Python tests cover
+validation, round trip, bad chain/hash, existing/invalid routes, redirects
+and a competing journal; JVM transport regression covers the classification.
+This is an internal primitive only, not a finished user-facing restore.
+The caller still must bind the SAF selection to the local canonical root,
+read staged bytes strictly as UTF-8, enforce explicit confirmation and
+coordinate workspace activation/migration/writes. No production call site
+enabled, no legacy data moved, no multi-vault format, main merge or release.
+CI and device QA pending.
+
+## Slice 6c.3b.2b.3a — Strict SAF root and authenticated UTF-8 preflight
+
+The first portable restore mapping supports only a bare tree URI from
+com.android.externalstorage.documents on the primary local volume. The
+document ID must describe an existing specific directory, with no traversal,
+redirected path or ambiguous volume. Canonical identity must match the
+currently selected notebook; SAF access and direct read access are checked.
+Cloud providers, removable volumes and nested document URIs are refused;
+legacy SAF-only note migration retains its existing behavior.
+
+Added a bounded exact-byte SHA-256 snapshot reader with strict UTF-8
+decoding, and a read-only Android preflight that checks the selected root,
+fresh workspace, authenticated journal, Python complete-chain replay,
+head/count/hash, then repeats the root and route checks. It is not a
+production UI or authorization to install. Five JVM tests and a static
+regression exercise the pure mapping and snapshot boundaries; actual SAF
+permission/provider behavior needs device QA.
+
+Both owner and journal staging names are now refused as archive paths and
+excluded from the no-backup root inventory. Interrupted temporary journal
+files remain private and inert; they are not automatically deleted, and
+reserved workspace recovery is still pending. No new writes, root changes,
+main merge or release. Next: coordinate activation/transfer/write gates
+and define interrupted-install inspection before wiring the commit flow.
+
+## Slice 6c.3b.2b.3b — Process operation barrier and interrupted restore marker
+
+All Java Python-bridge calls now enter a common process-local monitor,
+including calls which appear read-only but may initialize workspaces or
+derived stores. The migration export write, full migration install and
+production owner-confirmation primitive use the same monitor. The existing
+journal write lock remains in place. This intentionally serializes long
+semantic operations with migration; direct filesystem writers, settings
+changes and other processes are not covered. Future route activation and
+portable commit must use the barrier and recheck inside it. No UI lock
+acquisition was introduced.
+
+Portable installation now exclusively creates a sibling <root-digest>
+.restore-pending marker before reserving the target workspace. The marker
+contains the expected authenticated journal SHA-256; any existing marker,
+even empty, blocks reuse. Java routing returns RESTORE_PENDING without a
+workspace path. The marker is removed only after complete-chain readback
+with matching hash and head. Failure after publication retains both marker
+and journal; no automatic deletion, overwrite or retry. This is process-
+interruption detection, not a power-loss durability guarantee: directory
+fsync and filesystem fault testing remain outstanding. A redirected marker
+fails closed. Other vault routes are unaffected.
+
+Synthetic regression covers the marker before reservation, failed readback
+and competing writes, plus a JVM route test and static shared-monitor
+checks. Next: read-only recovery classification and explicit recovery of
+a verified completed import, then coordinated commit wiring. No user-facing
+portable import, main merge, release or device QA; CI pending.
+
+## Slice 6c.3b.2b.3c — Read-only pending restore classification and explicit finish
+
+Python classifies missing/invalid marker, missing/invalid journal, hash
+mismatch and ready. Inspection does not initialize workspace or lock files.
+Ready requires exact marker SHA-256, full chain and semantic replay.
+Explicit finish checks the confirmed hash/head/count again under the
+existing journal write lock, verifies marker identity and removes only
+the marker; never rewrites or removes the journal. Missing, damaged or
+changed data remain blocked for manual inspection. No automatic retry.
+
+The Java recovery-only resolver refuses underlying legacy authority
+conflicts; ordinary routing still returns no workspace for a pending
+restore. A worker-only coordinator binds the currently selected canonical
+root digest and shares the operation barrier with the bridge, repeating
+route and confirmation checks. No UI wiring yet. Three Python tests,
+one JVM route test and transport classification regression are added.
+The marker is local operation metadata, not an independently authenticated
+archive. This does not guarantee directory durability on power loss or
+coordination of noncooperating processes. Next: coordinated portable
+commit and UI routing, then normal workspace call-site switch. No main
+merge, release or device QA; CI pending.
+
+## Slice 6c.3b.2b.4a — User-facing diagnostic routes without activation
+
+The full migration activity now recognizes authenticated workspace-v2
+archives separately from v1. A distinct read-only preview displays the
+current canonical notebook, requests its exact primary SAF tree, verifies
+the journal and shows the decision count. It never silently installs a
+subset of a mixed archive; the v1 install/preview also reject v2 explicitly.
+A separate diagnostic action classifies an interrupted restore of the
+selected notebook and shows the verified count if ready. Neither UI route
+calls install or finish, because Hub/editor still use the global legacy
+workspace and a newly written scoped journal could become invisible.
+
+Added bilingual strings, scrolling for smaller screens and disabled action
+buttons during worker execution. The portable root confirmation is cleared
+when the staging session is released. Access lock is checked at entry and
+before rendering worker results; no background writes were added by these
+routes. Static regression checks dispatch, absence of install/finish calls
+and resource parity. Device SAF and lifecycle QA remain outstanding.
+Next priority: switch all Hub/editor routes together with explicit owner
+binding and stale-session protection, then enable coordinated restore and
+finish. No main merge or release; CI pending.
+
+## Slice 6c.3b.2b.4b.1 — Worker-only pinned workspace operation gate
+
+Added coordinated activation and synchronous operation entry points to the
+immutable workspace session. The caller supplies the previously captured
+canonical root and a live selection reader. Both are checked inside the
+existing process-wide operation monitor; the path is revalidated only
+after acquiring that monitor and remains pinned for the entire callback.
+The callback must never retain the path or dispatch delayed work. The
+monitor is reentrant for synchronous bridge calls. Changed selected root,
+legacy authority or pending restore refuse access before invoking a
+callback. No owner marker, workspace, journal or note is created by the
+gate itself.
+
+Four JVM regressions cover monitor ownership, queued stale selection,
+pending restore and exception propagation/release. This is a prerequisite
+for replacing the raw String workspace parameters in Hub, editor and
+specialized review dialogs. No production route is switched yet: root
+preference writers and direct filesystem journal access are not coordinated
+by this gate; a concurrent preference change during a callback cannot
+undo a committed write to the original workspace. Explicit owner UI and
+complete call-site conversion must precede activation. No main merge,
+release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.2 — Typed specialized review worker routes
+
+All five specialized review dialogs (entity aliases, source lineage,
+source assessment, version review and policy registry) now take the
+notebook rather than a raw workspace String from Hub/editor. Each
+captures a typed workspace session; asynchronous tasks receive the
+workspace path only within a synchronous callback under the common
+operation monitor. The current preference and closed review state are
+rechecked after waiting for the monitor, before bridge calls and source
+verification inside the task.
+
+For compatibility during the staged conversion, these sessions explicitly
+retain the original legacy journal path; the compatibility route fails
+closed if either owner or namespace identity is present, if root identity
+changes or if the legacy path is redirected/not a directory. No owner
+marker or namespace is created; disconnected but still-selected canonical
+roots retain legacy history access. This is not legacy ownership proof.
+Other Hub/editor paths remain unchanged; do not activate owner binding
+or scoped restore yet. A preference/lifecycle change during an operation
+does not roll back an already committed write.
+
+Three JVM regressions cover changed roots, new authority, missing identity
+and invalid legacy path. A static regression checks the five worker
+routes. Next: convert the remaining direct Hub/editor calls and filesystem
+journal access, then switch all production routes together. No main merge,
+release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.3 — Hub semantic operation routing
+
+The Hub captures a transitional typed workspace session once with its
+canonical selected root. 25 direct semantic bridge invocations (decision
+overview/detail, analysis and audit, review queue, batch preview/commit,
+relationships, manual and ordinary decisions, revise/split/merge/retract,
+query and diagnostics) now receive the path only inside a synchronous
+callback under the shared operation monitor. Both arms of manual decision
+dispatch use the same gate. A queued task checks the current notebook,
+legacy-layout authority, interruption and destroyed session before entering
+Python. Destruction closes the session; no new UI or owner marker is added.
+
+The legacy journal path remains deliberately in use until all callers are
+converted. Journal transfer/recovery and raw filesystem reads are not part
+of this slice; neither is the stateless source inspector. Existing
+source rereads, human confirmation hashes and cancellation checks remain.
+Source verification outside the monitor and result-publication lifecycle
+checks are not an atomic transaction with preference changes; a running
+operation cannot undo a committed write. Next: coordinate journal
+transfer, editor routes and then shared activation/owner confirmation.
+Static regression enumerates converted methods and rejects raw semantic
+path calls. No main merge, release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.4 — Hub journal transfer routing
+
+Removed the raw Hub workspace path. Legacy journal availability, recovery
+inspection, validated snapshot read, restore preview/commit and destination
+write/readback are now worker callbacks under the pinned workspace monitor.
+The snapshot read and metadata digest validation are coordinated together;
+encryption follows outside the monitor, and unsuccessful snapshot byte
+arrays are cleared. The existing encrypted backup format is unchanged.
+
+A transfer carries its original scan generation across password dialogs,
+SAF results and restore confirmation. Worker gate rechecks root, layout,
+session closure, app lock and cancellation; UI callbacks check transfer
+currency. No implicit recapture of the generation on restore confirmation.
+The destination is still user-selected and export readback is retained.
+A running write cannot be undone by a later preference or lock change.
+SAF I/O holds the process monitor during export, so other journal calls
+may wait. No cross-process or power-loss durability guarantee.
+
+Static regression covers route removal, snapshot verification and generation
+propagation. Editor migration and coordinated production activation remain.
+No release, main merge or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.5 — Editor journal read routing
+
+The editor captures its canonical notebook and transitional typed workspace
+session at creation. Source records, highlights, context and both evidence
+read variants use the common workspace monitor; queued calls recheck the
+original notebook, app access, generation, closure and interruption before
+entering Python. Evidence history without a readable source stays within
+the same pinned route; bridge failures now fail closed rather than retrying
+unscoped. Existing saved-source SHA and buffer checks remain. Result guards
+also reject a changed root or locked activity. No raw legacy path remains in
+the editor; plain Markdown inspection and local index calls remain separate.
+
+Static regression covers all four journal read groups and the evidence
+fallback. No ownership/namespace activation, migration, main merge, release
+or physical QA. A preference change during an already-running operation
+cannot be made atomic by these checks. CI pending.
+
+## Slice 6c.3b.2b.4b.6 — Live owner confirmation guard
+
+Owner publication now exposes a worker-only confirmation entry accepting the
+original root digest, a live root selection and an access guard. Checks run
+under the shared monitor before route inspection, before idempotent success
+and after staging/fsync immediately before no-replace publication. A stale
+queued root, interrupted worker or revoked access fails closed; only the
+private staging file is cleaned. The low-level injected publisher remains a
+JVM test seam for testing filesystem races independently of the monitor.
+
+Three JVM regressions cover queued root changes, access revocation after
+staging, monitor ownership and denied idempotent access; static regression
+checks the barrier and ordering. The owner UI is deliberately not wired yet:
+root preference writers still require coordination and a change after the
+last check cannot undo publication. No migration, main merge, release or
+physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.7 — Serialized notebook preference changes
+
+The known DPKS folder picker now captures the original canonical selection
+and sends the requested change to an activity worker. The shared workspace
+monitor serializes validation and preference publication with journal and
+owner operations. Pending requests are rejected on lifecycle/access or
+selection changes; the UI thread never waits for the monitor. The typed
+AppSettings setter rejects DPKS calls outside the barrier; Markor behavior
+remains unchanged. The legacy JSON settings import preserves the local
+notebook key, like the encrypted migration preference restore already does.
+
+This slice covers the known picker and legacy settings import, not arbitrary
+external SharedPreferences writers, OS restore, or root changes after an
+operation already commits. The legacy JSON import still has its upstream
+process-exit behavior and is not a transactional migration. Root A→B→A
+session generation and production namespace activation remain to address.
+No main merge, release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.8 — Notebook selection epoch
+
+A process-local even/odd selection epoch invalidates existing workspace
+sessions before a coordinated preference write and again in its finally
+block, including partial writer failures. Captures during publication are
+never valid. Hub/editor capture the epoch before reading the selected root;
+specialized review inherits the parent epoch. Pinned sessions, queued
+activation and settings picker requests reject an older epoch even if the
+canonical root has returned to the original path (A→B→A).
+
+Two JVM regressions cover round-trip invalidation of legacy/scoped sessions,
+queued picker/activation and failed writer/in-flight captures. Static checks
+cover production guards. Owner confirmation and portable preflight/recovery
+still require explicit epoch propagation before activation; external writers
+and process death are not tracked by this process-local counter. No main
+merge, migration, release or physical QA. CI pending.
+
+## Slice 6c.3b.2b.4b.9 — Epoch-bound owner and portable restore confirmations
+
+Owner confirmation now requires the original selection epoch in addition to
+canonical root digest and live access. Portable destination plans retain the
+original epoch through recheck, and portable preflight uses the shared
+monitor and app-lock checks. Pending inspection/finish require the original
+epoch and current access before bridge operations. Migration diagnostics
+carry the epoch through root confirmation, SAF result, worker and UI delivery;
+expired results are not displayed as successful. The migration screen is
+still diagnostic-only for v2; neither install nor recovery finish is wired.
+
+Added JVM round-trip owner refusal and portable-plan regression, plus static
+checks. External preference writes and process restarts remain outside the
+process-local epoch. No migration, main merge, release or device QA. CI pending.
+
+## Slice 6c.3b.2b.4b.10 — Explicit ownership and scoped route activation
+
+Hub/editor now capture a deferred selected session. The first worker
+operation resolves under the common monitor and pins the route; ambiguous
+legacy or pending state is refused, no global fallback. Specialized reviews
+share the parent session, rather than recapturing a route. Existing owner
+confirmation is exposed on the migration screen, with exact canonical path,
+explicit warning, lifecycle and epoch checks, and no auto-binding. Hub
+provides a contextual entry from its root label and diagnostics.
+
+This is the feature-branch activation of namespace routing, NOT a release.
+The old mixed v1 full migration is intentionally blocked once an owner or
+namespace exists, as previously guarded; UI warns before owner binding.
+Portable full export/install and pending finish remain to implement before
+release. Existing journal stays in place. One JVM route regression and static
+checks added. No user-data migration, main merge, release or device QA.
+
+### CI correction for slice 6c.3b.2b.4b.10
+
+Python CI 47208831885 ran 749 tests with three failures in
+`test_android_ux_resources.py`: source lineage, source type and manual entity
+review still expected independent legacy capture. Updated these assertions
+to require the exact inherited parent workspace and prohibit both legacy and
+independent scoped capture. Existing review/bridge assertions remain intact.
+Android CI 47208831908 passed. No production changes in this correction;
+portable migration remains the next implementation gate. New CI pending.
+
+## Контрольная точка 04.12.2026 — завершение горизонтального UX
+
+Срезы 1–6 и scoped migration продолжают действовать; не расширять далее
+миграционный подэтап без конкретного release blocker. Дальнейший порядок
+Stage 17 / аналитика / поиск / UI / модели / backup — в
+[EXECUTION_ROADMAP.md](EXECUTION_ROADMAP.md). Остаточные UX-задачи:
+сквозные маршруты Library/Decisions/Processes/Settings, onboarding,
+проверяемый context/evidence/relations, общая review shell, доступность
+и наблюдаемый прогресс. Не считать статические маршруты физической QA.
+
+
+## R4 — Onboarding and direct Settings data routes (2026-12-04)
+
+First-run and Hub privacy share the existing privacy controls and credential
+save flow but omit unrelated settings transfer, full migration and update
+buttons. The existing Hub Settings data/journal menu now offers those three
+routes directly alongside journal export/import/recovery. The app-lock guard
+precedes all menu dispatch. EN/RU heading and warning distinguish journal-only
+backup from full migration; updates remain explicit. No additional Hub
+buttons, no new Activity, no changes to migration formats or update transport.
+Regular legacy/private-notebook setup callers keep their data shortcuts for
+reachability. Added structural checks for mode selection and direct routes.
+This is not device or accessibility acceptance; no main merge or release.
+
+
+## R4 — Editor evidence grouping and route matrix (2026-12-04)
+
+The persistent editor overview uses distinct accessible headings for accepted
+journal records, unapproved cross-note suggestions and indexed evidence groups.
+A group is not an accepted fact. Separate empty states avoid implying absence
+of relations when only evidence exists (or vice versa). All three sections
+clear on refresh and stop; the old warning text resets on stop. No extra
+button or modal; the current bounded phone/tablet scroll, source checks,
+inline detail history and evidence comparison remain unchanged.
+
+| Scenario | Source-level regression | Physical acceptance |
+|---|---|---|
+| Library → search / relations / books | test_android_ui_redesign, test_android_ux_resources | NOT RUN |
+| Decisions → list / batch / specialized review / evidence | same + editor context and evidence tests | NOT RUN |
+| Processes → analysis / index / QA / cancellation | same + unified QA runner tests | NOT RUN |
+| Settings → privacy / editor / models / automation / data / update | same + test_android_app_lock | NOT RUN |
+| Editor → edit / preview / save / tools / context / relation / evidence | same + test_android_editor_context, test_android_editor_evidence | NOT RUN |
+
+Matrix describes source-level coverage, not end-to-end execution. New CI
+pending; preserve all device acceptance and release gates. After green CI,
+move to R5 instead of indefinitely polishing this surface.

@@ -25,6 +25,7 @@ import java.util.Set;
  */
 public final class KnowledgeBookBacklinks {
     public static final String EXTRA_BOOK_SHA = "net.gsantner.markor.dpks.BOOK_BACKLINK_SHA";
+    public static final String EXTRA_PASSAGE_URI = "net.gsantner.markor.dpks.BOOK_BACKLINK_PASSAGE";
     public static final int PAGE_SIZE = 40;
     private static final int MAX_SHARED_NOTES = 20_000;
     private static final int MAX_SHARED_ENTRIES = 25_000;
@@ -60,10 +61,27 @@ public final class KnowledgeBookBacklinks {
         return sha != null && sha.matches("[0-9a-f]{64}");
     }
 
+    /** A fragment filter must be a complete indexed link for this exact book. */
+    public static boolean validPassage(final String sha, final String uri) {
+        final KnowledgeBookNoteLink.Reference ref = KnowledgeBookNoteLink.parse(uri);
+        return validSha(sha) && ref != null && ref.passageIndex >= 0
+                && sha.equals(ref.originalSha256) && uri.equals(ref.uri);
+    }
+
+    private static void requireScope(final String sha, final String uri) throws IOException {
+        requireSha(sha);
+        if (uri != null && !validPassage(sha, uri)) throw new IOException("Invalid passage scope");
+    }
+
     /** Already-unlocked archive bytes; caller must scrub the map when the session closes. */
     public static Summary privateNotes(final Map<String, byte[]> notes, final String sha)
             throws IOException {
-        requireSha(sha);
+        return privateNotes(notes, sha, null);
+    }
+
+    public static Summary privateNotes(final Map<String, byte[]> notes, final String sha,
+            final String uri) throws IOException {
+        requireScope(sha, uri);
         if (notes == null || notes.size() > KnowledgeNotesArchive.MAX_NOTES) {
             throw new IOException("Invalid private note collection");
         }
@@ -81,7 +99,7 @@ public final class KnowledgeBookBacklinks {
             }
             total += content.length;
             scanned++;
-            if (matches(content, sha)) names.add(path);
+            if (matches(content, sha, uri)) names.add(path);
         }
         return new Summary(names, scanned);
     }
@@ -89,7 +107,12 @@ public final class KnowledgeBookBacklinks {
     /** Only the configured shared notebook, no arbitrary SAF provider or external traversal. */
     public static Summary sharedNotebook(final File directory, final String sha)
             throws IOException {
-        requireSha(sha);
+        return sharedNotebook(directory, sha, null);
+    }
+
+    public static Summary sharedNotebook(final File directory, final String sha, final String uri)
+            throws IOException {
+        requireScope(sha, uri);
         if (directory == null) throw new IOException("Shared notebook missing");
         final File root = directory.getCanonicalFile();
         if (!root.isDirectory()) throw new IOException("Shared notebook missing");
@@ -132,7 +155,7 @@ public final class KnowledgeBookBacklinks {
                         throw new IOException("Shared notebook scan exceeds safety budget");
                     }
                     total += real.length();
-                    if (readMatchingNote(real, sha)) names.add(relative);
+                    if (readMatchingNote(real, sha, uri)) names.add(relative);
                 }
             }
         }
@@ -142,7 +165,12 @@ public final class KnowledgeBookBacklinks {
     /** Recheck the exact selected file before sending it to the ordinary Markdown editor. */
     public static File verifiedSharedNote(final File directory, final String relative,
                                           final String sha) throws IOException {
-        requireSha(sha);
+        return verifiedSharedNote(directory, relative, sha, null);
+    }
+
+    public static File verifiedSharedNote(final File directory, final String relative,
+            final String sha, final String uri) throws IOException {
+        requireScope(sha, uri);
         if (directory == null || !KnowledgeNotesArchive.validNotePath(relative)) {
             throw new IOException("Invalid shared note path");
         }
@@ -151,13 +179,21 @@ public final class KnowledgeBookBacklinks {
         final String prefix = root.getPath() + File.separator;
         final File note = new File(root, relative).getCanonicalFile();
         if (!note.getPath().startsWith(prefix) || !note.isFile()
-                || !readMatchingNote(note, sha)) {
+                || !readMatchingNote(note, sha, uri)) {
             throw new IOException("Note no longer links to the verified book");
         }
         return note;
     }
 
-    private static boolean readMatchingNote(final File note, final String sha) throws IOException {
+    /** Recheck a selected private note against the same indexed scope before opening. */
+    public static boolean matchesPassage(final byte[] content, final String sha, final String uri)
+            throws IOException {
+        if (!validPassage(sha, uri) || content == null) throw new IOException("Invalid passage scope");
+        return matches(content, sha, uri);
+    }
+
+    private static boolean readMatchingNote(final File note, final String sha, final String uri)
+            throws IOException {
         if (note.length() < 0 || note.length() > KnowledgeNotesArchive.MAX_NOTE_BYTES) {
             throw new IOException("Shared note is too large");
         }
@@ -166,7 +202,7 @@ public final class KnowledgeBookBacklinks {
             content = readBounded(input, KnowledgeNotesArchive.MAX_NOTE_BYTES);
         }
         try {
-            return matches(content, sha);
+            return matches(content, sha, uri);
         } finally {
             Arrays.fill(content, (byte) 0);
         }
@@ -185,7 +221,7 @@ public final class KnowledgeBookBacklinks {
         return output.toByteArray();
     }
 
-    private static boolean matches(final byte[] raw, final String sha) throws IOException {
+    private static boolean matches(final byte[] raw, final String sha, final String uri) throws IOException {
         if (raw.length > KnowledgeNotesArchive.MAX_NOTE_BYTES) {
             throw new IOException("Oversized note during scan");
         }
@@ -206,7 +242,8 @@ public final class KnowledgeBookBacklinks {
             }
             final KnowledgeBookNoteLink.Reference candidate =
                     KnowledgeBookNoteLink.parseAt(markdown, start);
-            if (candidate != null && sha.equals(candidate.originalSha256)) return true;
+            if (candidate != null && sha.equals(candidate.originalSha256)
+                    && (uri == null || uri.equals(candidate.uri))) return true;
             start = markdown.indexOf(KnowledgeBookNoteLink.PREFIX,
                     start + KnowledgeBookNoteLink.PREFIX.length());
         }

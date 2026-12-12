@@ -64,3 +64,101 @@
 8. **Доступность и жизненный цикл:** TalkBack, крупный шрифт (200%), клавиатура, поворот, Back/Recents, смерть процесса, отмена длительных операций; отдельно измерить нагрузку синтетических 760/20 000 заметок.
 
 **Стоп-условие:** `FAIL`, непроверенная миграция/восстановление, риск потери личных данных, утечка незашифрованной заметки, неверный сертификат или не завершённый аппаратный прогон блокируют финальное слияние/релиз. `SKIP` не заменяется зелёным CI. Решение о выпуске принимает владелец после результатов.
+
+## 05.12.2026 — R8 branch and device acceptance snapshot
+
+Basis: [baa7a11](https://github.com/dpsmpx/DP_Knowledge_System/commit/baa7a115e014e4f53dbd03ca47cf1318b45b064c),
+[Python PASS](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47532093021),
+[Android PASS](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47532093243).
+Open PR count 11; GitHub compare reports these relationships at that SHA:
+
+| PR | Head (short) | Relationship to candidate |
+|---|---|---|
+| #318 | baa7a11 | Current scoped candidate |
+| #299 | 09d3c98 | Ancestor, 78 commits behind candidate |
+| #298 | edcc27f | Ancestor, 497 commits behind |
+| #296 | 479803d | Ancestor, 518 commits behind |
+| #295 | ced57d6 | Ancestor, 520 commits behind |
+| #294 | 10fef16 | Ancestor, 526 commits behind |
+| #293 | a755c93 | Ancestor, 534 commits behind |
+| #292 | cac0ea5 | Ancestor, 538 commits behind |
+| #76 | 4293b57 | Ancestor, 551 commits behind |
+| #7 | 4e49da7 | Ancestor, 904 commits behind |
+| #74 | 1a183a5 | Diverged: 45 absent commits; common ancestor #7 |
+
+Ancestry does not prove all functionality survived; do not close or
+delete branches until owner approves integration. #74 is not included;
+BACKUP-SCOPE-01 requires scoped route adaptation before activation.
+
+| Acceptance gate | Evidence / remaining work |
+|---|---|
+| R1–R7 standard CI | PASS at above basis; new device QA code requires new CI |
+| R8 single-button synthetic device suite | Added POLICY-34, MIGRATE-V2-R6, E5-RANK-M7, BOOK-READ-R7; actual execution NOT RUN |
+| 20k full synthetic device QA + physical UI | NOT RUN on new SHA; historical reports not reused |
+| ONNX API 27/28/35 emulator | exact final candidate manual gate NOT RUN |
+| Native model quality and storage/SAF | NOT RUN on exact candidate |
+| BACKUP-SCOPE-01 / peer sync | BLOCKED for integration; no silent legacy fallback |
+| License/NOTICE and final APK certificate | OPEN per INTEGRATION_LICENSE_AUDIT.md |
+| Signed APK installation and update | NOT RUN for this SHA; no release authorization |
+
+Current changes extend the same unified QA button; do not auto-run real
+weights, provider calls, SAF, actual user journal writes or synchronization.
+All four added synthetic checks produce count-only diagnostics and clean
+their own fresh cache fixtures. A PASS is not a manual UI or release PASS.
+
+### BACKUP-SCOPE-01a progress
+
+DPKSB002/DPKSZIP1 codecs ported from #74 without changing wire format.
+Scoped identity and verified private capture implemented; no fallback to
+unbound legacy, no actual scheduler or persistent authorization yet.
+Automated code tests pending. Physical capture, background consent,
+publication/retention, clean restore, SAF and peer sync remain open.
+Do not mark BACKUP-SCOPE-01 resolved or count this as an enabled daily backup.
+
+### BACKUP-SCOPE-01b/c local progress
+
+User opt-in, Keystore, periodic/one-shot WorkManager, revocation,
+scoped private publication/readback and three-copy retention implemented.
+Auto backup pauses when app lock enabled or root differs. Migration does
+not export/import local authorization or retained backup directory.
+Standard CI pending; actual Android execution NOT RUN. No external
+backup, accessible archive browser/restore, peer sync or release yet.
+
+### BACKUP-SCOPE-01c external transfer
+
+Selected-root archive list, explicit encrypted SAF export/readback, and
+journal-bearing DPKSB002 adapter to scoped pending restore implemented.
+CI pending; device NOT RUN. Notes-only restoration, archive deletion,
+automatic external transfer, peer archives/merge, actual clean-install
+restoration and full release acceptance remain open.
+
+### Updated candidate scope (05.12.2026)
+PR #318 extends #299 with adapted BACKUP-SCOPE-01a–d: scoped encrypted
+daily capture/schedule/export/restore, paired signed journal exchange,
+encrypted inbox, high-water and manual causal review. HEAD 922af6f
+passed both normal workflows. The original #74 is not blindly merged;
+full physical acceptance and remaining unsupported operations are open.
+Earlier exclusion above describes #299, not the current #318 candidate.
+The new debug artifact adds APK_INVENTORY.json; verify SHA256SUMS and
+SOURCE_COMMIT, distinguish unsigned-release candidate/debug signing
+from final signed release. Inventory is descriptive, not license clearance.
+
+### Dependency evidence for exact candidate
+After 7bc44ff, the debug QA artifact includes DEPENDENCY_EVIDENCE.json
+bound to SOURCE_COMMIT and APK_INVENTORY.json. It covers both resolved
+runtime configurations, artifact hashes and notice candidates, and
+explicitly distinguishes the release resolution from an assembled and
+signed release. No claim of a complete SBOM or license clearance.
+
+### Exact-candidate native acceptance evidence
+The existing manual x86_64 emulator matrix (API 35/28/27) and separate
+API24 experimental probe verify the checked-out SHA and observed API/ABI.
+Each completed instrumentation invocation writes
+dpks-instrumentation-evidence.json with declared vs executed synthetic
+test identities, counts and missing/duplicate/unexpected/skipped/failed
+cases; PASS requires full exact inventory. The report is uploaded on
+success or failure, if produced. An emulator boot/setup failure can
+prevent the report from being produced and is not a test PASS.
+Normal CI compiles the instrumentation APK without booting an emulator.
+No real model, personal vault, ARM runtime or physical device acceptance
+is implied. API24 probe is still experimental, not a PR gate.

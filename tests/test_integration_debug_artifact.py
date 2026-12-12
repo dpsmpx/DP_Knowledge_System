@@ -23,6 +23,13 @@ class IntegrationDebugArtifactContract(unittest.TestCase):
         self.assertIn('"$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"', workflow)
         self.assertIn("if-no-files-found: error", workflow)
         self.assertIn("retention-days: 7", workflow)
+        self.assertIn(":app:dpksDependencyEvidence", workflow)
+        self.assertIn("scripts/ci_dependency_evidence.py", workflow)
+        self.assertIn("DEPENDENCY_EVIDENCE.json", workflow)
+        self.assertLess(workflow.index("APK_INVENTORY.json"),
+                        workflow.index("DEPENDENCY_EVIDENCE.json"))
+        self.assertLess(workflow.index("DEPENDENCY_EVIDENCE.json"),
+                        workflow.index("Upload verified debug QA candidate (not a release)"))
 
 
 if __name__ == "__main__":

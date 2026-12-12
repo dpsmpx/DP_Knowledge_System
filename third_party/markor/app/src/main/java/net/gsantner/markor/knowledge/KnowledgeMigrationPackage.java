@@ -39,6 +39,8 @@ import java.util.zip.ZipOutputStream;
  */
 public final class KnowledgeMigrationPackage {
     public static final String FORMAT = "dpks-migration-v1";
+    static final String WORKSPACE_FORMAT = "dpks-migration-workspace-v2";
+    static final String PORTABLE_JOURNAL = "workspace/journal.jsonl";
     public static final String MANIFEST = "manifest.json";
     public static final String MANIFEST_AUTH = "manifest.auth.dpksn";
     public static final String PREFS = "prefs.encrypted.dpksn";
@@ -86,12 +88,83 @@ public final class KnowledgeMigrationPackage {
     public static final class Verified {
         public final File staging;
         public final List<Entry> entries;
+        public final String format;
         public final long bytes;
+        final int settingsGroups;
+        final int settingsEntries;
+        final int portableSettingsEntries;
+        final boolean dailyBackup;
+        final boolean dailyNotesOnly;
+        // Only immutable manifest metadata; never cache verification of files.
+        private volatile String portableBinding;
 
         Verified(final File root, final List<Entry> checked, final long total) {
+            this(root, checked, total, FORMAT);
+        }
+
+        Verified(final File root, final List<Entry> checked, final long total, final String format) {
+            this(root, checked, total, format, -1, -1);
+        }
+
+        Verified(final File root, final List<Entry> checked, final long total, final String format,
+                final int settingsGroups, final int settingsEntries) {
+            this(root, checked, total, format, settingsGroups, settingsEntries, -1);
+        }
+
+        Verified(final File root, final List<Entry> checked, final long total, final String format,
+                final int settingsGroups, final int settingsEntries, final int portableSettingsEntries) {
+            this(root, checked, total, format, settingsGroups, settingsEntries, portableSettingsEntries, false);
+        }
+
+        private Verified(final File root, final List<Entry> checked, final long total, final String format,
+                final int settingsGroups, final int settingsEntries, final int portableSettingsEntries,
+                final boolean dailyBackup) {
+            this.dailyBackup = dailyBackup;
+            this.dailyNotesOnly = dailyBackup && checked.stream().noneMatch(e -> PORTABLE_JOURNAL.equals(e.path));
+            this.portableSettingsEntries = portableSettingsEntries;
+            this.settingsGroups = settingsGroups;
+            this.settingsEntries = settingsEntries;
             staging = root;
-            entries = Collections.unmodifiableList(checked);
+            entries = Collections.unmodifiableList(new ArrayList<>(checked));
             bytes = total;
+            this.format = format;
+        }
+
+        /** Constructed only from fully decrypted and manifest-verified daily
+         * backup staging. No fabricated settings entry, no private payloads. */
+        static Verified dailyBackup(final File root, final List<Entry> checked, final long total)
+                throws IOException {
+            int journals = 0;
+            long bytes = 0;
+            final Set<String> seen = new HashSet<>();
+            for (Entry entry : checked) {
+                if (entry == null || !validPath(entry.path) || !seen.add(entry.path)
+                        || !"open".equals(entry.kind) || entry.bytes < 0
+                        || entry.sha256 == null || !entry.sha256.matches("[0-9a-f]{64}")
+                        || entry.bytes > MAX_TOTAL_BYTES - bytes)
+                    throw new IOException("Invalid daily restore inventory");
+                if (PORTABLE_JOURNAL.equals(entry.path)) {
+                    journals++;
+                    requireJournalSize(entry.bytes);
+                } else if (!entry.path.startsWith("notebook/"))
+                    throw new IOException("Daily backup cannot carry private data");
+                bytes += entry.bytes;
+            }
+            if (journals > 1 || total != bytes || checked.size() >= MAX_FILES - 3)
+                throw new IOException("Invalid daily restore inventory");
+            return new Verified(root, checked, total, WORKSPACE_FORMAT, 0, 0, 0, true);
+        }
+
+        String portableBinding(final KnowledgeWorkspaceOperations.Access access) throws IOException {
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            String digest = portableBinding;
+            if (digest == null) {
+                digest = KnowledgePortablePackageBinding.compute(this, access);
+                KnowledgeWorkspaceOperations.requireReadAccess(access);
+                portableBinding = digest;
+            }
+            KnowledgeWorkspaceOperations.requireReadAccess(access);
+            return digest;
         }
 
         public File stagedFile(final Entry entry) throws IOException {
@@ -125,7 +198,7 @@ public final class KnowledgeMigrationPackage {
                 || path.startsWith("nobackup/") || path.startsWith("databases/")
                 || path.startsWith("trained/") || path.startsWith("standalone/")
                 || path.matches("external/vol[0-9]{1,2}/.+")
-                || PREFS.equals(path);
+                || PREFS.equals(path) || PORTABLE_JOURNAL.equals(path);
     }
 
     private static boolean validKind(final String path, final String kind) {
@@ -141,11 +214,34 @@ public final class KnowledgeMigrationPackage {
                              final byte[] preferences, final char[] password,
                              final Progress progress)
             throws IOException, GeneralSecurityException {
+        writeVersion(destination, sources, preferences, password, progress, FORMAT);
+    }
+
+    /** Explicit codec for one selected vault, not yet exposed by full migration UI. */
+    static void writePortableWorkspace(final OutputStream destination, final List<Source> sources,
+            final byte[] preferences, final char[] password, final Progress progress)
+            throws IOException, GeneralSecurityException {
+        writeVersion(destination, sources, preferences, password, progress, WORKSPACE_FORMAT);
+    }
+
+    private static void writeVersion(final OutputStream destination, final List<Source> sources,
+            final byte[] preferences, final char[] password, final Progress progress,
+            final String format) throws IOException, GeneralSecurityException {
         if (sources == null || sources.size() >= MAX_FILES - 3
                 || preferences == null || preferences.length == 0
                 || preferences.length > KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES) {
             throw new IOException("Invalid migration inventory");
         }
+        int portableJournals = 0;
+        for (final Source item : sources) {
+            if (item == null) throw new IOException("Missing migration source");
+            if (PORTABLE_JOURNAL.equals(item.path)) {
+                portableJournals++;
+                requireJournalSize(item.file.length());
+            }
+            validateWorkspacePath(format, item.path);
+        }
+        requireWorkspaceCount(format, portableJournals);
         final Set<String> seen = new HashSet<>();
         final JSONArray manifestEntries = new JSONArray();
         int processed = 0;
@@ -160,6 +256,7 @@ public final class KnowledgeMigrationPackage {
                     throw new IOException("Duplicate or changed migration source");
                 }
                 final long beforeSize = source.file.length();
+                if (PORTABLE_JOURNAL.equals(source.path)) requireJournalSize(beforeSize);
                 final long beforeTime = source.file.lastModified();
                 final MessageDigest digest = sha256();
                 final ZipEntry entry = new ZipEntry(source.path);
@@ -172,6 +269,10 @@ public final class KnowledgeMigrationPackage {
                         checkCancelled();
                         if (count > MAX_TOTAL_BYTES - total || count > MAX_TOTAL_BYTES - size) {
                             throw new IOException("Migration archive exceeds maximum size");
+                        }
+                        if (PORTABLE_JOURNAL.equals(source.path)
+                                && count > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES - size) {
+                            throw new IOException("Portable journal exceeds size limit");
                         }
                         zip.write(buffer, 0, count);
                         digest.update(buffer, 0, count);
@@ -199,7 +300,7 @@ public final class KnowledgeMigrationPackage {
             }
             final JSONObject manifest = new JSONObject();
             try {
-                manifest.put("format", FORMAT);
+                manifest.put("format", format);
                 manifest.put("entries", manifestEntries);
             } catch (JSONException problem) {
                 throw new IOException("Could not generate migration manifest", problem);
@@ -277,6 +378,10 @@ public final class KnowledgeMigrationPackage {
                                 || stageRoot.getUsableSpace() < count + 16L * 1024 * 1024) {
                             throw new IOException("Insufficient space or excessive migration data");
                         }
+                        if (PORTABLE_JOURNAL.equals(path)
+                                && count > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES - length) {
+                            throw new IOException("Portable journal exceeds size limit");
+                        }
                         output.write(buffer, 0, count);
                         digest.update(buffer, 0, count);
                         length += count;
@@ -301,9 +406,11 @@ public final class KnowledgeMigrationPackage {
             Arrays.fill(decrypted, (byte) 0);
         }
         final JSONArray expected;
+        final String format;
         try {
             final JSONObject description = new JSONObject(new String(manifest, StandardCharsets.UTF_8));
-            if (!FORMAT.equals(description.getString("format"))) {
+            format = description.getString("format");
+            if (!FORMAT.equals(format) && !WORKSPACE_FORMAT.equals(format)) {
                 throw new IOException("Unsupported migration version");
             }
             expected = description.getJSONArray("entries");
@@ -314,6 +421,7 @@ public final class KnowledgeMigrationPackage {
             throw new IOException("Migration manifest/file count mismatch");
         }
         final List<Entry> verified = new ArrayList<>();
+        int portableJournals = 0;
         final Set<String> already = new HashSet<>();
         for (int i = 0; i < expected.length(); i++) {
             try {
@@ -328,6 +436,11 @@ public final class KnowledgeMigrationPackage {
                         || !hash.matches("[0-9a-f]{64}") || !found.sha256.equals(hash)) {
                     throw new IOException("Migration payload failed verification");
                 }
+                validateWorkspacePath(format, path);
+                if (PORTABLE_JOURNAL.equals(path)) {
+                    portableJournals++;
+                    requireJournalSize(size);
+                }
                 verified.add(new Entry(path, kind, size, hash));
             } catch (JSONException invalid) {
                 throw new IOException("Malformed migration manifest entry", invalid);
@@ -336,7 +449,59 @@ public final class KnowledgeMigrationPackage {
         if (!actual.containsKey(PREFS)) {
             throw new IOException("Migration package lacks settings");
         }
-        return new Verified(stageRoot, verified, total);
+        requireWorkspaceCount(format, portableJournals);
+        if (WORKSPACE_FORMAT.equals(format)) {
+            final Entry prefs = actual.get(PREFS);
+            final byte[] envelope;
+            try (InputStream input = new FileInputStream(resolve(stageRoot, PREFS))) {
+                envelope = readBounded(input, KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES + 64);
+            }
+            try {
+                if (envelope.length != prefs.bytes
+                        || !hex(sha256().digest(envelope)).equals(prefs.sha256)) {
+                    throw new IOException("Staged portable settings changed");
+                }
+                final byte[] clear = KnowledgeNotesCrypto.decrypt(envelope, password);
+                try {
+                    final KnowledgeMigrationPreferences.Preview settings =
+                            KnowledgeMigrationPreferences.validatePortable(clear);
+                    return new Verified(stageRoot, verified, total, format, settings.groups, settings.entries, settings.portableEntries);
+                } finally {
+                    Arrays.fill(clear, (byte) 0);
+                }
+            } finally {
+                Arrays.fill(envelope, (byte) 0);
+            }
+        }
+        return new Verified(stageRoot, verified, total, format);
+    }
+
+    private static void requireJournalSize(final long bytes) throws IOException {
+        if (bytes < 1 || bytes > KnowledgeJournalCrypto.MAX_JOURNAL_BYTES) {
+            throw new IOException("Invalid portable journal size");
+        }
+    }
+
+    private static void requireWorkspaceCount(final String format, final int count)
+            throws IOException {
+        if (count != (WORKSPACE_FORMAT.equals(format) ? 1 : 0)) {
+            throw new IOException("Incorrect portable journal count");
+        }
+    }
+
+    private static void validateWorkspacePath(final String format, final String path)
+            throws IOException {
+        if (PORTABLE_JOURNAL.equals(path)) {
+            if (!WORKSPACE_FORMAT.equals(format)) throw new IOException("Workspace format required");
+            return;
+        }
+        KnowledgeWorkspaceMigrationGuard.requirePortablePath(path);
+        if (WORKSPACE_FORMAT.equals(format)) {
+            final String legacy = "nobackup/" + KnowledgeWorkspaceRoute.LEGACY;
+            if (path.equals(legacy) || path.startsWith(legacy + "/")) {
+                throw new IOException("Raw legacy workspace not portable");
+            }
+        }
     }
 
     private static void writeSmall(final ZipOutputStream zip, final String path,

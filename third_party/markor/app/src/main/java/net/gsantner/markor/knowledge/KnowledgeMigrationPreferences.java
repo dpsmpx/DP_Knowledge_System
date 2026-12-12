@@ -3,6 +3,7 @@ package net.gsantner.markor.knowledge;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -28,7 +29,7 @@ public final class KnowledgeMigrationPreferences {
     private static final int MAX_GROUPS = 256;
     private static final int MAX_VALUES = 25_000;
     private static final Set<String> DEVICE_ONLY = Collections.unmodifiableSet(
-            new HashSet<>(Arrays.asList("dpks_app_setup_v1", "dpks_notes_mode_v1")));
+            new HashSet<>(Arrays.asList("dpks_app_setup_v1", "dpks_notes_mode_v1", KnowledgeDailyBackup.PREF, KnowledgeScopedPeerIdentity.PREF)));
     private static final Set<String> LOCAL_PATH_KEYS = Collections.unmodifiableSet(
             new HashSet<>(Arrays.asList("pref_key__notebook_directory",
                     "pref_key__quicknote_filepath", "pref_key__todo_filepath",
@@ -38,8 +39,10 @@ public final class KnowledgeMigrationPreferences {
     public static final class Preview {
         public final int groups;
         public final int entries;
+        final int portableEntries;
         private final JSONObject data;
-        Preview(final JSONObject data, final int groups, final int entries) {
+        Preview(final JSONObject data, final int groups, final int entries, final int portableEntries) {
+            this.portableEntries = portableEntries;
             this.data = data;
             this.groups = groups;
             this.entries = entries;
@@ -60,7 +63,8 @@ public final class KnowledgeMigrationPreferences {
                     if (!validGroup(base)) {
                         throw new IOException("Unsupported preferences filename");
                     }
-                    names.add(base);
+                    if (KnowledgeScopedPeerIdentity.PREF.equals(base)) continue;
+                    if (!KnowledgeDailyBackup.PREF.equals(base)) names.add(base);
                 }
             }
         }
@@ -123,6 +127,14 @@ public final class KnowledgeMigrationPreferences {
     }
 
     public static Preview validate(final byte[] json) throws IOException {
+        return validate(json, false);
+    }
+
+    static Preview validatePortable(final byte[] json) throws IOException {
+        return validate(json, true);
+    }
+
+    private static Preview validate(final byte[] json, final boolean strict) throws IOException {
         if (json == null || json.length > KnowledgeNotesCrypto.MAX_PLAINTEXT_BYTES) {
             throw new IOException("Invalid settings payload size");
         }
@@ -135,6 +147,7 @@ public final class KnowledgeMigrationPreferences {
             final JSONObject groups = root.getJSONObject("groups");
             if (groups.length() > MAX_GROUPS) throw new IOException("Too many settings groups");
             int entries = 0;
+            int portableEntries = 0;
             for (final java.util.Iterator<String> it = groups.keys(); it.hasNext(); ) {
                 final String name = it.next();
                 if (!validGroup(name)) throw new IOException("Invalid preference group");
@@ -145,13 +158,70 @@ public final class KnowledgeMigrationPreferences {
                         throw new IOException("Too many or oversized settings");
                     }
                     final JSONObject typed = prefs.getJSONObject(key);
+                    if (strict) requireExactType(typed);
                     validateValue(typed);
+                    if (strict && KnowledgePortableRestorePolicy.portablePreference(name, key,
+                            typed.getString("type"), typed.get("value"))) portableEntries++;
                 }
             }
-            return new Preview(groups, groups.length(), entries);
+            return new Preview(groups, groups.length(), entries, strict ? portableEntries : -1);
         } catch (JSONException invalid) {
             throw new IOException("Malformed migration settings", invalid);
         }
+    }
+
+    /** Project only strictly validated, allowlisted UI values. Never expose
+     * unrelated groups or secret/device-specific values to the restore plan. */
+    static Map<String, Object> portableValues(final Preview preview) throws IOException {
+        if (preview == null || preview.portableEntries < 0) {
+            throw new IOException("Strict portable settings validation required");
+        }
+        final Map<String, Object> values = new java.util.TreeMap<>();
+        try {
+            final JSONObject app = preview.data.optJSONObject("app");
+            if (app != null) {
+                for (final java.util.Iterator<String> keys = app.keys(); keys.hasNext(); ) {
+                    final String key = keys.next();
+                    final JSONObject item = app.getJSONObject(key);
+                    requireExactType(item);
+                    final String type = item.getString("type");
+                    final Object value = item.get("value");
+                    if (KnowledgePortableRestorePolicy.portablePreference("app", key, type, value)) {
+                        values.put(key, value);
+                    }
+                }
+            }
+        } catch (JSONException invalid) {
+            throw new IOException("Malformed portable settings", invalid);
+        }
+        if (values.size() != preview.portableEntries) throw new IOException("Portable settings count changed");
+        return Collections.unmodifiableMap(values);
+    }
+
+    private static void requireExactType(final JSONObject item) throws JSONException, IOException {
+        final Object type = item.get("type");
+        final Object value = item.get("value");
+        if (!(type instanceof String)) throw new IOException("Invalid portable settings type");
+        boolean valid;
+        switch ((String) type) {
+            case "string": valid = value instanceof String; break;
+            case "int": valid = value instanceof Integer; break;
+            case "long": valid = value instanceof Integer || value instanceof Long; break;
+            case "float": valid = value instanceof Number; break;
+            case "bool": valid = value instanceof Boolean; break;
+            case "set":
+                valid = value instanceof JSONArray;
+                if (valid) {
+                    final JSONArray array = (JSONArray) value;
+                    if (array.length() > MAX_VALUES) valid = false;
+                    else for (int i = 0; i < array.length(); i++) {
+                        if (!(array.get(i) instanceof String)) { valid = false; break; }
+                    }
+                }
+                break;
+            default: valid = false;
+        }
+        if (!valid) throw new IOException("Invalid portable settings value type");
     }
 
     private static void validateValue(final JSONObject value) throws JSONException, IOException {
@@ -187,7 +257,7 @@ public final class KnowledgeMigrationPreferences {
                 if (DEVICE_ONLY.contains(name)) continue;
                 final SharedPreferences prefs = context.getSharedPreferences(name,
                         Context.MODE_PRIVATE);
-                final SharedPreferences.Editor editor = prefs.edit();
+                final SharedPreferences.Editor editor = GsPreferenceWriteBarrier.editor(prefs.edit());
                 final JSONObject items = preview.data.getJSONObject(name);
                 for (final java.util.Iterator<String> keys = items.keys(); keys.hasNext(); ) {
                     final String key = keys.next();

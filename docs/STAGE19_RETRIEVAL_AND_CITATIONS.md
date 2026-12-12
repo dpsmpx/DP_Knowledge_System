@@ -1029,3 +1029,20 @@ for every policy/cap and never prints artificial source pathnames.
 
 Stage 19 is **partial**. The broader `RET-15` and `LLM-16` debts are not closed
 until the benchmark and grounding/security gates pass.
+
+
+### Comparative benchmark reporting — R3
+
+The existing offline `scripts/benchmark_stage19_hybrid.py` now reports
+paired FTS4, synthetic LSH and RRF quality on the same labels, macro recall
+for positive queries only, macro precision across all queries (fixed k=6),
+and false positives for no-gold queries. The contiguous hybrid lookup p50/p95
+includes lexical lookup, adaptive LSH lookup and RRF, not real query encoding,
+source reads, citation checking or UI. Legacy LSH timing is separate.
+A savepoint-based synthetic partial-coverage probe marks alternating note
+embeddings incomplete, preserves the original gold labels, reports actual
+completed and gold-covered counts and rolls back the temporary state. It is
+not a device checkpoint recovery or trained-model experiment. Real local
+model and Android status explicitly NOT_RUN; no user data or network.
+Existing 512/20k test invocations cover the new report without adding a CI
+workflow. Run the command in EXECUTION_ROADMAP.md for measured host results.

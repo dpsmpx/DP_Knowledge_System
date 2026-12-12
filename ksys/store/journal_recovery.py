@@ -104,6 +104,7 @@ def _check_replay(raw: bytes) -> dict:
     as in KnowledgeState; their separate consumers are not exercised here.
     """
     from .state import KnowledgeState
+    from .peer_review import event_receipt, history_hasher, extend_history
     from ..inference.engine import Engine
     from ..ir.validate import check_node
     from ..validation.schema import Schema
@@ -114,6 +115,10 @@ def _check_replay(raw: bytes) -> dict:
     state = KnowledgeState()
     schema = Schema()
     applying_seq = None
+    # Full canonical prefix binding, including equivalent JSON serialization.
+    running = history_hasher()
+    prefix = set()
+    previous = None
     try:
         for line in raw.split(b"\n"):
             if not line.strip():
@@ -122,6 +127,15 @@ def _check_replay(raw: bytes) -> dict:
             entry = Entry(d["seq"], d["id"], d["prev"], d["ts"], d["actor"],
                           d["op"], d["data"], d.get("note"))
             applying_seq = entry.seq
+            receipt = event_receipt(entry.op, entry.data)
+            if receipt is not None and (receipt["local_commitment"] != previous
+                    or (receipt["common_commitment"] is not None
+                        and receipt["common_commitment"] not in prefix)):
+                result.update(replay_status="error", replay_failed_seq=entry.seq,
+                              replay_errors=result["replay_errors"] + 1)
+                return result
+            previous = extend_history(running, d)
+            prefix.add(previous)
             before = len(state.diagnostics)
             state.apply(entry)
             if entry.op == "schema":

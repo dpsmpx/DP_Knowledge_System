@@ -15,6 +15,18 @@ import org.json.JSONArray;
 final class KnowledgeRelationPresentation {
     private KnowledgeRelationPresentation() { }
 
+    /** A relation is a navigation hint, not a decision. */
+    static boolean reviewableSourcePair(JSONObject relation) {
+        if (relation == null || !relation.optBoolean("live_source_pair")) return false;
+        for (String side : new String[]{"source", "other"}) {
+            if (!"current".equals(relation.optString(side + "_verification"))
+                    || !relation.optBoolean(side + "_excerpt_available")
+                    || !relation.optString(side + "_fragment").matches("f_[0-9a-f]{16}")
+                    || !relation.optString(side + "_review_sha256").matches("[0-9a-f]{64}")) return false;
+        }
+        return true;
+    }
+
     /** Counts of distinct files, not independent witnesses or truth scores. */
     static String evidenceSummary(Context context, JSONObject group) {
         if (group == null) return "";

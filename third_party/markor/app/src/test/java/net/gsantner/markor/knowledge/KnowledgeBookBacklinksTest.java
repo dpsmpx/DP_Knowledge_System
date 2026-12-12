@@ -102,6 +102,40 @@ public class KnowledgeBookBacklinksTest {
         } catch (IOException expected) { /* No lossy replacement of note text. */ }
     }
 
+    @Test public void exactFragmentBacklinksDistinguishDuplicatePassagesAndLegacyLinks() throws Exception {
+        final KnowledgeBookText.Passage passage = new KnowledgeBookText.Passage("Раздел", 1, "Точная цитата");
+        final String first = KnowledgeBookNoteLink.create(TARGET, passage, 1);
+        final String second = KnowledgeBookNoteLink.create(TARGET, passage, 2);
+        final Map<String, byte[]> notes = new LinkedHashMap<>();
+        notes.put("first.md", first.getBytes(StandardCharsets.UTF_8));
+        notes.put("second.md", second.getBytes(StandardCharsets.UTF_8));
+        notes.put("legacy.md", link(TARGET).getBytes(StandardCharsets.UTF_8));
+        notes.put("malformed.md", (first + "x").getBytes(StandardCharsets.UTF_8));
+        assertEquals(List.of("first.md"), KnowledgeBookBacklinks.privateNotes(notes, TARGET, first).names);
+        assertEquals(List.of("second.md"), KnowledgeBookBacklinks.privateNotes(notes, TARGET, second).names);
+        assertTrue(KnowledgeBookBacklinks.matchesPassage(notes.get("first.md"), TARGET, first));
+        assertFalse(KnowledgeBookBacklinks.matchesPassage(notes.get("second.md"), TARGET, first));
+        assertFalse(KnowledgeBookBacklinks.validPassage(TARGET, link(TARGET)));
+        assertFalse(KnowledgeBookBacklinks.validPassage(OTHER, first));
+        for (String invalid : List.of(link(TARGET), first + "x", link(OTHER))) {
+            try {
+                KnowledgeBookBacklinks.privateNotes(notes, TARGET, invalid);
+                fail("Invalid scope fell back to entire book");
+            } catch (IOException expected) { }
+        }
+        final File root = temp.newFolder("exact");
+        final File file = write(root, "first.md", first);
+        write(root, "second.md", second);
+        write(root, "legacy.md", link(TARGET));
+        assertEquals(List.of("first.md"), KnowledgeBookBacklinks.sharedNotebook(root, TARGET, first).names);
+        assertEquals(file.getCanonicalFile(), KnowledgeBookBacklinks.verifiedSharedNote(root, "first.md", TARGET, first));
+        write(root, "first.md", second);
+        try {
+            KnowledgeBookBacklinks.verifiedSharedNote(root, "first.md", TARGET, first);
+            fail("Changed exact link accepted");
+        } catch (IOException expected) { }
+    }
+
     @Test public void paginationPreservesEveryMatchingPrivateNote() throws Exception {
         final Map<String, byte[]> notes = new LinkedHashMap<>();
         for (int i = 0; i < 86; i++) {

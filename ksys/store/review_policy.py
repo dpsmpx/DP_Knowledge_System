@@ -90,7 +90,7 @@ def _source_path(root: Path, relative: PurePosixPath) -> Path:
     return current
 
 
-def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
+def _prepare(kb: KnowledgeBase, vault: Path, request: dict, *, individual=False):
     if not isinstance(request, dict) or set(request) not in (
             {"policy", "selections"}, {"policy_id", "selections"}):
         _fail("expected policy or registered policy ID and explicit selections")
@@ -113,7 +113,9 @@ def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
     if grant is None and policy["id"] in kb.state.review_policies:
         _fail("use registered policy ID; ad-hoc policy cannot replace a registered grant")
     selections = request["selections"]
-    if not isinstance(selections, list) or not 2 <= len(selections) <= policy["max_batch"]:
+    minimum = 1 if individual else 2
+    if not isinstance(selections, list) or not minimum <= len(selections) <= policy["max_batch"] or (
+            individual and len(selections) != 1):
         _fail("selection exceeds policy batch budget")
     policy_sha = _json_sha(policy)
     sources = {}
@@ -189,10 +191,13 @@ def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
                         "span": list(fragment.span), "source": fragment.text,
                         "reading_id": option["reading_id"], "ksf": node.ksf(),
                         "node_id": node.id, "role": "claim"})
-    payload = kb.prepare_reviewed_batch(items)
+    payload = None if individual else kb.prepare_reviewed_batch(items)
     for name, (source_sha, _) in sources.items():
         if _sha(_read_regular(_source_path(root, _relative(name)), MAX_NOTE_BYTES)) != source_sha:
             _fail("source changed during policy preflight")
+    if individual:
+        # Diagnostic only, never issue a confirmation token for a singleton.
+        return items, {"items": summary}
     token = _json_sha({"protocol": "dpksys.review_policy.v1",
                        "head": kb.journal.head, "policy_sha256": policy_sha,
                        "vault": str(root), "schema": kb._schema_fingerprint(),
@@ -210,6 +215,32 @@ def _prepare(kb: KnowledgeBase, vault: Path, request: dict):
 def preview_policy_batch(kb: KnowledgeBase, vault: Path, request: dict) -> dict:
     """Read-only; a preview hash is a review binding, not an authorization."""
     return _prepare(kb, vault, request)[1]
+
+
+def diagnose_registered_batch(kb: KnowledgeBase, vault: Path, request: dict) -> dict:
+    """All-or-nothing preview, with per-row diagnostics on a rejected batch.
+    Individually eligible rows do not imply that the combination is eligible.
+    This endpoint never issues a token for a rejected or singleton batch.
+    """
+    if not isinstance(request, dict) or set(request) != {"policy_id", "selections"}:
+        _fail("registered policy required")
+    selections = request["selections"]
+    if not isinstance(selections, list) or not 2 <= len(selections) <= 8:
+        _fail("invalid batch size")
+    try:
+        return preview_policy_batch(kb, vault, request)
+    except KSError:
+        rows = []
+        for selection in selections:
+            try:
+                _prepare(kb, vault, {"policy_id": request["policy_id"],
+                                     "selections": [selection]}, individual=True)
+                rows.append({"eligible": True})
+            except KSError:
+                rows.append({"eligible": False})
+        return {"protocol": "dpksys.review_policy.v1", "status": "rejected",
+                "read_only": True, "automatic": False,
+                "requires_human_confirmation": True, "items": rows}
 
 
 def apply_policy_batch(kb: KnowledgeBase, vault: Path, request: dict,

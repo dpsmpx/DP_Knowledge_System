@@ -31,20 +31,20 @@ final class KnowledgeVersionReviewDialog {
 
     private final Activity activity;
     private final KnowledgeSpecializedReviewSession session;
-    private final String workspace;
+    private final KnowledgeWorkspaceSession workspaceSession;
     private final File notebook;
     private final ExecutorService worker;
     private final String sourcePath;
     private final JSONObject relation;
     private final Runnable onChanged;
 
-    KnowledgeVersionReviewDialog(final Activity activity, final String workspace,
-                                 final File notebook, final ExecutorService worker,
+    KnowledgeVersionReviewDialog(final Activity activity,
+                                final File notebook, final ExecutorService worker,
                                  final String sourcePath, final JSONObject relation,
                                  final Runnable onChanged) {
         this.activity = activity;
         this.session = KnowledgeSpecializedReviewSession.begin(activity, notebook);
-        this.workspace = workspace;
+        this.workspaceSession = session.workspace();
         this.notebook = notebook;
         this.worker = worker;
         this.sourcePath = sourcePath;
@@ -53,7 +53,7 @@ final class KnowledgeVersionReviewDialog {
     }
 
     private interface Task {
-        JSONObject run() throws Exception;
+        JSONObject run(String workspace) throws Exception;
     }
 
     private void async(final Task task, final Consumer<JSONObject> onSuccess) {
@@ -61,7 +61,7 @@ final class KnowledgeVersionReviewDialog {
         worker.submit(() -> {
             if (!session.isOpen()) return;
             try {
-                final JSONObject result = task.run();
+                final JSONObject result = session.runWorkspace(workspaceSession, task::run);
                 activity.runOnUiThread(() -> {
                     if (session.allowed()) {
                         onSuccess.accept(result);
@@ -95,7 +95,7 @@ final class KnowledgeVersionReviewDialog {
         if (decisionId.isEmpty()) {
             explainAndChoose();
         } else {
-            async(() -> KnowledgePythonBridge.versionReviewDecisions(activity, workspace), data -> {
+            async(workspace -> KnowledgePythonBridge.versionReviewDecisions(activity, workspace), data -> {
                 final JSONArray active = data.optJSONArray("active");
                 if (active != null) for (int i = 0; i < active.length(); i++) {
                     final JSONObject item = active.optJSONObject(i);
@@ -154,7 +154,7 @@ final class KnowledgeVersionReviewDialog {
                     }
                     dialog.dismiss();
                     final String selected = relation.toString();
-                    async(() -> KnowledgePythonBridge.previewVersionReview(activity, workspace,
+                    async(workspace -> KnowledgePythonBridge.previewVersionReview(activity, workspace,
                             notebook.getAbsolutePath(), sourcePath, selected, choice, explanation),
                             preview -> confirm(preview, selected, choice, explanation));
                 }));
@@ -184,7 +184,7 @@ final class KnowledgeVersionReviewDialog {
                         evidence.toArray(new KnowledgeDecisionReviewDialog.Evidence[0])))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.knowledge_version_confirm, (dialog, which) ->
-                        async(() -> KnowledgePythonBridge.confirmVersionReview(activity,
+                        async(workspace -> KnowledgePythonBridge.confirmVersionReview(activity,
                                 workspace, notebook.getAbsolutePath(), sourcePath, selected,
                                 choice, reason, preview.optString("preview_token"),
                                 preview.optString("journal_head")), result -> {
@@ -196,7 +196,7 @@ final class KnowledgeVersionReviewDialog {
 
     /** Works with notebook disconnected; revocation references exact decision ID. */
     void history() {
-        async(() -> KnowledgePythonBridge.versionReviewDecisions(activity, workspace), data ->
+        async(workspace -> KnowledgePythonBridge.versionReviewDecisions(activity, workspace), data ->
                 session.historyList(activity.getString(R.string.knowledge_version_history),
                         R.string.knowledge_version_empty, data.optJSONArray("active"),
                         data.optJSONArray("recent"), this::activeLabel,
@@ -247,7 +247,7 @@ final class KnowledgeVersionReviewDialog {
                 .setNegativeButton(back == null ? android.R.string.cancel : R.string.knowledge_editor_dock_back,
                         back == null ? null : (d, w) -> back.run())
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
-                        async(() -> KnowledgePythonBridge.previewVersionUnreview(
+                        async(workspace -> KnowledgePythonBridge.previewVersionUnreview(
                                         activity, workspace, decision),
                                 preview -> revoke(preview, decision, back))).show();
     }
@@ -264,7 +264,7 @@ final class KnowledgeVersionReviewDialog {
                         new KnowledgeDecisionReviewDialog.Evidence(R.string.knowledge_review_event_id, decision)))
                 .setNegativeButton(android.R.string.cancel, back == null ? null : (d, w) -> back.run())
                 .setPositiveButton(R.string.knowledge_version_revoke, (dialog, which) ->
-                        async(() -> KnowledgePythonBridge.confirmVersionUnreview(activity,
+                        async(workspace -> KnowledgePythonBridge.confirmVersionUnreview(activity,
                                         workspace, decision, preview.optString("preview_token"),
                                         preview.optString("journal_head")), result -> {
                                     Toast.makeText(activity, R.string.knowledge_version_withdrawn,

@@ -124,19 +124,24 @@ def full_audit_page(workspace_dir: str, category: str, offset: int) -> str:
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
-def review_queue(workspace_dir: str, offset: int = 0) -> str:
+def review_queue(workspace_dir: str, offset: int = 0, search: str = "") -> str:
     """Page through unapproved semantic suggestions, without a journal write."""
     workspace = Path(workspace_dir)
     if not workspace.is_absolute() or not isinstance(offset, int) \
             or offset < 0 or offset > 1_000_000:
         raise ValueError("Invalid workspace or queue offset")
+    if not isinstance(search, str) or len(search) > 120:
+        raise ValueError("Invalid queue search")
+    needle = search.casefold().strip()
     con = _decision_index(workspace)
     if con is None:
         return json.dumps({"protocol": "dpksys.bulk.v1", "total": 0, "offset": offset,
-                           "candidates": [], "requires_human_review": True})
+                           "candidates": [], "pending_total": 0, "search": search,
+                           "requires_human_review": True})
     kb = _kb(workspace_dir)
     resolved = _resolved_fragments(kb)
     total = 0
+    pending_total = 0
     candidates = []
     try:
         rows = con.execute(
@@ -147,6 +152,9 @@ def review_queue(workspace_dir: str, offset: int = 0) -> str:
         for row in rows:
             if not _candidate_pending(row, resolved, kb.state.rejected):
                 continue
+            pending_total += 1
+            if needle and needle not in " ".join(str(v) for v in row[:6]).casefold():
+                continue
             if offset <= total < offset + 80:
                 candidates.append({"path": row[1], "fragment_id": row[2],
                                    "locator": row[3], "preview": row[4][:180],
@@ -156,8 +164,8 @@ def review_queue(workspace_dir: str, offset: int = 0) -> str:
         con.close()
     return json.dumps({
         "protocol": "dpksys.bulk.v1",
-        "total": total, "offset": offset,
-        "candidates": candidates,
+        "total": total, "offset": offset, "pending_total": pending_total,
+        "search": search, "candidates": candidates,
         "requires_human_review": True,
     }, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -412,10 +420,12 @@ def _verify_evidence_freshness(con, vault_dir: str | None,
         for match in matches or []:
             if match.get("kind") not in kinds:
                 continue
-            source_state, _ = check(source_path)
-            other_state, _ = check(match["path"])
+            source_state, source_sha = check(source_path)
+            other_state, other_sha = check(match["path"])
             match["source_verification"] = source_state
             match["other_verification"] = other_state
+            match["source_review_sha256"] = source_sha if source_state == "current" else None
+            match["other_review_sha256"] = other_sha if other_state == "current" else None
             # A stale, missing or unchecked source leaves only the historical
             # indexed reading. Dates, polarity and modality are never votes.
             match["live_source_pair"] = source_state == other_state == "current"
@@ -3130,6 +3140,921 @@ def _validate_journal_text(content: str) -> dict:
         raise ValueError("Backup is not a complete replayable journal") from exc
 
 
+def portable_journal_validate(content: str, expected_sha256: str) -> str:
+    """Check exact complete journal bytes and replay without opening a workspace."""
+    info = _validate_journal_text(content)
+    if info["sha256"] != expected_sha256:
+        raise ValueError("Portable journal changed after authentication")
+    return json.dumps(dict(info, protocol="dpksys.backup.v1"), sort_keys=True)
+
+
+def peer_journal_commitments(content: str, expected_sha256: str) -> str:
+    """Full SHA-256 prefix commitments, independent of legacy short event IDs.
+
+    Complete replay is checked before computing commitments; only the semantic
+    fields used by the authoritative event validator are included. No storage.
+    """
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    from ksys.store.peer_review import history_hasher, extend_history
+    running = history_hasher()
+    commitments = []
+    for line in content.split("\n"):
+        if not line.strip():
+            continue
+        if len(commitments) >= 100_000:
+            raise ValueError("Peer history commitment limit")
+        event = json.loads(line)
+        commitments.append(extend_history(running, event))
+    if len(commitments) != info["count"]:
+        raise ValueError("Peer history inventory differs")
+    return json.dumps(dict(info, commitments=commitments), sort_keys=True)
+
+
+def peer_journal_compare(workspace_dir: str, remote: str, remote_sha: str,
+                         local_sha: str = "", offset: int = 0, detail_seq: int = -1,
+                         fingerprint: str = "", vault_dir: str = "") -> str:
+    """Read-only scoped comparison. Android authenticates sender and pins route."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.peer_comparison import compare_histories
+    workspace = Path(workspace_dir)
+    journal = Workspace(workspace).journal_path
+    if not workspace.is_absolute() or journal.resolve() != journal:
+        raise ValueError("Invalid local journal route")
+    raw = _snapshot(journal, MAX_JOURNAL_BYTES)
+    local = "" if raw is None else raw.decode("utf-8", errors="strict")
+    local_digest = hashlib.sha256(local.encode("utf-8")).hexdigest()
+    if local_sha and local_sha != local_digest:
+        raise ValueError("Local journal changed since review")
+    if detail_seq >= 0 and not local_sha:
+        raise ValueError("Event detail requires a pinned local journal")
+    remote_info = json.loads(peer_journal_commitments(remote, remote_sha))
+    local_info = (json.loads(peer_journal_commitments(local, local_digest))
+                  if local else {"commitments": [], "head": None, "count": 0})
+    result = compare_histories(local, remote, local_info["commitments"],
+                               remote_info["commitments"], offset, detail_seq)
+    if fingerprint:
+        from ksys.store.peer_review import annotate_review
+        annotate_review(result, local, remote, remote_info["commitments"],
+                        fingerprint, Workspace(workspace).config().get("actor", "human:me"),
+                        detail_seq)
+        if detail_seq >= 0 and vault_dir:
+            detail = result["detail"]
+            detail["can_adopt_statement"] = False
+            if detail["review_state"] in ("", "hold") and detail["operation"] == "accept":
+                try:
+                    plan = _peer_statement_plan(Workspace(workspace), vault_dir, local, remote, detail_seq)
+                    detail.update(can_adopt_statement=True, statement_role=plan["role"],
+                                  statement_source=plan["provenance"]["document"],
+                                  statement_text=plan["provenance"]["text"],
+                                  statement_ksf=node_from_dict(plan["node"]).ksf(),
+                                  statement_token=_peer_statement_token(plan))
+                except _PeerStatementBlocked as denied:
+                    detail["statement_blocked"] = True
+                    detail["statement_block_reason"] = denied.code
+                except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
+                    detail["statement_blocked"] = True
+                    detail["statement_block_reason"] = "validation_error"
+        if detail_seq >= 0:
+            detail = result["detail"]
+            detail["can_adopt_retract"] = False
+            if detail["review_state"] in ("", "hold") and detail["operation"] == "retract":
+                try:
+                    plan = _peer_retract_plan(Workspace(workspace), local, remote,
+                                              local_info["commitments"], remote_info["commitments"], detail_seq)
+                    detail.update(can_adopt_retract=True, retract_target=plan["target"],
+                                  retract_ksf=plan["ksf"], retract_token=_peer_statement_token(plan))
+                except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
+                    detail["retract_blocked"] = True
+        if detail_seq >= 0:
+            detail = result["detail"]
+            operation = detail["operation"]
+            detail["can_adopt_group"] = False
+            if detail["review_state"] in ("", "hold") and operation in ("revise", "split", "merge", "batch_accept"):
+                try:
+                    plan = _peer_group_plan(Workspace(workspace), vault_dir, local, remote,
+                                            local_info["commitments"], remote_info["commitments"], detail_seq)
+                    detail.update(can_adopt_group=True, group_verdict=plan["verdict"],
+                                  group_before=plan["before"], group_after=plan["after"],
+                                  group_token=_peer_statement_token(plan))
+                except (ValueError, KSError, OSError, TypeError, KeyError, AttributeError):
+                    detail["group_blocked"] = True
+    # No payloads appear in summary pages. Detail is bounded, explicit and local.
+    return json.dumps(dict(result, protocol="dpksys.backup.v1",
+                           local_sha256=local_digest, remote_sha256=remote_sha,
+                           local_head=local_info["head"], remote_head=remote_info["head"]),
+                      ensure_ascii=False, sort_keys=True)
+
+
+def _peer_statement_token(plan: dict) -> str:
+    return hashlib.sha256(canonical_json(plan).encode("utf-8")).hexdigest()
+
+
+class _PeerStatementBlocked(ValueError):
+    """Fixed diagnostic codes only; never expose foreign or local source text."""
+    def __init__(self, code: str):
+        self.code = code
+        super().__init__(code)
+
+
+def _peer_statement_plan(workspace: Workspace, vault_dir: str, local: str,
+                         remote: str, seq: int) -> dict:
+    """Reconstruct one CNL statement against the exact live local note.
+
+    No remote path outside the selected vault, no manual paraphrase,
+    policy authority, confidence, override, schema or source metadata import.
+    """
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.state import KnowledgeState
+    from ksys.ir.validate import check_node
+    from ksys.core.errors import Severity
+    events = [json.loads(line) for line in remote.split("\n") if line.strip()]
+    event = events[seq - 1]
+    data = event["data"]
+    if event["op"] != "accept" or data.get("role") not in ("claim", "hypothesis", "fact"):
+        raise _PeerStatementBlocked("unsupported_operation")
+    if set(data) - {"node", "role", "provenance", "confidence", "candidates"} or data.get("candidates"):
+        raise _PeerStatementBlocked("unsupported_metadata")
+    kb = _kb(str(workspace.root))
+    local_raw = _snapshot(workspace.journal_path, MAX_JOURNAL_BYTES)
+    if (local_raw or b"") != local.encode("utf-8"):
+        raise _PeerStatementBlocked("stale_journal")
+    item = _peer_source_item(kb, vault_dir, data)
+    node = node_from_dict(item["node"])
+    remote_state = KnowledgeState.replay([Entry(e["seq"], e["id"], e["prev"], e["ts"],
+                              e["actor"], e["op"], e["data"], e.get("note")) for e in events])
+    record = remote_state.records.get(node.id)
+    if not remote_state.active(node.id) or record is None or record.journal[-1] != event["id"]:
+        raise _PeerStatementBlocked("superseded_foreign_event")
+    kb._preflight_transition([], [node])
+    _peer_check_source_bytes(vault_dir, item["provenance"])
+    return item
+
+
+def _peer_check_source_bytes(vault_dir: str, provenance: dict) -> None:
+    from ksys.store.journal_recovery import _snapshot
+    target = Path(vault_dir) / provenance["document"]
+    if target.resolve() != target or not target.is_file():
+        raise _PeerStatementBlocked("source_unavailable")
+    raw = _snapshot(target, MAX_IMPORT_BYTES)
+    if raw is None or hashlib.sha256(raw).hexdigest() != provenance["document_sha"]:
+        raise _PeerStatementBlocked("source_changed")
+
+
+def _peer_source_item(kb: KnowledgeBase, vault_dir: str, data: dict) -> dict:
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.ir.validate import check_node
+    from ksys.core.errors import Severity
+    if (data.get("role") not in ("claim", "hypothesis", "fact")
+            or set(data) - {"node", "role", "provenance", "confidence", "candidates"}
+            or data.get("candidates")):
+        raise _PeerStatementBlocked("unsupported_metadata")
+    source = data["provenance"]
+    if (source.get("source_type") != "vault_note" or source.get("extraction", {}).get("method") != "cnl"
+            or source.get("review_policy") is not None or source.get("human_statement") is not None):
+        raise _PeerStatementBlocked("unsupported_provenance")
+    relative = source["document"]
+    if (not isinstance(relative, str) or not relative or len(relative) > 1024
+            or "\\" in relative or any(ord(ch) < 32 for ch in relative)
+            or any(part in ("", ".", "..") for part in relative.split("/"))
+            or not relative.lower().endswith((".md", ".markdown"))):
+        raise _PeerStatementBlocked("unsafe_source_path")
+    vault = Path(vault_dir)
+    target = vault / relative
+    if not vault.is_absolute() or vault.resolve() != vault or target.resolve() != target or not target.is_file():
+        raise _PeerStatementBlocked("source_unavailable")
+    raw = _snapshot(target, MAX_IMPORT_BYTES)
+    if raw is None or hashlib.sha256(raw).hexdigest() != source.get("document_sha"):
+        raise _PeerStatementBlocked("source_hash_mismatch")
+    markdown = raw.decode("utf-8", errors="strict")
+    fragment = _fragment(relative, markdown, source["fragment_id"])
+    if (list(fragment.span) != source.get("span") or fragment.text != source.get("text")
+            or fragment.text_hash != source.get("text_hash") or fragment.locator != source.get("locator")
+            or len(fragment.text.encode("utf-8")) > 8192):
+        raise _PeerStatementBlocked("fragment_mismatch")
+    reading = source["extraction"]["reading_id"]
+    preview = kb.preview(fragment.plain, origin=fragment.id, mode="import")
+    option = next((o for o in preview.options if o["reading_id"] == reading), None)
+    if (preview.formalization.status in ("NO_PARSE", "UNRESOLVED", "AMBIGUOUS")
+            or option is None or len(option["nodes"]) != 1 or option["unresolved"]
+            or any(str(d.get("severity", "")).lower() == "error" for d in option["diagnostics"])):
+        raise _PeerStatementBlocked("interpretation_mismatch")
+    node = convert_role(option["nodes"][0], data["role"])
+    # Compare canonical wire values, not Python-only representations (e.g.
+    # tuple versus JSON list). The complete node and its declared role must match.
+    if canonical_json(node.to_dict()) != canonical_json(data["node"]) or node.TYPE != data["role"]:
+        raise _PeerStatementBlocked("node_mismatch")
+    if node.id in kb.state.records or node.id in kb.state.rejected:
+        raise _PeerStatementBlocked("local_decision_exists")
+    if kb.conflicts_for([node]):
+        raise _PeerStatementBlocked("local_conflict")
+    if any(d.severity == Severity.ERROR for d in check_node(node)):
+        raise _PeerStatementBlocked("node_validation_error")
+    if _snapshot(target, MAX_IMPORT_BYTES) != raw:
+        raise _PeerStatementBlocked("source_changed")
+    provenance = {"source_type": "vault_note", "document": relative,
+                  "document_sha": source["document_sha"], "fragment_id": fragment.id,
+                  "locator": fragment.locator, "span": list(fragment.span),
+                  "text": fragment.text, "text_hash": fragment.text_hash,
+                  "extraction": {"method": "cnl", "reading_id": reading}}
+    _attach_reviewed_context(provenance, fragment, markdown)
+    return {"node": node.to_dict(), "role": node.TYPE, "provenance": provenance,
+            "confidence": None, "candidates": []}
+
+
+def _peer_retract_plan(workspace: Workspace, local: str, remote: str,
+                       local_commits: list, remote_commits: list, seq: int) -> dict:
+    """Only withdraw the identical still-active record from shared history."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.state import KnowledgeState
+
+    def entries(text):
+        return [Entry(e["seq"], e["id"], e["prev"], e["ts"], e["actor"],
+                      e["op"], e["data"], e.get("note"))
+                for e in (json.loads(line) for line in text.split("\n") if line.strip())]
+
+    foreign = entries(remote)
+    event = foreign[seq - 1]
+    if event.op != "retract" or set(event.data) - {"target", "reason"}:
+        raise ValueError("Unsupported foreign retraction")
+    target = event.data.get("target")
+    if not isinstance(target, str) or not target:
+        raise ValueError("Invalid retraction target")
+    prior = KnowledgeState.replay(foreign[:seq - 1])
+    final = KnowledgeState.replay(foreign)
+    kb = _kb(str(workspace.root))
+    if (_snapshot(workspace.journal_path, MAX_JOURNAL_BYTES) or b"") != local.encode("utf-8"):
+        raise ValueError("Local journal changed")
+    old, current, withdrawn = prior.records.get(target), kb.state.records.get(target), final.records.get(target)
+    if (old is None or current is None or withdrawn is None
+            or not prior.active(target) or not kb.state.active(target)
+            or final.active(target) or withdrawn.obsoleted_by != event.id
+            or withdrawn.journal[-1] != event.id
+            or old.node.TYPE not in ("fact", "claim", "hypothesis")
+            or canonical_json(old.to_dict()) != canonical_json(current.to_dict())):
+        raise ValueError("Target differs, is inactive or was subsequently changed")
+    # Require the exact causal prefix of the last target modification, not
+    # merely a matching short record or event ID.
+    local_entries = kb.journal.entries()
+    prior_ids = [e.seq for e in foreign[:seq - 1] if e.id == old.journal[-1]]
+    local_ids = [e.seq for e in local_entries if e.id == current.journal[-1]]
+    if (len(prior_ids) != 1 or len(local_ids) != 1 or prior_ids != local_ids
+            or remote_commits[prior_ids[0] - 1] != local_commits[local_ids[0] - 1]):
+        raise ValueError("Target has no identical shared causal revision")
+    kb._preflight_transition([target], [])
+    return {"target": target, "ksf": current.node.ksf(),
+            "target_commitment": local_commits[local_ids[0] - 1]}
+
+
+def _peer_group_plan(workspace: Workspace, vault_dir: str, local: str, remote: str,
+                     local_commits: list, remote_commits: list, seq: int) -> dict:
+    """Atomic structural or source-bound batch proposal; no foreign replay."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.state import KnowledgeState
+    from ksys.ir.validate import check_node
+    from ksys.core.errors import Severity
+
+    def entries(text):
+        return [Entry(e["seq"], e["id"], e["prev"], e["ts"], e["actor"],
+                      e["op"], e["data"], e.get("note"))
+                for e in (json.loads(line) for line in text.split("\n") if line.strip())]
+
+    foreign = entries(remote)
+    event = foreign[seq - 1]
+    op, data = event.op, event.data
+    kb = _kb(str(workspace.root))
+    if (_snapshot(workspace.journal_path, MAX_JOURNAL_BYTES) or b"") != local.encode("utf-8"):
+        raise ValueError("Stale local snapshot")
+    final = KnowledgeState.replay(foreign)
+
+    def current_successor(node):
+        record = final.records.get(node.id)
+        return (record is not None and final.active(node.id) and record.journal[-1] == event.id
+                and canonical_json(record.node.to_dict()) == canonical_json(node.to_dict()))
+
+    if op == "batch_accept":
+        if (set(data) not in ({"items"}, {"version", "items"})
+                or data.get("version", 1) not in (1, 2)
+                or not isinstance(data["items"], list) or not 2 <= len(data["items"]) <= 8
+                or not vault_dir):
+            raise ValueError("Unsupported foreign batch")
+        items = [_peer_source_item(kb, vault_dir, item) for item in data["items"]]
+        nodes = [node_from_dict(item["node"]) for item in items]
+        if not all(current_successor(node) for node in nodes):
+            raise ValueError("Foreign batch no longer current")
+        origins = {(item["provenance"]["document"], item["provenance"]["fragment_id"]) for item in items}
+        if len(origins) != len(items):
+            raise ValueError("Repeated batch source fragment")
+        kb.state.validate_reviewed_batch(items)
+        kb._check_reviewed_batch_inference(nodes)
+        for item in items:
+            _peer_check_source_bytes(vault_dir, item["provenance"])
+        after = [item["role"] + ": " + node.ksf() + "\n" + item["provenance"]["document"]
+                 + "\n" + item["provenance"]["text"] for item, node in zip(items, nodes)]
+        payload = {"version": 2, "items": items}
+        verdict, before = "adopt_batch", []
+    else:
+        permitted = {"revise": {"target", "node", "reason", "provenance", "confidence"},
+                     "split": {"target", "nodes", "reason", "provenance"},
+                     "merge": {"targets", "node", "reason", "provenance"}}
+        if op not in permitted or set(data) - permitted[op]:
+            raise ValueError("Unsupported structural operation")
+        targets = data["targets"] if op == "merge" else [data["target"]]
+        if (not isinstance(targets, list) or len(targets) != (2 if op == "merge" else 1)
+                or any(not isinstance(t, str) or not t for t in targets) or len(set(targets)) != len(targets)):
+            raise ValueError("Invalid structural targets")
+        raw_nodes = data["nodes"] if op == "split" else [data["node"]]
+        if not isinstance(raw_nodes, list) or len(raw_nodes) != (2 if op == "split" else 1):
+            raise ValueError("Invalid structural successors")
+        nodes = [node_from_dict(raw) for raw in raw_nodes]
+        prior = KnowledgeState.replay(foreign[:seq - 1])
+        local_entries = kb.journal.entries()
+        before, target_commitments = [], []
+        roles = set()
+        for target in targets:
+            old, current, withdrawn = prior.records.get(target), kb.state.records.get(target), final.records.get(target)
+            if (old is None or current is None or withdrawn is None
+                    or not prior.active(target) or not kb.state.active(target) or final.active(target)
+                    or withdrawn.obsoleted_by != event.id or withdrawn.journal[-1] != event.id
+                    or canonical_json(old.to_dict()) != canonical_json(current.to_dict())):
+                raise ValueError("Structural target changed")
+            prior_ids = [e.seq for e in foreign[:seq - 1] if e.id == old.journal[-1]]
+            local_ids = [e.seq for e in local_entries if e.id == current.journal[-1]]
+            if (len(prior_ids) != 1 or prior_ids != local_ids
+                    or remote_commits[prior_ids[0] - 1] != local_commits[local_ids[0] - 1]):
+                raise ValueError("No matching shared target revision")
+            roles.add(current.role)
+            before.append(current.node.ksf())
+            target_commitments.append(local_commits[local_ids[0] - 1])
+        if (len(roles) != 1 or not roles <= {"claim", "fact", "hypothesis"}
+                or len({n.id for n in nodes}) != len(nodes)):
+            raise ValueError("Incompatible structural roles or successors")
+        for raw, node in zip(raw_nodes, nodes):
+            if (node.TYPE not in roles or canonical_json(node.to_dict()) != canonical_json(raw)
+                    or node.id in kb.state.records or node.id in kb.state.rejected
+                    or not current_successor(node)
+                    or any(d.severity == Severity.ERROR for d in check_node(node))
+                    or any(d.severity == Severity.ERROR for d in kb.check_candidate_nodes([node]))):
+                raise ValueError("Structural successor invalid or no longer current")
+        # Deliberately conservative: block opposing support even if the
+        # withdrawal could remove it. Complex conflict resolution stays local.
+        if kb.conflicts_for(nodes):
+            raise ValueError("Structural successor conflicts with local knowledge")
+        if len(nodes) == 2:
+            kb.state.validate_reviewed_batch([{"node": n.to_dict(), "role": n.TYPE,
+                "provenance": {"source_type": "human_input"}, "confidence": None,
+                "candidates": []} for n in nodes])
+        kb._check_reviewed_batch_inference(nodes)
+        kb._preflight_transition(targets, nodes)
+        # Reconstruct provenance: KSF reviewed by local owner, not a verified
+        # remote note or the original unavailable manual reformulation.
+        payload = {"reason": "Explicit local peer structural review",
+                   "provenance": {"source_type": "human_input", "method": "peer_structural_review",
+                                  "target_commitments": target_commitments}}
+        if op == "merge":
+            payload["targets"] = targets
+        else:
+            payload["target"] = targets[0]
+        if op == "split":
+            payload["nodes"] = [node.to_dict() for node in nodes]
+        else:
+            payload["node"] = nodes[0].to_dict()
+        if op == "revise":
+            payload["confidence"] = None
+        after = [node.ksf() for node in nodes]
+        verdict = "adopt_" + op
+    # Never authorize an operation whose complete semantic summary cannot fit.
+    if sum(len(s.encode("utf-8")) for s in before + after) > 32768:
+        raise ValueError("Group review summary too large")
+    return {"verdict": verdict, "before": before, "after": after, "payload": payload}
+
+
+def record_peer_review(workspace_dir: str, remote: str, remote_sha: str,
+                       local_sha: str, fingerprint: str, seq: int, verdict: str,
+                       vault_dir: str = "", expected_plan: str = "") -> str:
+    """Explicit local append. Android must reauthenticate scoped signer and grant."""
+    from ksys.store.journal_recovery import _snapshot
+    from ksys.store.peer_review import prepare_review
+    workspace = Workspace(Path(workspace_dir))
+    path = workspace.journal_path
+    if not workspace.root.is_absolute() or path.resolve() != path or not local_sha:
+        raise ValueError("Invalid local journal route or approval")
+    # Capture Journal's writer stamp BEFORE reading the exact reviewed bytes.
+    journal = Journal(path, SystemClock(), actor=workspace.config().get("actor", "human:me"))
+    entries = journal.entries()
+    raw = _snapshot(path, MAX_JOURNAL_BYTES)
+    local = "" if raw is None else raw.decode("utf-8", errors="strict")
+    if journal._file_stamp() != journal._stamp or hashlib.sha256(local.encode()).hexdigest() != local_sha:
+        raise ValueError("Local journal changed after review")
+    local_info = (json.loads(peer_journal_commitments(local, local_sha))
+                  if local else {"commitments": [], "head": None})
+    remote_info = json.loads(peer_journal_commitments(remote, remote_sha))
+    if journal.head != local_info["head"]:
+        raise ValueError("Local journal head changed")
+    op, payload, prior = prepare_review(local, remote, local_info["commitments"],
+                                         remote_info["commitments"], local_sha, remote_sha,
+                                         fingerprint, seq, verdict, journal.actor)
+    if prior is not None:
+        return json.dumps({"protocol": "dpksys.backup.v1", "journal_id": prior,
+                           "duplicate": True, "verdict": verdict})
+    if verdict == "adopt_statement":
+        plan = _peer_statement_plan(workspace, vault_dir, local, remote, seq)
+        if not expected_plan or _peer_statement_token(plan) != expected_plan:
+            raise ValueError("Source or interpretation changed after confirmation")
+        plan["peer_review"] = payload
+        payload = plan
+    if verdict == "adopt_retract":
+        plan = _peer_retract_plan(workspace, local, remote, local_info["commitments"],
+                                  remote_info["commitments"], seq)
+        if not expected_plan or _peer_statement_token(plan) != expected_plan:
+            raise ValueError("Retraction target changed after confirmation")
+        payload = {"target": plan["target"], "reason": "Explicit local peer review",
+                   "peer_review": payload}
+    if verdict in ("adopt_revise", "adopt_split", "adopt_merge", "adopt_batch"):
+        plan = _peer_group_plan(workspace, vault_dir, local, remote,
+                                local_info["commitments"], remote_info["commitments"], seq)
+        if plan["verdict"] != verdict or not expected_plan or _peer_statement_token(plan) != expected_plan:
+            raise ValueError("Group decision changed after confirmation")
+        data = plan["payload"]
+        data["peer_review"] = payload
+        payload = data
+    # Journal.append checks its captured stamp under the cross-process writer lock.
+    # Keep bounded journal export/review viable even after adding a receipt.
+    if len(entries) >= 100_000 or len(local.encode()) + len(canonical_json(payload).encode()) + 2048 > MAX_JOURNAL_BYTES:
+        raise ValueError("Journal review capacity reached")
+    event = journal.append(op, payload)
+    if journal.verify():
+        raise ValueError("Journal review verification failed")
+    return json.dumps({"protocol": "dpksys.backup.v1", "journal_id": event.id,
+                       "duplicate": False, "verdict": verdict})
+
+
+def portable_journal_source_preflight(content: str, expected_sha256: str,
+                                     manifest_json: str) -> str:
+    """Compare historical source revisions to authenticated archive hashes.
+
+    Never open a path from the journal, infer relocations, or confer authority.
+    Count reference occurrences (including obsolete/revoked events), not
+    unique documents. Non-vault provenance and malformed seals remain distinct.
+    The Java caller verifies staged notebook bytes against this same manifest.
+    """
+    import re
+    import unicodedata
+
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    if not isinstance(manifest_json, str) or len(manifest_json) > 16 * 1024 * 1024:
+        raise ValueError("Portable source manifest exceeds limit")
+
+    def safe_path(path):
+        return (isinstance(path, str) and 0 < len(path) <= 1024
+                and len(path.encode("utf-8")) <= 1024
+                and ":" not in path and chr(92) not in path
+                and not any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")
+                            for c in path)
+                and all(part not in ("", ".", "..") for part in path.split("/")))
+
+    def valid_hash(value):
+        return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+    manifest = json.loads(manifest_json)
+    if not isinstance(manifest, list) or len(manifest) > 50_000:
+        raise ValueError("Invalid portable source manifest")
+    hashes = {}
+    for item in manifest:
+        if (not isinstance(item, dict) or set(item) != {"path", "sha256"}
+                or not safe_path(item["path"]) or not valid_hash(item["sha256"])
+                or item["path"] in hashes):
+            raise ValueError("Invalid or duplicate portable source manifest item")
+        hashes[item["path"]] = item["sha256"]
+
+    counts = dict(matching=0, changed=0, missing=0, unverified=0, non_vault=0)
+    # Bound work by the existing journal byte cap, with a separate occurrence
+    # cap. Exceeding it rejects the preview, never reports partial success.
+    total = 0
+
+    def add(status):
+        nonlocal total
+        total += 1
+        if total > 200_000:
+            raise ValueError("Portable source reference limit reached")
+        counts[status] += 1
+
+    def seal(path, sha):
+        if not safe_path(path) or not valid_hash(sha):
+            add("unverified")
+        elif path not in hashes:
+            add("missing")
+        elif hashes[path] != sha:
+            add("changed")
+        else:
+            add("matching")
+
+    def provenance(value):
+        # Iterative traversal of explicitly known merged_sources only.
+        stack = [value]
+        while stack:
+            source = stack.pop()
+            if not isinstance(source, dict):
+                add("unverified")
+                continue
+            if source.get("source_type") == "vault_note":
+                seal(source.get("document"), source.get("document_sha"))
+            elif isinstance(source.get("source_type"), str) and source["source_type"]:
+                add("non_vault")
+            else:
+                add("unverified")
+            if "merged_sources" in source:
+                children = source["merged_sources"]
+                if not isinstance(children, list):
+                    add("unverified")
+                else:
+                    stack.extend(reversed(children))
+
+    def review_source(value):
+        if isinstance(value, dict):
+            seal(value.get("path"), value.get("source_sha256"))
+        else:
+            add("unverified")
+
+    def review_list(value):
+        if not isinstance(value, list) or not value:
+            add("unverified")
+        else:
+            for source in value:
+                review_source(source)
+
+    for line in content.split("\n"):
+        if not line.strip():
+            continue
+        event = json.loads(line)
+        op, data = event["op"], event["data"]
+        if op in ("accept", "revise", "split", "merge"):
+            provenance(data.get("provenance"))
+        elif op == "batch_accept":
+            for item in data["items"]:
+                provenance(item.get("provenance"))
+        elif op in ("source_link", "version_review"):
+            review_list(data.get("sources"))
+        elif op == "source_assess":
+            review_source(data.get("source"))
+        elif op == "alias" and "evidence" in data:
+            review_list(data["evidence"])
+    return json.dumps(dict(info, protocol="dpksys.portable_sources.v1",
+                           source_references=total, **counts), sort_keys=True)
+
+
+def portable_journal_install(workspace_dir: str, content: str, expected_sha256: str) -> str:
+    """Install only into a fresh scoped workspace; never replace any journal.
+
+    Internal primitive: caller must validate root mapping and coordinate
+    workspace activation, migration and other writers. No source notes,
+    derived SQLite, config or legacy owner marker are copied. A failure
+    after reservation may leave a blocked workspace requiring inspection.
+    """
+    return _portable_journal_publish(workspace_dir, content, expected_sha256, None)
+
+
+def portable_journal_prepare_coordinated(workspace_dir: str, content: str,
+                                         expected_sha256: str, package_sha256: str) -> str:
+    """Reserve and publish a journal without activating a mixed v2 restore.
+
+    The marker is bound to the entire authenticated package. Even a complete
+    journal cannot be activated by the old journal-only recovery operation.
+    The future mixed recovery gate must revalidate all required payloads.
+    """
+    import re
+    if not isinstance(package_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", package_sha256) is None:
+        raise ValueError("Invalid coordinated package binding")
+    return _portable_journal_publish(workspace_dir, content, expected_sha256, package_sha256)
+
+
+def _portable_journal_publish(workspace_dir: str, content: str,
+                              expected_sha256: str, package_sha256: str | None) -> str:
+    import os
+    import re
+    from ksys.store.journal import journal_write_lock
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    workspace = Path(workspace_dir)
+    if (not workspace.is_absolute()
+            or workspace.parent.name != "knowledge_workspaces_v2"
+            or re.fullmatch(r"[0-9a-f]{64}", workspace.name) is None
+            or workspace.resolve() != workspace
+            or not workspace.parent.parent.is_dir()):
+        raise ValueError("Invalid fresh scoped workspace")
+    pending = workspace.with_name(workspace.name + ".restore-pending")
+    if os.path.lexists(workspace) or os.path.lexists(pending):
+        raise ValueError("Portable journal requires a fresh workspace without a pending restore")
+
+    # Stage complete bytes in the canonical private base, before reserving
+    # the destination. A hard link publishes the file without replacement.
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=workspace.parent.parent,
+                                         prefix="workspace-journal-", suffix=".tmp",
+                                         delete=False) as target:
+            temporary = Path(target.name)
+            target.write(content.encode("utf-8"))
+            target.flush()
+            os.fsync(target.fileno())
+        workspace.parent.mkdir(exist_ok=True)
+        if workspace.parent.resolve() != workspace.parent:
+            raise ValueError("Scoped workspace parent changed")
+        # Reserve a sibling marker BEFORE exposing a workspace directory.
+        # Even an empty or malformed marker blocks activation after a crash.
+        with pending.open("xb") as marker:
+            binding = info["sha256"] if package_sha256 is None else (
+                "v2:" + info["sha256"] + ":" + package_sha256)
+            marker.write(binding.encode("ascii"))
+            marker.flush()
+            os.fsync(marker.fileno())
+        workspace.mkdir()  # Exclusive reservation, including empty workspaces.
+        path = Workspace(workspace).journal_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with journal_write_lock(path):
+            if path.resolve() != path or os.path.lexists(path):
+                raise ValueError("Journal appeared during portable restore")
+            os.link(temporary, path)  # Atomic no-replace publication.
+            restored = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+            if restored["sha256"] != info["sha256"] or restored["head"] != info["head"]:
+                raise ValueError("Portable journal outcome requires inspection")
+            # Keep the marker on every failure, including failure after link.
+            # Only successful readback permits route activation.
+            if restored["count"] != info["count"]:
+                raise ValueError("Portable journal count changed")
+            if package_sha256 is None:
+                pending.unlink()
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    if package_sha256 is not None:
+        info.update(status="coordinated_pending", package_sha256=package_sha256)
+    return json.dumps(info, sort_keys=True)
+
+
+def portable_journal_repair_coordinated(workspace_dir: str, content: str,
+                                        expected_sha256: str, package_sha256: str) -> str:
+    """Recover a missing publication only, with the original authenticated binding.
+
+    Caller must confirm the package and selected root and serialize activation.
+    An exact installed journal is idempotent; unexpected data is never replaced.
+    The pending marker remains authoritative even after successful repair.
+    """
+    import os
+    import re
+    import stat
+    from ksys.store.journal import Journal, journal_write_lock
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    if not isinstance(package_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", package_sha256) is None:
+        raise ValueError("Invalid coordinated package binding")
+    info = json.loads(portable_journal_validate(content, expected_sha256))
+    report, pending, path, stamp = _portable_pending_snapshot(workspace_dir)
+    if report["status"] != "coordinated_pending" or stamp is None:
+        raise ValueError("Coordinated pending marker required")
+    workspace = Path(workspace_dir)
+    binding = ("v2:" + info["sha256"] + ":" + package_sha256).encode("ascii")
+    lock_path = path.with_name("." + path.name + ".lock")
+
+    def require_marker():
+        if Journal._stat_stamp(pending.lstat()) != stamp:
+            raise ValueError("Coordinated pending marker changed")
+        with pending.open("rb") as source:
+            raw = source.read(133)
+            if (raw != binding or Journal._stat_stamp(os.fstat(source.fileno())) != stamp
+                    or Journal._stat_stamp(pending.lstat()) != stamp):
+                raise ValueError("Coordinated package binding changed")
+
+    def require_layout():
+        # A pre-publication interruption can leave only this directory
+        # chain and the stable empty lock. Never adopt arbitrary contents.
+        for directory, allowed in ((workspace, {"data"}),
+                                   (workspace / "data", {"formal"}),
+                                   (path.parent, {path.name, lock_path.name})):
+            if directory.resolve() != directory:
+                raise ValueError("Pending directory redirected")
+            if os.path.lexists(directory):
+                if not stat.S_ISDIR(directory.lstat().st_mode):
+                    raise ValueError("Invalid pending directory")
+                if any(child.name not in allowed for child in directory.iterdir()):
+                    raise ValueError("Unexpected pending workspace contents")
+        for file in (path, lock_path):
+            if file.resolve() != file:
+                raise ValueError("Pending file redirected")
+            if os.path.lexists(file):
+                entry = file.lstat()
+                if not stat.S_ISREG(entry.st_mode) or (file == lock_path and entry.st_size != 0):
+                    raise ValueError("Invalid pending file")
+
+    def require_exact():
+        restored = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+        if any(restored[key] != info[key] for key in ("sha256", "head", "count")):
+            raise ValueError("Existing pending journal differs")
+
+    require_marker()
+    require_layout()
+    # Do not even create a lock for a known conflicting journal.
+    if os.path.lexists(path):
+        require_exact()
+
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=workspace.parent.parent,
+                                         prefix="workspace-journal-", suffix=".tmp",
+                                         delete=False) as target:
+            temporary = Path(target.name)
+            target.write(content.encode("utf-8"))
+            target.flush()
+            os.fsync(target.fileno())
+        require_marker()
+        require_layout()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        require_layout()
+        with journal_write_lock(path):
+            require_marker()
+            require_layout()
+            if not os.path.lexists(path):
+                os.link(temporary, path)  # Atomic no-replace, never truncate.
+            require_exact()
+            require_layout()
+            require_marker()
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return json.dumps(dict(info, status="coordinated_pending",
+                           package_sha256=package_sha256), sort_keys=True)
+
+
+def _portable_pending_snapshot(workspace_dir: str):
+    """Classify a pending install without creating a workspace or lock file."""
+    import os
+    import re
+    import stat
+    from ksys.store.journal import Journal
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    workspace = Path(workspace_dir)
+    if (not workspace.is_absolute()
+            or workspace.parent.name != "knowledge_workspaces_v2"
+            or re.fullmatch(r"[0-9a-f]{64}", workspace.name) is None
+            or workspace.resolve() != workspace
+            or not workspace.parent.parent.is_dir()):
+        raise ValueError("Invalid scoped recovery destination")
+    pending = workspace.with_name(workspace.name + ".restore-pending")
+    path = Workspace(workspace).journal_path
+    report = {"protocol": "dpksys.backup.v1", "status": "missing_marker",
+              "sha256": None, "head": None, "count": 0}
+    if not os.path.lexists(pending):
+        return report, pending, path, None
+    report["status"] = "invalid_marker"
+    marker_stamp = None
+    try:
+        before = pending.lstat()
+        if not stat.S_ISREG(before.st_mode) or before.st_size not in (64, 132):
+            return report, pending, path, None
+        marker_stamp = Journal._stat_stamp(before)
+        with pending.open("rb") as source:
+            raw = source.read(133)
+            if (Journal._stat_stamp(os.fstat(source.fileno())) != marker_stamp
+                    or Journal._stat_stamp(pending.lstat()) != marker_stamp):
+                return report, pending, path, None
+        if re.fullmatch(rb"v2:[0-9a-f]{64}:[0-9a-f]{64}", raw) is not None:
+            # Journal-only inspect/finish deliberately cannot promote mixed
+            # restores, even if the journal itself is complete and replayable.
+            report["status"] = "coordinated_pending"
+            return report, pending, path, marker_stamp
+        if re.fullmatch(rb"[0-9a-f]{64}", raw) is None:
+            return report, pending, path, None
+        expected = raw.decode("ascii")
+        if path.resolve() != path:
+            report["status"] = "invalid_journal"
+            return report, pending, path, marker_stamp
+        if not os.path.lexists(path):
+            report["status"] = "missing_journal"
+            return report, pending, path, marker_stamp
+        report["status"] = "invalid_journal"
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return report, pending, path, marker_stamp
+        info = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+        if Journal._stat_stamp(pending.lstat()) != marker_stamp:
+            report["status"] = "invalid_marker"
+            return report, pending, path, None
+        if info["sha256"] != expected:
+            report["status"] = "hash_mismatch"
+            return report, pending, path, marker_stamp
+        report.update(info, status="ready")
+    except (OSError, KSError, ValueError, RuntimeError):
+        # Do not expose paths, journal content or parser exception details.
+        if report["status"] != "invalid_marker":
+            report["status"] = "invalid_journal"
+    return report, pending, path, marker_stamp
+
+
+def portable_restore_pending_inspect(workspace_dir: str) -> str:
+    """Only status/hash/head/count; no journal, marker or cache writes."""
+    report, _, _, _ = _portable_pending_snapshot(workspace_dir)
+    return json.dumps(report, sort_keys=True)
+
+
+def portable_restore_pending_finish(workspace_dir: str, expected_sha256: str,
+                                    expected_head: str, expected_count: int) -> str:
+    """Explicitly finish a complete interrupted installation, never repair it.
+
+    Caller binds the selected root and serializes activation. The existing
+    journal lock protects cooperating writers during the final verification.
+    """
+    from ksys.store.journal import Journal, journal_write_lock
+
+    def matches(report):
+        return (report["status"] == "ready"
+                and report["sha256"] == expected_sha256
+                and report["head"] == expected_head
+                and report["count"] == expected_count)
+
+    report, pending, path, stamp = _portable_pending_snapshot(workspace_dir)
+    if not matches(report):
+        raise ValueError("Pending restore is not the confirmed complete journal")
+    lock_path = path.with_name("." + path.name + ".lock")
+    if lock_path.resolve() != lock_path:
+        raise ValueError("Invalid journal lock path")
+    with journal_write_lock(path):
+        current, current_pending, current_path, current_stamp = _portable_pending_snapshot(workspace_dir)
+        if (not matches(current) or current_pending != pending or current_path != path
+                or current_stamp != stamp or Journal._stat_stamp(pending.lstat()) != stamp):
+            raise ValueError("Pending restore changed after inspection")
+        pending.unlink()
+    return json.dumps(dict(current, status="finished"), sort_keys=True)
+
+
+def portable_restore_coordinated_finish(workspace_dir: str, expected_sha256: str,
+                                         expected_head: str, expected_count: int,
+                                         package_sha256: str) -> str:
+    """Internal final marker gate; caller MUST verify all required package files.
+
+    Unlike legacy finish this requires the exact mixed marker and a replayable
+    installed journal. No writes except the stable journal lock and final
+    marker unlink. The Android coordinator owns root and payload validation.
+    """
+    import os
+    import re
+    import stat
+    from ksys.store.journal import Journal, journal_write_lock
+    from ksys.store.journal_recovery import inspect_complete_journal
+
+    if (not isinstance(package_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", package_sha256) is None
+            or not isinstance(expected_sha256, str) or re.fullmatch(r"[0-9a-f]{64}", expected_sha256) is None
+            or not isinstance(expected_head, str) or not expected_head.startswith("J:")
+            or type(expected_count) is not int or expected_count < 1):
+        raise ValueError("Invalid coordinated finish confirmation")
+    report, pending, path, stamp = _portable_pending_snapshot(workspace_dir)
+    if report["status"] != "coordinated_pending" or stamp is None:
+        raise ValueError("Coordinated pending marker required")
+    binding = ("v2:" + expected_sha256 + ":" + package_sha256).encode("ascii")
+    lock_path = path.with_name("." + path.name + ".lock")
+
+    def require_marker():
+        if pending.resolve() != pending or Journal._stat_stamp(pending.lstat()) != stamp:
+            raise ValueError("Coordinated marker changed")
+        with pending.open("rb") as source:
+            if (source.read(133) != binding or Journal._stat_stamp(os.fstat(source.fileno())) != stamp
+                    or Journal._stat_stamp(pending.lstat()) != stamp):
+                raise ValueError("Coordinated marker binding changed")
+
+    def require_files():
+        if path.resolve() != path or not path.is_file() or not stat.S_ISREG(path.lstat().st_mode):
+            raise ValueError("Installed coordinated journal unavailable")
+        if lock_path.resolve() != lock_path:
+            raise ValueError("Invalid journal lock path")
+        if os.path.lexists(lock_path):
+            lock_stat = lock_path.lstat()
+            if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_size != 0:
+                raise ValueError("Invalid journal lock file")
+
+    def inspect():
+        require_marker()
+        require_files()
+        journal_stamp = Journal._stat_stamp(path.lstat())
+        info = inspect_complete_journal(path, MAX_JOURNAL_BYTES)
+        if (info["sha256"] != expected_sha256 or info["head"] != expected_head
+                or info["count"] != expected_count or Journal._stat_stamp(path.lstat()) != journal_stamp):
+            raise ValueError("Coordinated journal differs from confirmation")
+        require_marker()
+        return info, journal_stamp
+
+    _, original_stamp = inspect()
+    with journal_write_lock(path):
+        current, current_stamp = inspect()
+        if current_stamp != original_stamp:
+            raise ValueError("Journal changed before coordinated finish")
+        require_files()
+        require_marker()
+        if Journal._stat_stamp(path.lstat()) != current_stamp:
+            raise ValueError("Journal changed during coordinated finish")
+        pending.unlink()
+    return json.dumps(dict(current, protocol="dpksys.backup.v1", status="coordinated_finished",
+                           package_sha256=package_sha256), sort_keys=True)
+
+
 def journal_restore_preview(workspace_dir: str, content: str) -> str:
     info = _validate_journal_text(content)
     kb = _kb(workspace_dir)
@@ -3251,3 +4176,43 @@ def record_policy_revoke(workspace_dir, policy_id, expected_grant, token, confir
     return _mobile_policy_change(workspace_dir, "policy_revoke", expected_grant,
                                  policy_id=policy_id, token=token,
                                  confirmed=confirmed, commit=True)
+
+# POLICY-34 registered batch transport: local and human-confirmed only.
+def _mobile_registered_batch(workspace_dir, notebook, request_json, expected_grant,
+                             *, token=None, confirmed=False, commit=False):
+    from ksys.store.review_policy import (diagnose_registered_batch, apply_policy_batch,
+                                          _unique_pairs, MAX_REQUEST_BYTES)
+    try:
+        if not isinstance(request_json, str) or len(request_json.encode("utf-8")) > MAX_REQUEST_BYTES:
+            raise ValueError("Invalid bounded policy batch")
+        request = json.loads(request_json, object_pairs_hook=_unique_pairs)
+        if not isinstance(request, dict) or set(request) != {"policy_id", "selections"}:
+            raise ValueError("Registered policy required")
+        if not isinstance(request["policy_id"], str):
+            raise ValueError("Invalid policy identity")
+        vault = Path(notebook)
+        if not vault.is_absolute():
+            raise ValueError("Notebook must be absolute")
+        kb = _kb(workspace_dir)
+        grant = kb.state.review_policies.get(request["policy_id"])
+        if (grant is None or grant["revoked_by"] is not None
+                or grant["grant_id"] != expected_grant):
+            raise ValueError("Policy changed since selection")
+        if commit:
+            result = apply_policy_batch(kb, vault, request, token, confirmed=confirmed)
+        else:
+            result = diagnose_registered_batch(kb, vault, request)
+        if result.get("protocol") != "dpksys.review_policy.v1":
+            raise ValueError("Unexpected policy batch protocol")
+        return json.dumps(result, ensure_ascii=False)
+    except KSError as exc:
+        raise ValueError("Registered batch check failed") from exc
+
+
+def preview_registered_policy_batch(workspace_dir, notebook, request_json, expected_grant):
+    return _mobile_registered_batch(workspace_dir, notebook, request_json, expected_grant)
+
+
+def record_registered_policy_batch(workspace_dir, notebook, request_json, expected_grant, token, confirmed):
+    return _mobile_registered_batch(workspace_dir, notebook, request_json, expected_grant,
+                                    token=token, confirmed=confirmed, commit=True)

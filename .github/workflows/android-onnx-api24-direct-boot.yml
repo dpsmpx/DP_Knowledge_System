@@ -14,6 +14,10 @@ jobs:
     timeout-minutes: 16
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Confirm exact probe source
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -77,14 +81,15 @@ jobs:
           echo "Package manager ready; starting synthetic instrumentation"
           chmod +x third_party/markor/gradlew
           timeout --signal=TERM --kill-after=25s 8m bash -lc \
-            'cd third_party/markor && ./gradlew :app:connectedFlavorAtestDebugAndroidTest --no-daemon --no-parallel --max-workers=2 --stacktrace'
-      - name: Preserve synthetic instrumentation failures
-        if: failure()
+            'bash scripts/ci-onnx-emulator-gradle.sh 24 x86_64'
+      - name: Preserve synthetic instrumentation evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: onnx-api24-aosp-direct-boot-results
           path: |
             third_party/markor/app/build/outputs/androidTest-results/connected/
             third_party/markor/app/build/reports/androidTests/connected/
+            third_party/markor/app/build/reports/dpks-instrumentation-evidence.json
           if-no-files-found: ignore
           retention-days: 3

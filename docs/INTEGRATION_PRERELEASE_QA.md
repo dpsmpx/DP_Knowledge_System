@@ -96,3 +96,101 @@
 - Не присылайте личные заметки, архивы vault, пароли, пути к хранилищу, ключи подписи и полный журнал Android, содержащий персональные данные.
 
 CI, запуск на эмуляторе и эта краткая проверка **не заменяют** расширенную аппаратную приёмку и не разрешают объединение с `main` или стабильную публикацию.
+
+### R8 unified QA extension (05.12.2026, new candidate only)
+
+The same single synthetic test button gains four named checks:
+POLICY-34 (isolated policy lifecycle through Java/Python), MIGRATE-V2-R6
+(real Android exclusive file publication in cache, authenticated archive,
+scope/pending routing, repeated copy and conflict refusal; no real journal
+replay), E5-RANK-M7 (artificial vectors only), BOOK-READ-R7 (synthetic book
+import, navigation and exact indexed citation, stale original rejection).
+ROADMAP-UI-R8 is explicitly SKIP. No additional buttons, network,
+user-data modifications, real weight loading or automated SAF permissions.
+Report total may increase; do not compare totals to older prereleases as
+if the test set were identical. Device results not yet collected.
+
+### BACKUP-SCOPE-01d physical two-device acceptance (NOT RUN)
+Use disposable synthetic notebooks A/B only, not the personal vault.
+Record each case PASS/FAIL/SKIP with app version and Android API:
+1. Pair A across two installations, verify code in person; B remains unpaired.
+2. Reject a wrong code and revoked signer; re-pair invalidates open approval.
+3. Export encrypted signed journal; cancel SAF/password and verify no write.
+4. Wrong password, altered ciphertext or unrelated signer is rejected.
+5. Receive current branch, compare without activating any event.
+6. Re-receive equivalent branch, reject observed ancestor after deletion.
+7. Compare identical, prefix, divergent and unrelated histories.
+8. Defer then reject; repeat is idempotent and terminal.
+9. Adopt a label, direct alias and verified single statement; check local history.
+10. Change source note before commit; refuse stale statement/batch.
+11. Adopt retraction/revision/split/merge only from matching shared revision.
+12. Verify review-only events never activate remote policy or schema.
+13. Switch notebook/lock/leave activity during approval; no stale commit.
+14. Confirm inbox/trust/key/ledger excluded from portable migration; new
+    installation must explicitly re-pair; existing journal receipts remain.
+15. Export the resulting journal and validate on a second disposable scope.
+No personal contents, passwords, fingerprints or paths in the report.
+No device results collected; automated synthetic regressions are not
+a substitute for Android Keystore/SAF and multi-device verification.
+
+### R8 device QA extension (candidate after 922af6f)
+One existing unified button additionally runs PEER-REVIEW-R8 (actual
+Java/Python isolated journal, stale source refusal, hold, adoption,
+replay and idempotency), PEER-SCOPE-R8 (pure ancestor ledger/AAD), and
+BACKUP-V2-R8 (multi-chunk authenticated cipher and truncated-tail
+cleanup). These checks use disposable cache or in-memory fixtures only.
+PEER-DEVICE-R8 remains SKIP: actual Keystore, SAF, pairing, revocation,
+two-device transfer and scheduled background execution require manual QA.
+New reports therefore contain more named tests; do not compare totals
+without checking version. Physical acceptance NOT RUN.
+
+### B-003 reading overview acceptance (NOT RUN)
+Use 9+ synthetic imported books: no marker, partial, last fragment,
+malformed marker, changed source and identical titles. Verify page
+boundaries, filter includes stale saved markers, no extraction of
+unmarked books, exact verified fragment counts, next fragment after
+manual checkpoint, completed book does not offer next, stale checkpoint
+refuses navigation, existing last-opened behavior remains independent.
+Background/lock while verification runs must dismiss or suppress the
+dialog; confirm no notes, journal, learning state or manual marker
+changes. Check RU/EN, 200% font and TalkBack on device.
+
+### B-003 active recall acceptance (NOT RUN)
+Create 9 synthetic bookmarks, including repeated identical passages,
+stale and unavailable references. Choose 1–8 distinct valid positions;
+confirm empty/oversize selection refused, no quote text in prompt,
+skip without reveal, literal reveal after hash and locator verification,
+self-assessment totals, changed original/removed bookmark refusal,
+Back/background/lock invalidation, no changes to manual progress,
+bookmarks, notes or authoritative journal. No persisted grades and no
+DPLearn integration. Test RU/EN and accessibility on physical device.
+
+### B-003 reading window and focused retry acceptance (NOT RUN)
+From a sequential page choose recall without bookmarks; test first,
+middle and partial last pages, repeated identical fragments, selection
+limit 1–8, stale original, oversized fragments and exact position.
+Search/question results must not be interpreted as sequential positions.
+Complete mixed recalled/review-again/skipped outcomes; retry only the
+latter two in original order, reset counts, repeat until all recalled.
+Remove a bookmark before revealing a bookmark-backed card; page-backed
+cards must not require bookmarks. Check Back/background/lock, RU/EN,
+TalkBack, no persistent changes. Manual native matrix unaffected.
+
+### B-003 thematic recall acceptance (NOT RUN)
+Exercise literal and question search with nonconsecutive matches,
+repeated passages, reordered ranked results, late/empty pages, altered
+original, query/page changes during verification and selection.
+Choose 1–8 exact hits, verify revealed literal source, question visible
+during prompt and retry but not persisted. No inferred answer or grading.
+Bookmark and sequential routes still work; lock/background dismisses
+session. Check RU/EN and TalkBack on physical device.
+
+### B-003 exact passage backlink acceptance (NOT RUN)
+Generate two identical citations at different indices, legacy unindexed
+and malformed links, unrelated book, nested notes and private cards.
+Select reading actions → fragment notes; confirm exact indexed matches
+only, no fallback on invalid scope, paging, note modification before
+opening, root/mode change, lock/background and private password cancel.
+Whole-book backlinks remain unchanged. No note or progress mutation.
+Private note link rechecked after unlock, not book file re-read there.
+Check RU/EN and TalkBack.

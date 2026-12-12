@@ -144,6 +144,16 @@ class KnowledgeState:
     def apply(self, e: Entry) -> Change:
         ch = Change(e)
         d = e.data
+        if e.op == "peer_review" or "peer_review" in d:
+            from .peer_review import event_receipt
+            try:
+                event_receipt(e.op, d)
+            except (TypeError, ValueError, KeyError):
+                self.diagnostics.append(Diagnostic(ErrorKind.JOURNAL_ERROR,
+                                                   "invalid peer review receipt", location=e.id))
+                self.head = e.id
+                self.entries.append(e)
+                return ch
         if e.op == "accept":
             node = node_from_dict(d["node"])
             if node.id in self.rejected and not d.get("override_rejection"):
@@ -271,6 +281,9 @@ class KnowledgeState:
                       "version_review", "version_unreview"):
             # A separate human provenance annotation. Never change claims,
             # alias identity, authoritative facts or inference engines.
+            pass
+        elif e.op == "peer_review":
+            # Validated above; audit history never changes knowledge.
             pass
         elif e.op in ("policy_grant", "policy_revoke"):
             try:
