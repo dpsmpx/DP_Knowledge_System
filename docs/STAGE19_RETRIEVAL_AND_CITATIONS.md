@@ -1,7 +1,8 @@
 # Stage 19 — hybrid evidence and citation checks (first engineering slice)
 
-Status: **first engineering slice implemented and Android CI passed; physical
-acceptance and broader Stage 19 work pending**.
+The three Stage 19 regressions from prerelease #37 passed on #38. The [comparative benchmark](MODEL_M7_COMPARATIVE.md) and [20k host runs](MAIN_INTEGRATION.md) cover separate workloads. Physical acceptance of the integrated build remains open.
+
+## Initial implementation
 
 This increment does not change the authoritative knowledge journal or any
 original Markdown. A model response remains an **unverified interpretation**,

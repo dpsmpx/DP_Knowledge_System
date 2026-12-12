@@ -34,8 +34,7 @@ worker lifecycle; deadline checked between operations.
 - Larger corpus, repeated timing, 760/20k stress comparisons and real
   LSH quality against exhaustive cosine; current 24-note fixture not
   representative of scale.
-- Separate comparable M5 neural reranker and M6 trained personal model
-  using fixed independent training/holdout labels, not private labels.
+- Run the implemented paired M5/M6 experiment on a device. Compare its fixed FTS12 shortlist separately from the E5/RRF report.
 - Document resource/thermal measurements and establish quality thresholds
   before enabling any new search provider.
 
@@ -60,8 +59,7 @@ candidate set includes no-gold queries (not a threshold/abstention).
 M6 latency is FTS12 time plus feature extraction and ranking, excludes
 one-time training. These are exploratory synthetic measurements;
 small-corpus success is not a production acceptance criterion.
-Actual device and real E5 run NOT RUN. M5 and larger scale comparison
-remain outstanding.
+Actual device and real E5 run NOT RUN. The M5 path below shares this fixture. Larger-scale validation remains open.
 
 ## M5 paired neural route
 Installed approved reranker → M7 neural ranking comparison. Separate

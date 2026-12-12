@@ -1,35 +1,32 @@
-# DP Knowledge System — план разработки и развития
+# План развития DP Knowledge System
 
-**Исходный подробный срез:** 19 ноября 2026 года. **Актуализация:** 1 декабря
-2026 года. **Назначение:** единый публичный план;
-никаких личных заметок, содержимого журналов или конфигураций пользователя.
+## Состояние на 12.12.2026
 
-> Этот документ фиксирует **известные** незавершённые работы и предлагаемый
-> порядок выполнения. Он не утверждает, что всё перечисленное уже реализовано.
-> Технические долги с проверяемыми условиями закрытия перечислены в
-> [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md), вопросы к владельцу — в
-> [OWNER_DECISIONS.md](OWNER_DECISIONS.md), утверждённые требования — в
-> [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md), проект синхронизации
-> и бэкапов — в [SYNC_BACKUP_ARCHITECTURE.md](SYNC_BACKUP_ARCHITECTURE.md),
-> утверждённая программа **четырёх необязательных классов моделей** и
-> их Android-бенчмарков — в [LOCAL_AI_MODELS_PLAN.md](LOCAL_AI_MODELS_PLAN.md),
-> ранее отложенная задача B-001 —
-> в [BACKLOG.md](BACKLOG.md).
+Базовая линия разработки — `main`. [Источники изменений](MAIN_INTEGRATION.md)
+и [условия выпуска](INTEGRATION_ACCEPTANCE.md) учитываются отдельно.
+Решения владельца [Q-01–Q-15](OWNER_DECISIONS.md) задают цель продукта.
+Приоритеты остаются прежними — точность анализа, производительность на 20 000
+заметок, интерфейс, локальный ИИ, синхронизация, Markdown.
 
-## Актуальный порядок исполнения — 04.12.2026
+| Направление | Доступно в исходниках | Для завершения |
+|---|---|---|
+| 01–16. Ядро и Android | Импорт, индекс, объяснимый вывод, журнал, фоновые задания и сверка индекса | Проверить жизненный цикл, доступ к файлам и два предупреждения SQLite на актуальной сборке |
+| 17. Решения | Правки, отзыв, разделение, объединение, подтверждаемые пакеты с политикой | Дальнейшие права автоматизации, понятные причины отказа, ручная приёмка |
+| 18. Источники | Сущности и псевдонимы, версии, время, происхождение и спорные трактовки | Проверка сложных случаев между заметками, точности и обратимости |
+| 19–20. Поиск и масштаб | FTS4, LSH, RRF, контроль цитат, диагностика 20k | Сопоставимые замеры качества и расхода ресурсов на телефоне |
+| 21. Данные | Область блокнота, локальные ежедневные копии, восстановление v2, ручной обмен | Переносимость БД и секретов, внешнее хранение, конфликты и испытания на двух устройствах |
+| 22. Интерфейс | Четыре раздела DPKS, редактор, проверка решений, книги и модели | TalkBack, 200% шрифт, клавиатура, поворот, возврат из фона |
+| M0–M8 | Менеджер, E5, экспериментальные M4/M5, обучение M6, измерения M7 | Эталонные оценки, реальная нагрузка и функциональная приёмка M8 |
+| B-003/004 | Чтение, ссылки, самопроверка и ручной обмен с DPLearn | OCR, интеллектуальный разбор, расширенный обмен по отдельному решению |
+| 23. Выпуск | CI, инвентаризация зависимостей и проверка APK | Закрыть P0, проверку обновления и лицензий, принять решение о GitHub Releases и RuStore |
 
-**[EXECUTION_ROADMAP.md](EXECUTION_ROADMAP.md)** — обязательная для следующих
-итераций инженерная очередь и критерии переключения между направлениями.
-Она уточняет **порядок**, не отменяет требования, задачи, существующие
-стоп-условия релиза или решения владельца. Исторические планы и результаты
-ниже остаются источниками подробных контрактов.
+Текущий порядок работ указан в [EXECUTION_ROADMAP](EXECUTION_ROADMAP.md).
+[Реестр](TECHNICAL_DEBT.md) сохраняет критерии закрытия, [BACKLOG](BACKLOG.md)
+и [IDEAS](IDEAS.md) — отложенные инициативы.
 
-На HEAD `bbbb9cc` PR #318 обе обычные проверки зелёные. Дальнейшие
-итерации усиления миграции переводятся в очередь приёмки/возврата по
-конкретному дефекту; следующий рабочий блок — пользовательский жизненный
-цикл политик и пакетных решений (Stage 17 / POLICY-34), затем другие
-направления по новой очереди. Не считать P0 release gate выполненным
-на основании CI. Не сливать main и не публиковать релиз автоматически.
+## Исторические результаты и проектные обоснования
+
+<details><summary>Предыдущие планы и протоколы до объединения. Статусы PR и очередность относятся к датам записей.</summary>
 
 **Физический QA PreRelease #37, 01.12.2026 (Stage 19):** владелец
 предоставил обезличенный полный результат Android 15:
@@ -1024,7 +1021,7 @@ SHA-256 исходной загрузки на телефоне отличалс
 пропусками. Подробнее — `QA-03/04/44/45`, `SQLITE-46` в реестре долгов.
 
 Поштучные описания уже выполненных этапов и их ограничений находятся в
-[Android integration roadmap (интеграционная ветка)](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/knowledge-android/docs/ANDROID_ROADMAP.md).
+[Android integration roadmap (интеграционная ветка)](ANDROID_ROADMAP.md).
 Исторические формулировки в нём относятся к состоянию соответствующего этапа;
 поздние этапы могли закрыть часть ранних ограничений. **Именно этот документ и
 реестр долгов определяют актуальный план после Stage 16.**
@@ -1356,3 +1353,6 @@ rm -rf "$out"
 **UI-41 / UX redesign — audit and first consolidation slice (03.12):** owner requests deep redesign with fewer screens/buttons, consistent palette and retirement of obsolete UI without functional loss. [UI_REDESIGN_AUDIT.md](UI_REDESIGN_AUDIT.md) inventories hub/editor/decisions/books/models/private/settings/migration/updates and legacy entry points; four stable top-level destinations, phased functional route map and device acceptance. First implementation replaces five Decisions buttons with one review-tools menu; unifies Library ask routes and moves semantic search from Processes; editor header 9→4, removes duplicate dock toggle and inherited edit/preview controls only in DPKS, retains distinct forced-empty save in overflow. Hub XML 32→26 buttons, editor 12→7. Shared Material3 day/night color roles, distinct nav icons, route/contrast/budget regressions. Fix previous 46460f7 Python failure (697 tests, 1 protocol static coverage failure) by explicitly validating delegated registry response at bridge boundary; Android 47091851079 SUCCESS. Prior failed Python 47091851023. No disabled test, capability deletion, release or added workflow. New CI pending; device visual/lock/TalkBack QA and remaining redesign slices open. POLICY-34 Android batch application continues after UI routing consolidation.
 
 **UI redesign slice 2 — process/settings ownership:** move audit and diagnostics to Processes (existing task progress and cancel retained); put three automation preferences in Settings, keep manual background check and status in Processes. Remove redundant active decision shortcut in Settings (active filter retained). Consolidate three journal operations into one menu with unchanged handlers and warnings. Hub 26→23 XML buttons, Settings 9→4; no data/preference changes. Added route/ownership regression tests. Previous 19c1406 Python 47094282826 / Android 47094282913 SUCCESS. New CI pending; next books reader and model manager, then common review and legacy retirement. No release or extra workflow.
+
+
+</details>

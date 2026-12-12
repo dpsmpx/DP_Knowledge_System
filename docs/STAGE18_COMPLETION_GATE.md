@@ -1,5 +1,7 @@
 # Stage 18 — acceptance and completeness gate
 
+The integrated review flow includes search before pagination, current source checks on both sides of undated comparisons and read-only history. [Physical acceptance](ANDROID_DEVICE_QA_STAGE18.md) remains open.
+
 Stage 18 refines **unapproved cross-note interpretations**. It is not an
 automatic fact resolver. A successful check means the index describes a
 reviewable candidate accurately, not that the original assertion is true.

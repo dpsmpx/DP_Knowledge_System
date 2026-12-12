@@ -1,11 +1,11 @@
-# M6 — temporary manual relevance training
+# M6 — manual relevance training, encrypted history and preview
 
 Library → query tools → Personal relevance training. Unlocked shared
 Markdown only. Explicit session consent; enter queries, review at most
 12 exact byte-verified indexed excerpts per query, mark relevant /
 not relevant / skip. The label describes the shown excerpt, not a fact
 or full document. Verify current source before adding a label.
-No journal, API, automatic background work, persistence or private
+No journal, API, automatic background work, default persistence or private
 encrypted notebook access. Closing the review or leaving the activity
 invalidates the session; Java memory is not cryptographically scrubbed.
 
@@ -34,13 +34,11 @@ not a sealed external test set.
 ## Remaining gates
 Physical Android UI/source-change/root-change/lock/cancel tests NOT RUN.
 Ordinary CI validates Java and static contracts, not actual user labels.
-Need persistent encrypted/portable training data design, explicit
-versioned train/evaluate/apply/rollback, actual FTS/hybrid baseline,
-more diverse labels, model import/feature identity, and larger grouped
-holdout; no automatic enable, journal writes or decision acceptance.
-M6 remains partial.
+Remaining work includes portable training data, provider application and
+rollback, diverse labels and larger independent holdouts. See [M7](MODEL_M7_COMPARATIVE.md)
+for the separate synthetic comparison.
 
-## Follow-up: opt-in encrypted checkpoint
+## Legacy single-checkpoint format (read compatibility)
 The session-only mode remains the default. Three explicit actions save,
 load or delete a single checkpoint per selected canonical shared vault.
 Save replaces the previous checkpoint; load replaces session labels/model
@@ -54,8 +52,7 @@ No automatic backup or portability; uninstall/key loss can make it
 unrecoverable. Restored labels are historical snapshots, not fresh
 source verification. No guarantee of physical secure erasure or
 anti-rollback against privileged filesystem access. The model may be
-compared independently but cannot be applied to search. Multi-version
-history, portable migration, rollback/application and real device
+compared independently but cannot be applied to search. Portable migration, rollback/application and real device
 keystore/restart/lock tests remain open. No automatic training.
 
 ## Follow-up: version history and evaluated preview

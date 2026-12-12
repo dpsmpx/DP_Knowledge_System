@@ -1,8 +1,8 @@
 # MODEL-M0/M1/M2 — первый Android-срез, не inference
 
-**Ветка:** Stage 18/19 Android integration. **Статус:** реализация файлового
+История первых изменений. Текущие роли и ограничения приведены в [M0–M8](LOCAL_AI_MODELS_PLAN.md). **Статус:** реализация файлового
 хранилища, SAF-импорта и ручной HTTPS-загрузки; Android/JVM CI и
-физический QA должны подтверждаться для каждого PR. [Полный утверждённый план](https://github.com/dpsmpx/DP_Knowledge_System/blob/main/docs/LOCAL_AI_MODELS_PLAN.md)
+физический QA должны подтверждаться для каждого PR. [Полный утверждённый план](LOCAL_AI_MODELS_PLAN.md)
 остаётся источником требований, включая MODEL-M3–M8.
 
 ## Реализовано в этом срезе

@@ -1,6 +1,6 @@
 # Android UI/UX Stage 22 — workspace, editor chrome and decision previews
 
-Status: **thirteen slices integrated; slices 14–20 in PR #72, final CI/release in progress**. The owner confirmed ordinary decision
+The integrated interface includes #72, the redesign in #300–317 and the scoped routes in #318. [Physical acceptance](ANDROID_DEVICE_QA_STAGE22.md) remains open. The owner confirmed ordinary decision
 review in Preview #14 and reported two observations in Preview #15:
 formalization of a selected fragment returned `unsupported punctuation`;
 the editor/saved-file mismatch guard fired on an unsaved edit. These are

@@ -1,5 +1,7 @@
 # Stage 22 completion gate — DPKS Android UI/UX
 
+The integrated client combines the editor and review work through #317 with per-notebook routing in #318. Verify all four destinations and their return paths with [the owner checklist](ANDROID_DEVICE_QA_STAGE22.md). The five-tab Compose prototype is outside this gate.
+
 This checklist is an engineering gate, **not** a device-acceptance certificate.
 No original Markdown, private vault, journal contents or signing credentials
 may be used as a public fixture. The editor may reuse proven Markor editing

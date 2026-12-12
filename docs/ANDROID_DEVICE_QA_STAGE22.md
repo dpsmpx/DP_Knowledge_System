@@ -1,5 +1,7 @@
 # Stage 22 — one consolidated Android acceptance (owner-facing)
 
+Exercise the integrated `com.dpsmpx.dpks` client. Check the separate privacy and data routes, shared editor, model details, book position, backup and peer review during app lock and rotation. Use [the R8 checklist](INTEGRATION_ACCEPTANCE.md). The standalone Compose prototype has different navigation.
+
 **Status: OPEN until the signed final APK is actually tried on a phone.**
 No interim installation was required for slices 14–20. Check this list once
 on disposable, backed-up Markdown notes and a separate throwaway journal.

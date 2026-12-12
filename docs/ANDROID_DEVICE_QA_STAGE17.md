@@ -1,5 +1,7 @@
 # Stage 17: Android device QA — human decision lifecycle slices
 
+Include the [registered policy route](REVIEW_POLICY.md). Preview a valid batch, revoke the grant before confirmation, and verify that no subset is committed. Repeat with a fresh grant and verify a single journal event. Switch A → B → A before approval and check that the old dialog cannot write.
+
 This is a **partial Stage 17 implementation**. One-record retraction and
 revision, one-to-two split, two-to-one merge and bounded human batch acceptance
 exist. Strict automated policies and broader multi-role batch approval are **not** complete.

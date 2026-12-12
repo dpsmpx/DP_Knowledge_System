@@ -7,9 +7,14 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class IntegrationReadmeContract(unittest.TestCase):
-    def test_status_identifies_current_candidate_and_device_gate(self):
+    def test_status_identifies_main_integration_and_device_gate(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("Draft PR #299", readme)
+        self.assertIn("`main` объединяет Python, CLI и Android-клиент", readme)
+        for pr in (299, 318, 74):
+            self.assertIn(f"https://github.com/dpsmpx/DP_Knowledge_System/pull/{pr})", readme)
+        self.assertNotIn("Draft PR #299", readme)
+        self.assertIn("docs/DATA_RECOVERY.md", readme)
+        self.assertIn("Стабильный выпуск остаётся отдельной задачей", readme)
         self.assertIn("integration/stack-candidate-20261129", readme)
         self.assertIn("не означает завершение проверки на физическом Android-устройстве", readme)
         self.assertNotIn("Состояние разработки и дальнейшие планы (18.11.2026)", readme)

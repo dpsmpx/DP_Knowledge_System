@@ -1,11 +1,11 @@
-# Политика CI DPKS (01.12.2026)
+# Политика CI DPKS (12.12.2026)
 
 Цель — не запускать несколько тяжёлых проверок одного и того же PR без необходимости. Это не отменяет полную приёмку точного SHA перед выпуском.
 
 | Workflow | Автоматический запуск | Что экономим |
 |---|---|---|
 | `Python tests` | PR: одна версия Python 3.11; push только в `main` или ручной dispatch: 3.11/3.12/3.13 | Не запускать одновременно push+PR и не расходовать три runner на каждый промежуточный PR-коммит |
-| `Android knowledge integration checks` | PR при изменении Android-исходников/сборки, `ksys`, схем или APK privacy gate; ручной dispatch | Не собирать Android из-за правки README/документации; удалён дублирующий `python-core` |
+| `Android knowledge integration checks` | PR по путям из [workflow](../.github/workflows/android-knowledge-ci.yml), push в `feature/knowledge-android*`, ручной запуск | Не собирать Android из-за правки README/документации; удалён дублирующий `python-core` |
 | `Android ONNX isolated-worker emulator QA` | **Только ручной `workflow_dispatch`** на выбранной ветке/точном SHA-кандидате | Не запускать последовательную матрицу из трёх эмуляторов после каждого коммита большого Draft PR |
 
 Python и Android build отменяют **устаревшие запуски одного PR** при новом коммите, но не отменяют запуски `main`. ONNX-эмулятор не реагирует на PR-коммиты; при повторном ручном запуске на той же ветке старый прогон отменяется. Чтобы не производить очереди, объединять логически законченные изменения в **один коммит** (через Git tree/commit при записи из коннектора), после локальных Python/статических тестов. Публикация Release, слияние или проверки на устройстве этим не разрешаются.
@@ -24,9 +24,14 @@ Python и Android build отменяют **устаревшие запуски �
 
 **Подтверждение кэша 03.12:** Android CI 47071323189 (HEAD `063453b`) SUCCESS; журнал job 144131196123 подтверждает cache hit и успешное восстановление Gradle Wrapper и Gradle cache. Все этапы JVM/build/APK/privacy/package ID/native ABI выполнены успешно. Это не гарантирует доступность зависимостей при изменении ключа или cache miss.
 
-**05.12.2026:** Experimental llama.cpp build is manual, separately
-packaged only with `-PdpksLocalGeneration=true`; no automatic workflow or
-dependency download. Ordinary PR CI stays one Python/Android pair and
-does not compile the optional native adapter. The ordinary 44-library
-APK inventory is not relaxed. Native candidate needs separate exact
-APK, dependency/license/ABI and device acceptance before promotion.
+## Нативная сборка и выпуск
+
+В Android CI дополнительная проверка llama.cpp включается вручную параметром
+`experimental_llama` или на PR при изменении относительно первого родителя
+HEAD в каталоге llama, скриптах сборки/проверки адаптера или `app/build.gradle`.
+Сначала проверяется обычный APK. Отдельная ARM64-сборка содержит адаптер
+без весов. Ни один из этих шагов не публикует релиз.
+
+Push в main запускает матрицу Python. Для DPKS [подписание](GITHUB_RELEASE_UPDATES.md)
+ограничено отдельным списком веток. Для исходного Markor существует самостоятельный
+workflow, который реагирует на изменение своего файла в main.

@@ -1,5 +1,7 @@
 # Release gate: signed DPKS APK install and cold launch
 
+Refer to [the current signing allowlist](GITHUB_RELEASE_UPDATES.md). The main branch merge runs Python CI. The signed installation test requires a separate authorized signing run. The two debug artifacts from #318 are outside this gate.
+
 Status: **automated signed-emulator gate PASS on 2026-11-24, Preview #31**. The gate is
 tested on a clean Android API 35 x86_64 image, not an owner's phone.
 

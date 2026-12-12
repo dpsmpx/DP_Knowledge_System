@@ -33,8 +33,8 @@ model load time; corpus hash includes every exact prompt and grade.
 Any decreased aggregate metric produces an explicit warning. A match
 or improvement on this tiny corpus is not approval for production.
 
-## Acceptance — NOT RUN
-- Compile the exact pinned native adapter. Inspect the two weight
+## Remaining hardware and reference checks
+- Inspect the two weight
   conversions for correct causal vocabulary or rank output; compare against
   original Qwen reference yes/no logits and desktop same-GGUF scores.
 - Test both variants on ARM64, verify timings, isolation and cancellation,
@@ -79,8 +79,7 @@ Different weight hashes are refused (original HF versus GGUF quality
 needs separate quantization-aware validation). A synthetic fixture
 match is not production acceptance. Reference report creation from
 desktop inference and actual Android measurements remain pending.
-Native compile succeeded in 47574556532, experimental APK packaging
-failed; corrected in the next candidate, not yet verified.
+After a packaging failure in 47574556532, [run 47577780123](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47577780123) verified both debug APKs at `35c766d6`.
 
 ## M7 same-corpus comparison
 The 16-pair parity fixture remains unchanged. Separate numeric-only

@@ -1,5 +1,7 @@
 # INFERENCE — логический вывод, TMS, время, SMT
 
+См. [тесты вывода](../tests/test_inference.py) и [трассировку](PROVENANCE.md). Сортировка выдержек M5/M6 меняет порядок рассмотрения источников и не добавляет посылок в формальный вывод.
+
 Код: `ksys/inference/engine.py`, `ksys/store/kb.py`, `ksys/temporal/allen.py`, `ksys/query/smt.py`.
 
 ## 1. Модель

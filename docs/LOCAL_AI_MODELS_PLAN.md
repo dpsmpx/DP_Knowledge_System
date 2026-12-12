@@ -1,5 +1,21 @@
 # DPKS — четыре необязательных класса локальных моделей и их проверка
 
+## Что можно проверить в текущей версии
+
+| Этап | Реализация | Остаётся проверить |
+|---|---|---|
+| M0–M2 | Согласие на сеть, импорт, каталог, манифесты, оценка веса, микротесты | Устройство, потеря доступа, ошибки загрузки и отмены, полный жизненный цикл по каждой роли |
+| [M3](MODEL_M3_E5_TENSOR_CONTRACT.md) | Локальный E5 в изолированном ONNX CPU-процессе, индекс и тест качества | Реальные варианты весов, сравнительные замеры и устойчивость |
+| [M4](MODEL_M4_EXPERIMENTAL.md) и [M5](MODEL_M5_EXPERIMENTAL.md) | Отдельный debug ARM64 с llama.cpp, фиксированные задания генерации и оценки | Запуск с весами Qwen3, эталонные оценки, память, отмена и качество ссылок |
+| [M6](MODEL_M6_SESSION.md) | Ручные метки, логистическая модель, три локальные версии, разовый предпросмотр | Работа с Keystore на телефоне, переносимость и применение в обычном поиске |
+| [M7](MODEL_M7_COMPARATIVE.md) | 24 заметки и 14 вопросов. FTS12/M5/M6 получают общих кандидатов. E5/RRF измеряются отдельно | Повторные замеры, более крупные корпуса, реальные веса и сопоставимость нагрузок |
+| M8 | [Подготовлены проверки](INTEGRATION_ACCEPTANCE.md) | Физический прогон, работа полностью без моделей, переключение, ресурсы, лицензии и приватность |
+
+Ни один эксперимент не меняет обычное ранжирование без согласия.
+Описания ранних этапов ниже показывают развитие контрактов по датам.
+
+## Целевые требования
+
 **Решение владельца:** 24.11.2026. **Статус:** утверждённые требования и
 проверяемая программа реализации, **не готовый функционал APK**. Этот план
 дополняет [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md),
@@ -66,14 +82,14 @@ redirect и длины HTTP-ответа. [PR #134](https://github.com/dpsmpx/DP
 Без эталонного хеша неполная загрузка по-прежнему не сохраняется для
 продолжения. Это не докачка многокомпонентных комплектов и не
 автоматическая авторизация в gated-репозиториях. Подробности —
-[`MODEL_M1_DOWNLOAD_RESUME.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M1_DOWNLOAD_RESUME.md).
+[`MODEL_M1_DOWNLOAD_RESUME.md`](MODEL_M1_DOWNLOAD_RESUME.md).
 **Следующий частичный MODEL-M1:**
 [PR #143](https://github.com/dpsmpx/DP_Knowledge_System/pull/143)
 ввёл диагностический `KnowledgeModelPackageContract` v1, который
 для каждой роли показывает недостающие tokenizer/config, шаблоны,
 контракт признаков, ревизию, лицензию и Android backend; все веса
 остаются `runnable=false`. Подробности —
-[`MODEL_M1_PACKAGE_CONTRACT.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M1_PACKAGE_CONTRACT.md).
+[`MODEL_M1_PACKAGE_CONTRACT.md`](MODEL_M1_PACKAGE_CONTRACT.md).
 [PR #145](https://github.com/dpsmpx/DP_Knowledge_System/pull/145)
 добавил **ручной импорт комплекта сопутствующих файлов** по
 `dpks-model-package.json` с ограниченным и строгим JSON-контрактом,
@@ -82,7 +98,7 @@ redirect и длины HTTP-ответа. [PR #134](https://github.com/dpsmpx/DP
 несовпадении и явным удалением. Это **не** готовый runtime и не
 автоматическая установка tokenizer: пользователь выбирает все
 компоненты сам. Описание формата —
-[`MODEL_M1_PACKAGE_MANIFEST.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M1_PACKAGE_MANIFEST.md).
+[`MODEL_M1_PACKAGE_MANIFEST.md`](MODEL_M1_PACKAGE_MANIFEST.md).
 [PR #147](https://github.com/dpsmpx/DP_Knowledge_System/pull/147)
 добавил **отдельную ручную повторную проверку SHA-256 всего комплекта**:
 веса и сопутствующие файлы читаются заново в отменяемом worker, поэтому
@@ -534,7 +550,7 @@ PC/Tailscale/cloud-подключений на Android. Проверки Android
 не заменяют тестов фактического трафика, доступности диалога и
 отмены на телефоне. MODEL-M0 **остаётся незакрытым** до аппаратного QA
 PC/LAN/Tailscale/cloud/offline-отказов; подробности — в
-[`MODEL_M0_NETWORK_CONSENT.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M0_NETWORK_CONSENT.md).
+[`MODEL_M0_NETWORK_CONSENT.md`](MODEL_M0_NETWORK_CONSENT.md).
 Не реализованы криптографическая проверка происхождения ревизий,
 автоматическая поставка полных комплектов и gated-авторизация,
 возобновление загрузок без эталонного хеша, валидация model/tokenizer/engine,
@@ -733,7 +749,7 @@ off-device контекст и отказ каждого типа провайд
 с `M2–M4`, а не задним числом. `M5` разрешить только после измеренного
 эффекта на top-K; `M6` не запускать до проверенного сбора ручных меток.
 
-**Ни один из M0–M8 не считается выполненным по этому документу.**
+Полная продуктовая приёмка M0–M8 остаётся открытой. Код и ограничения перечислены в начале документа.
 Автоматический CI, synthetic benchmark и аппаратное пользовательское QA —
 разные уровни доказательств, каждый указывается в PR отдельно.
 

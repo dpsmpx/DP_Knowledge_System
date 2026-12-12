@@ -1,5 +1,7 @@
 # Stage 22 — DPKS editor intelligence acceptance debt (QA-59)
 
+Verify that journal records, unapproved candidate links and indexed evidence appear in separate lists. Switch folders during refresh and confirm no old results or approval actions survive. Repeat with TalkBack, 200% font and the soft keyboard. See [consolidated checks](ANDROID_DEVICE_QA_STAGE22.md).
+
 Status: **OPEN**. This fourth slice has automated *synthetic* contract
 checks, not physical-device signoff. It does **not** replace the Markor
 editing engine or implement full independent Markdown rendering.

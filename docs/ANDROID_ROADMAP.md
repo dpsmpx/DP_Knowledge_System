@@ -1,9 +1,10 @@
 # DP Knowledge System — Android integration roadmap
 
-Status: in progress. Each numbered stage is a reviewable PR against the
-long-lived integration branch `feature/knowledge-android`. A stage is merged
-into that branch only after CI and review. `main` retains the released Markor
-snapshot until the integrated application is ready.
+The integrated app now lives in `third_party/markor` on `main`.
+Use [the current roadmap](EXECUTION_ROADMAP.md) for scheduling and
+[the acceptance matrix](INTEGRATION_ACCEPTANCE.md) for release decisions.
+The numbered entries record the original rollout via #7 and related PRs.
+The standalone [Compose project](../android/README.md) is a prototype.
 
 ## Non-negotiable contracts
 
@@ -62,7 +63,7 @@ split into separate reviewable PRs rather than bypassing a review gate.
 Stage 15's embedded synthetic checks passed on Android 15 (20k index built in
 6.218 s), but SQLite read-only integrity warnings, provider consent, manual
 process/lifecycle and backup checks remain explicitly open in the
-[`main` technical-debt register](https://github.com/dpsmpx/DP_Knowledge_System/blob/main/docs/TECHNICAL_DEBT.md).
+[`main` technical-debt register](TECHNICAL_DEBT.md).
 The product roadmap after 15 is defined in `main/docs/DEVELOPMENT_PLAN.md`;
 Stage 16 is not approval to merge the draft integration PR into `main`.
 
@@ -1097,10 +1098,8 @@ testing:** device results and tuning remain the Stage 15 acceptance gate.
 tests the Python core and Android build, builds `flavorAtestRelease` with
 the separate `com.dpsmpx.dpks` Android application ID, signs only after receiving
 repository signing secrets, verifies with `apksigner`, and attaches the
-APK plus its SHA-256 to a GitHub *prerelease*. The workflow is restricted to
-the `feature/knowledge-android` integration ref and is triggered once when
-introduced there; later runs are manually dispatched on that ref. No
-keystore or credentials are committed and no notes are bundled.
+APK plus its SHA-256 to a GitHub *prerelease*. The [signing workflow](GITHUB_RELEASE_UPDATES.md) uses an explicit branch
+allowlist. No credentials or personal notes belong in the repository.
 
 **Limits:** OS battery restrictions and OEM policy can delay background work.
 `dataSync` foreground service behavior and permission dialogs require
@@ -1108,12 +1107,8 @@ physical-device QA. Periodic checks are not real-time file watchers and
 do not run semantic re-embedding automatically. The proof-of-concept release
 must remain a prerelease until device tests and a data-safety review pass.
 
-## Integration branch and PR process
+## Development after integration
 
-1. Maintain `feature/knowledge-android` as the continuous integration line.
-2. Branch one numbered milestone from its current verified tip.
-3. Run its Python and Android checks and open a PR **targeting the integration branch**.
-4. Merge the PR after checks, then branch the next stage from the updated
-   integration branch. Do not overlap milestones or silently push feature code
-   to `main`.
-5. Open a separate final PR from integration to `main` only after release QA.
+Start from current main, keep changes focused and run [the applicable tests](TESTING.md).
+Review the exact PR head and the base branch before merging. Record device results
+against the artifact that was exercised. A source merge does not publish an APK.

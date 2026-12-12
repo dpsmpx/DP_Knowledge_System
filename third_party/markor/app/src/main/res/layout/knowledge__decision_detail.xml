@@ -32,7 +32,7 @@
                 android:accessibilityLiveRegion="polite"
                 android:text="@string/knowledge_decisions_loading"
                 android:textColor="?attr/colorPrimary" />
-    
+
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Material3.CardView.Outlined"
                 android:layout_width="match_parent"
@@ -70,7 +70,7 @@
                         android:text="@string/knowledge_decision_open_source" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-    
+
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Material3.CardView.Outlined"
                 android:layout_width="match_parent"
@@ -95,7 +95,7 @@
                         android:textIsSelectable="true" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-    
+
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Material3.CardView.Outlined"
                 android:layout_width="match_parent"
@@ -120,7 +120,7 @@
                         android:textIsSelectable="true" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
-    
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/knowledge_decision_evidence_toggle"
                 style="@style/Widget.Material3.Button.OutlinedButton"
@@ -130,14 +130,14 @@
                 android:minHeight="48dp"
                 android:enabled="false"
                 android:text="@string/knowledge_decision_evidence_show" />
-    
+
             <LinearLayout
                 android:id="@+id/knowledge_decision_evidence_panel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone">
-    
+
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Outlined"
                     android:layout_width="match_parent"
@@ -161,7 +161,7 @@
                             android:textIsSelectable="true" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
-        
+
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Outlined"
                     android:layout_width="match_parent"
@@ -186,7 +186,7 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
-    
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/knowledge_decision_history_toggle"
                 style="@style/Widget.Material3.Button.OutlinedButton"
@@ -196,14 +196,14 @@
                 android:minHeight="48dp"
                 android:enabled="false"
                 android:text="@string/knowledge_decision_history_show" />
-    
+
             <LinearLayout
                 android:id="@+id/knowledge_decision_history_panel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
                 android:visibility="gone">
-    
+
                 <com.google.android.material.card.MaterialCardView
                     style="@style/Widget.Material3.CardView.Outlined"
                     android:layout_width="match_parent"

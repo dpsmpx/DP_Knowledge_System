@@ -22,7 +22,7 @@ JNI adapter and copies the upstream MIT license and revision to the optional
 assets. It does not publish an APK. Do not pass the resulting APK through
 the ordinary release process: it has a new native component and requires
 a separate ABI, dependency, notice, size, security and device audit.
-Native compilation has not been performed in this connector-only session.
+ARM64 compilation and packaging succeeded for `35c766d6` in [Android CI](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47577780123).
 
 ## User scenario and limits
 Model manager → installed eligible GGUF → package actions → experimental
@@ -41,7 +41,7 @@ to cloud. Cancel/background/death exits the isolated process. Report load,
 first generated token, generation time and citation syntax plus a narrow
 expected-string check; no factuality or prompt-injection guarantee.
 
-## Acceptance matrix — NOT RUN
+## Device acceptance matrix — NOT RUN
 - Compile pinned NDK adapter and verify exact artifact SHA, dependencies,
   native ABI, ELF and 16 KiB page alignment, MIT notices and APK size.
 - Ordinary no-model/no-network candidate still runs with backend disabled.
@@ -89,5 +89,4 @@ entirely when the experimental flag is on (release remains available
 with flag off). The NDK strips before auditing; AGP preserves the
 verified adapter bytes. APK verification compares exact digest and
 reports missing/extra library names. Ordinary APK additionally rejects
-experimental notices and adapter. The next CI must confirm packaging;
-device/weight execution remains NOT RUN.
+experimental notices and adapter. Packaging was confirmed in run 47577780123. Execution with weights on a phone remains open.

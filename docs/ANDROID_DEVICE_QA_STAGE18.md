@@ -1,5 +1,7 @@
 # Stage 18 — manual dated-source UI acceptance (synthetic notes)
 
+Include cross-note source review from both sides of an undated comparison. Change one synthetic source after preview. Verify stale evidence cannot be approved and historical rows remain inspectable. See [Stage 18 criteria](STAGE18_COMPLETION_GATE.md).
+
 This is a reproducible **physical touch/UI** scenario for signed preview #28
 or later, not a substitute for the separate quick Device QA report. The two
 sentences below are fictional and are not assertions about a real person.

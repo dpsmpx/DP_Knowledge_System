@@ -1,5 +1,7 @@
 # Stage 14 Android endurance validation (manual)
 
+Repeat this plan on the integrated build after a fresh install and an update. Check that index refresh and [daily backup](DATA_RECOVERY.md) remain separate jobs. Change folders, revoke access and reboot. Record scheduling delays and verify that no worker writes to a different notebook.
+
 This is a **test plan**, not a report of results from a real device. It uses
 only synthetic Markdown notes. Never use a personal Obsidian vault for these
 stress tests and never attach private notes, paths or logs to public issues.

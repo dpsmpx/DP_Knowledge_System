@@ -1,5 +1,7 @@
 # IMPORT — компилятор Obsidian vault без потерь
 
+Здесь разобран импорт ядра. Для Android различайте [общие и приватные заметки](NOTES_STORAGE_SECURITY.md), [извлечение книг](BOOK_LIBRARY.md) и [восстановление](APP_MIGRATION.md). Инварианты исходных байтов проверяются в [test_source.py](../tests/test_source.py).
+
 Код: `ksys/source/` (модель, разбор Markdown, покрытие), `ksys/importer/` (обход, классификация, языковой анализатор, манифест), `ksys/language/segment.py`, `ksys/language/cues.py`.
 
 ## 1. Конвейер

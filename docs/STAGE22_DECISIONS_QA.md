@@ -1,5 +1,7 @@
 # Stage 22 — Decisions workspace acceptance debt (QA-54)
 
+Include policy-based batches and grouped review of incoming peer events. Check the selected notebook, stale source refusal, explicit confirmation and journal history on the same APK. See [manual policy checks](ANDROID_DEVICE_QA_STAGE17.md).
+
 Status: **OPEN** until CI and physical-device checks are attached to the PR.
 These are new capabilities, not proof of an accepted Android release.
 

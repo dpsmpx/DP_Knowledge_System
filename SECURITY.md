@@ -1,6 +1,17 @@
 # Publication and privacy boundary
 
-This repository contains the reusable knowledge-system engine, technical documentation, synthetic fixtures, and a Markor-based Android fork in `third_party/markor/`, with original authorship and upstream licenses preserved. The Android integration candidate is not an accepted production release. No branch or release may contain a personal vault, credentials, account identifiers, imported fragments, generated reports, journals, model memories, or full historical Git objects from private sources.
+## Android storage and distribution
+
+The integrated client is `com.dpsmpx.dpks`. The independent Compose prototype
+has a separate ID and no access to the integrated app's private storage.
+[Migration ZIP files](docs/DATA_RECOVERY.md) may contain plaintext sources
+and journal entries even when the manifest and preferences are protected.
+Do not publish those files, device grants, peer invitations or personal benchmarks.
+App lock protects entry to DPKS. Other apps with folder access can still
+read shared Markdown. Verify the source revision, APK digest and certificate
+before any update. A debug artifact is for isolated QA only.
+
+This repository contains the reusable knowledge-system engine, technical documentation, synthetic fixtures, and a Markor-based Android fork in `third_party/markor/`, with original authorship and upstream licenses preserved. Production acceptance is tracked in [the integration checklist](docs/INTEGRATION_ACCEPTANCE.md). No branch or release may contain a personal vault, credentials, account identifiers, imported fragments, generated reports, journals, model memories, or full historical Git objects from private sources.
 
 ## Rules for contributions
 
