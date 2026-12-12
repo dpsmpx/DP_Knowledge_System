@@ -45,7 +45,7 @@ final class KnowledgePortableSettingsLabels {
             if (key.startsWith("pref_key__basic_color_scheme__")) {
                 return String.format(Locale.ROOT, "#%08X", number);
             }
-            if ("pref_key__view_font_size".equals(key) && number == -1) {
+            if ("pref_key__view_font_size".equals(key) && number < 2) {
                 return context.getString(R.string.knowledge_restore_value_same_editor);
             }
             if ("pref_key__editor_line_spacing".equals(key)) {
