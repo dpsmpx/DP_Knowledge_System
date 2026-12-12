@@ -15,6 +15,8 @@ class IsolatedOnnxInstrumentationContract(unittest.TestCase):
         self.assertIn("cancel-in-progress: true", action)
         self.assertIn("reactivecircus/android-emulator-runner@v2", action)
         self.assertIn("api: 35", action)
+        self.assertIn("cache: gradle", action)
+        self.assertIn('sdkmanager "platforms;android-35" "build-tools;35.0.0"', action)
         self.assertIn("api: 28", action)
         self.assertIn("api: 27", action)
         self.assertNotIn("api: 24", action)

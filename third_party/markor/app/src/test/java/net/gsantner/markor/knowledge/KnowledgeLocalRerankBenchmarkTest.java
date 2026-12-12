@@ -28,7 +28,8 @@ public class KnowledgeLocalRerankBenchmarkTest {
         assertTrue(prompt.contains("<Query>: How can I restore"));
         assertTrue(prompt.contains("<Document>: Deleted files"));
         assertTrue(prompt.endsWith("</think>\n\n"));
-        assertTrue(KnowledgeLocalRerankBenchmark.corpusSha256().matches("[0-9a-f]{64}"));
+        assertEquals("5204fd201f04b5991392359e56f257e76f9b38c1d2f297019d8221afc2e26c8e",
+                KnowledgeLocalRerankBenchmark.corpusSha256());
     }
 
     @Test public void gradedMetricsAndTies() {

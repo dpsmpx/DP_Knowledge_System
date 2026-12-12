@@ -77,8 +77,8 @@ sigmoid; rank probabilities already share this scale. Report maximum/
 mean error and order disagreements outside the tolerance tie region.
 Different weight hashes are refused (original HF versus GGUF quality
 needs separate quantization-aware validation). A synthetic fixture
-match is not production acceptance. Reference report creation from
-desktop inference and actual Android measurements remain pending.
+match is not production acceptance. Desktop report generation is available below. Paired measurements with real
+weights on both systems remain pending.
 After a packaging failure in 47574556532, [run 47577780123](https://github.com/dpsmpx/DP_Knowledge_System/actions/runs/47577780123) verified both debug APKs at `35c766d6`.
 
 ## M7 same-corpus comparison
@@ -88,3 +88,52 @@ M7 request evaluates actual FTS12 shortlist on the fixed 24-note/
 up to 168 pairs, separate 900s worker deadline. Fixed source text
 reconstructed inside worker. See MODEL_M7_COMPARATIVE.md. No personal
 data, production search or automatic acceptance; physical test pending.
+
+## Desktop CPU reference for the same GGUF
+
+The offline Linux utility in [scripts/m5_reference](../scripts/m5_reference/)
+scores the same 16 bilingual pairs as Android. It accepts no prompt, folder of
+notes, remote model ID or URL. Use a local copy of one of the two exact
+reranker GGUFs in the Android catalog. Generation weights are incompatible.
+No model is downloaded or bundled. Check the model license before use.
+
+Build outside the source tree with a C++17 compiler, CMake 3.22+, Git and
+OpenSSL development headers. Use a clean local llama.cpp checkout at
+`d3146f2b56c2db4711ac8391871c9e529d1946d7`. Reconfigure in a fresh build
+directory when changing the checkout. The build pins the same revision as
+the experimental Android adapter.
+
+```bash
+cmake -S scripts/m5_reference -B /tmp/dpks-m5-build \
+  -DLLAMA_SOURCE=/path/to/llama.cpp -DCMAKE_BUILD_TYPE=Release
+cmake --build /tmp/dpks-m5-build --target dpks-m5-reference --parallel 2
+/tmp/dpks-m5-build/dpks-m5-reference --fixture
+```
+
+The last command checks the corpus identity without opening weights. Its
+first line must report SHA-256
+`5204fd201f04b5991392359e56f257e76f9b38c1d2f297019d8221afc2e26c8e`.
+The other lines identify each prompt and grade. These lines contain no scores.
+The Android JVM test independently calculates and checks the same digest.
+
+Save the Android M5 parity export outside the repository. Run the following in
+a private scratch directory with enough free space for one copy of the model.
+Use the actual file, not a symlink. The reference checks the size and SHA-256
+while copying to an anonymous temporary file and loads that snapshot only.
+The 180 s scoring budget starts after the copy. A model mismatch, ambiguous
+head, invalid output or timeout invalidates the run. Only use a report from
+an invocation that returned zero.
+
+```bash
+/tmp/dpks-m5-build/dpks-m5-reference --model /path/to/approved.gguf > desktop.txt &&
+python3 /path/to/DP_Knowledge_System/scripts/compare_m5_parity.py \
+  android.txt desktop.txt --tolerance 0.01
+```
+
+The comparison reports score differences and order changes. It exits 0
+within the supplied tolerance and 1 for a numerical mismatch. Choose the
+tolerance before inspecting results. Record the model and corpus identities,
+the exact application revision, both score kinds and the comparison. Reference
+timings describe host CPU execution only. A matching report tests portability
+of the same conversion. Validation against the original Qwen weights, device
+performance and production eligibility remain separate tasks.

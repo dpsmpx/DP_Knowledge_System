@@ -63,12 +63,40 @@ def evidence(sha, api, abi, source, results, gradle_status):
             "unexpected_count": counts["<unexpected>"], "malformed_xml_count": malformed}
 
 
+def failure_signals(log):
+    """Report observed markers only, never raw lines or inferred root causes."""
+    patterns = {
+        "dependency_rate_limit": r"Received status code 429|HTTP.*429|status code: 429",
+        "dependency_resolution": r"Could not (?:resolve|download|GET|HEAD)|Could not find .*:",
+        "sdk": r"SDK location not found|Failed to install .*SDK|License for package|Build Tools revision",
+        "compile": r"Compilation failed|error: cannot find symbol|compile\w+JavaWithJavac FAILED",
+        "disk_space": r"No space left on device|not enough disk space",
+        "heap": r"OutOfMemoryError|Java heap space",
+        "daemon_lost": r"daemon disappeared|DaemonDisappearedException",
+        "install": r"INSTALL_FAILED|InstallException|Failed to install APK",
+        "device": r"DeviceException|device offline|No connected devices|DeviceNotFoundException",
+        "instrumentation": r"INSTRUMENTATION_FAILED|Instrumentation run failed|Tests on .* failed",
+        "timeout": r"timed out|TimeoutException",
+    }
+    found = set()
+    for line in log:
+        for name, pattern in patterns.items():
+            if name not in found and re.search(pattern, line, re.I):
+                found.add(name)
+    return sorted(found) or ["unclassified"]
+
+
 def main(argv):
-    if len(argv) != 8:
-        print("Usage: ci_instrumentation_evidence.py SHA API ABI SOURCE RESULTS OUTPUT GRADLE_STATUS", file=sys.stderr)
+    if len(argv) not in (8, 9):
+        print("Usage: ci_instrumentation_evidence.py SHA API ABI SOURCE RESULTS OUTPUT GRADLE_STATUS [FAILURE_LOG]", file=sys.stderr)
         return 2
     try:
         result = evidence(argv[1], argv[2], argv[3], Path(argv[4]), Path(argv[5]), int(argv[7]))
+        if len(argv) == 9 and not result["gradle_success"]:
+            with Path(argv[8]).open(encoding="utf-8", errors="replace") as log:
+                result["gradle_failure_signals"] = failure_signals(log)
+            result["gradle_exit_code"] = int(argv[7])
+            print("::error::Gradle failed: " + ", ".join(result["gradle_failure_signals"]))
         Path(argv[6]).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     except (OSError, ValueError):
         print("Instrumentation evidence invalid", file=sys.stderr)
