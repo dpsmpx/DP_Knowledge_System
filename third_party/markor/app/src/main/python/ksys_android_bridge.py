@@ -10,6 +10,7 @@ import json
 import hashlib
 import sqlite3
 import tempfile
+from contextlib import closing
 from ksys.store.journal import Entry, entry_id, Journal
 from pathlib import Path
 
@@ -1333,7 +1334,7 @@ def stage18_version_selftest(cache_dir: str) -> str:
             json.loads(analyze_vault(workspace, str(vault)))
             db = Path(workspace) / "var/ks.sqlite"
             atom = {"p": "is_a", "args": [{"k": "sym", "v": "алекс"}]}
-            with sqlite3.connect(db) as con:
+            with closing(sqlite3.connect(db)) as con, con:
                 for path, start, end, negative in (
                         ("a.md", "2024-01-01", "2024-12-31", False),
                         ("b.md", "2025-01-01", "2025-12-31", True)):
@@ -2542,9 +2543,13 @@ def _decision_index(workspace: Path):
     db_path = Workspace(workspace).db_path
     if not db_path.is_file():
         return None
-    con = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro", uri=True)
-    con.execute("PRAGMA query_only=ON")
-    return con
+    con = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        con.execute("PRAGMA query_only=ON")
+        return con
+    except sqlite3.Error:
+        con.close()
+        raise
 
 
 def _resolved_fragments(kb: KnowledgeBase) -> set[str]:

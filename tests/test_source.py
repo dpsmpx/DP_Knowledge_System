@@ -5,6 +5,7 @@ import random
 import tempfile
 import unicodedata
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 from ksys.core.clock import FixedClock
@@ -238,25 +239,25 @@ class ImporterTests(unittest.TestCase):
         self.assertEqual(m1["import_id"], m2["import_id"])
         self.assertNotEqual(m1["generated_at"], m2["generated_at"])
         import sqlite3
-        con = sqlite3.connect(self.ws.db_path)
-        ids1 = sorted(r[0] for r in con.execute("SELECT id FROM fragments"))
-        m3 = import_vault(self.ws, self.vault, FixedClock(), force=True).manifest
-        ids3 = sorted(r[0] for r in con.execute("SELECT id FROM fragments"))
-        self.assertEqual(ids1, ids3)
-        self.assertEqual(m1["import_id"], m3["import_id"])
-        # изменение и удаление
-        (self.vault / "notes" / "b.md").write_text("- [x] задача\n", encoding="utf-8")
-        (self.vault / "notes" / "c.txt").unlink()
-        m4 = import_vault(self.ws, self.vault, FixedClock()).manifest
-        self.assertNotEqual(m1["import_id"], m4["import_id"])
-        self.assertNotIn("notes/c.txt", {f["path"] for f in m4["files"]})
-        self.assertEqual(con.execute("SELECT COUNT(*) FROM fragments WHERE doc='notes/c.txt'").fetchone()[0], 0)
+        with closing(sqlite3.connect(self.ws.db_path)) as con:
+            ids1 = sorted(r[0] for r in con.execute("SELECT id FROM fragments"))
+            m3 = import_vault(self.ws, self.vault, FixedClock(), force=True).manifest
+            ids3 = sorted(r[0] for r in con.execute("SELECT id FROM fragments"))
+            self.assertEqual(ids1, ids3)
+            self.assertEqual(m1["import_id"], m3["import_id"])
+            # изменение и удаление
+            (self.vault / "notes" / "b.md").write_text("- [x] задача\n", encoding="utf-8")
+            (self.vault / "notes" / "c.txt").unlink()
+            m4 = import_vault(self.ws, self.vault, FixedClock()).manifest
+            self.assertNotEqual(m1["import_id"], m4["import_id"])
+            self.assertNotIn("notes/c.txt", {f["path"] for f in m4["files"]})
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM fragments WHERE doc='notes/c.txt'").fetchone()[0], 0)
 
     def test_every_fragment_has_kind_and_formalization(self):
         import sqlite3
         import_vault(self.ws, self.vault, FixedClock())
-        con = sqlite3.connect(self.ws.db_path)
-        rows = con.execute("SELECT kind, formalization FROM fragments").fetchall()
+        with closing(sqlite3.connect(self.ws.db_path)) as con:
+            rows = con.execute("SELECT kind, formalization FROM fragments").fetchall()
         self.assertTrue(rows)
         for kind, form in rows:
             K(kind)

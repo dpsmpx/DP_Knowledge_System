@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,11 +52,11 @@ class WholeVaultAndroidTests(unittest.TestCase):
         return json.loads(analyze_vault(str(self.workspace), str(self.vault), callback))
 
     def _paths(self):
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             return {x[0] for x in con.execute("SELECT path FROM documents")}
 
     def _counts(self):
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             return (con.execute("SELECT COUNT(*) FROM fragments").fetchone()[0],
                     con.execute("SELECT COUNT(*) FROM candidates").fetchone()[0])
 
@@ -126,7 +127,7 @@ class WholeVaultAndroidTests(unittest.TestCase):
     def test_cancel_rolls_back_complete_batch(self):
         self._analyze()
         baseline = self._counts()
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             original_hash = con.execute(
                 "SELECT sha256 FROM documents WHERE path='first.md'").fetchone()[0]
         (self.vault / "first.md").write_text(
@@ -134,7 +135,7 @@ class WholeVaultAndroidTests(unittest.TestCase):
         with self.assertRaises(InterruptedError):
             self._analyze(Counter(stop_at=2))
         self.assertEqual(baseline, self._counts())
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             self.assertEqual(original_hash, con.execute(
                 "SELECT sha256 FROM documents WHERE path='first.md'").fetchone()[0])
         self.assertEqual(2, len(self._paths()))

@@ -42,9 +42,12 @@ class Reporter:
     def __init__(self, kb, manifest: dict | None):
         self.kb = kb
         self.manifest = manifest or {}
-        self.con = connect(kb.ws.db_path)
         self.header = [f"> Сгенерировано программой. import_id `{self.manifest.get('import_id', '—')}` · "
                        f"knowledge commit `{kb.state.head or '—'}`", ""]
+        self.con = connect(kb.ws.db_path)
+
+    def close(self) -> None:
+        self.con.close()
 
     # ------------------------------------------------------------------ helpers
     def human_overlay(self) -> dict:

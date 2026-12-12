@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 from ..core.clock import FixedClock
@@ -151,9 +152,9 @@ def s10(r: Run) -> None:
     t = m["totals"]
     r.lines.append(f"импорт demo/vault: файлов {t['files']}, фрагментов {t['fragments']}, кандидатов {t['candidates']}, "
                    f"по формализации {t['by_formalization']}")
-    con = connect(r.ws.db_path)
-    rows = con.execute("SELECT c.id, f.locator, f.plain FROM candidates c JOIN fragments f ON f.id=c.origin "
-                       "WHERE f.doc='people/alex.md' ORDER BY f.ordinal, c.id").fetchall()
+    with closing(connect(r.ws.db_path)) as con:
+        rows = con.execute("SELECT c.id, f.locator, f.plain FROM candidates c JOIN fragments f ON f.id=c.origin "
+                           "WHERE f.doc='people/alex.md' ORDER BY f.ordinal, c.id").fetchall()
     for cid, loc, plain in rows:
         r.lines.append(f"кандидат {cid} ← {loc} «{plain}»")
     for cid, loc, plain in rows[:2]:

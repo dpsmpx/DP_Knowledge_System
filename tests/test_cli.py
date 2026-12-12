@@ -3,9 +3,11 @@ import contextlib
 import io
 import json
 import os
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ksys.cli.main import main
 from ksys.demo.scenarios import DEMO_VAULT
@@ -52,6 +54,39 @@ class CliTests(unittest.TestCase):
         self.assertTrue(exported["exported"])
         self.assertEqual(prefix, dest.read_bytes())
         self.assertEqual(before, path.read_bytes())
+
+    def test_index_connections_closed_on_success_and_failure(self):
+        from ksys.export.reports import Reporter
+
+        original = sqlite3.connect
+        opened = []
+
+        def track(*args, **kwargs):
+            con = original(*args, **kwargs)
+            opened.append(con)
+            self.addCleanup(con.close)
+            return con
+
+        def check_closed():
+            self.assertTrue(opened)
+            for con in opened:
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    con.execute("SELECT 1")
+            opened.clear()
+
+        with patch("sqlite3.connect", side_effect=track):
+            self.run_cli("import", str(DEMO_VAULT))
+            check_closed()
+            self.run_cli("stats")
+            check_closed()
+            self.run_cli("review", "list")
+            check_closed()
+            self.run_cli("formalize", "--fragment", "missing", expect=2)
+            check_closed()
+            with patch.object(Reporter, "write_all", side_effect=OSError("report interrupted")):
+                with self.assertRaisesRegex(OSError, "report interrupted"):
+                    self.run_cli("reports")
+            check_closed()
 
     def test_end_to_end(self):
         self.run_cli("init")

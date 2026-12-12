@@ -6,6 +6,7 @@ from pathlib import Path
 import sqlite3
 import struct
 import unittest
+from contextlib import closing
 
 from scripts.benchmark_stage19_hybrid import (
     DIMENSIONS, LSH_BITS, LSH_SAMPLES, LSH_TABLES,
@@ -57,7 +58,7 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
                 rrf_combine(left, right, limit)
 
     def test_lsh_sql_respects_scan_generation_complete_model_and_oversize(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             labels = build_synthetic_index(connection, 512)
             extra = build_synthetic_embeddings(connection, 512, labels)
             expected = extra['synonym'].pop()
@@ -91,7 +92,7 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
                 search_semantic_mirror(connection, basis(0), policy='unsupported')
 
     def test_multichunk_sql_deduplicates_by_path_and_excludes_partial_checkpoints(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             labels = build_synthetic_index(connection, 512)
             build_synthetic_embeddings(connection, 512, labels)
             target = sorted(labels[0])[0]
@@ -129,7 +130,7 @@ class Stage19HybridBenchmarkTests(unittest.TestCase):
 
     def test_overloaded_exact_and_neighbor_passes_do_not_spend_budget_twice(self):
         """A chunk in one exact and one neighbor bucket must be counted once."""
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.executescript('''
                 CREATE TABLE notes(path TEXT PRIMARY KEY, generation TEXT, oversized INTEGER);
                 CREATE TABLE embedding_notes(path TEXT PRIMARY KEY, model_key TEXT,

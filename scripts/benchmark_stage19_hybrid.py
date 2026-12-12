@@ -14,6 +14,7 @@ import sqlite3
 import statistics
 import struct
 import time
+from contextlib import closing
 
 if __package__:
     from .benchmark_stage19_retrieval import (
@@ -213,7 +214,7 @@ def synthetic_multichunk_cap_probe() -> dict:
     near_buckets = lsh_buckets(near)
     exact_buckets = lsh_buckets(exact)
     target = 'z-late-target.md'
-    with sqlite3.connect(':memory:') as connection:
+    with closing(sqlite3.connect(':memory:')) as connection, connection:
         connection.executescript('''
             CREATE TABLE notes(path TEXT PRIMARY KEY, generation TEXT, oversized INTEGER);
             CREATE TABLE embedding_notes(path TEXT PRIMARY KEY, model_key TEXT,
@@ -383,7 +384,7 @@ def partial_coverage_probe(connection: sqlite3.Connection, queries: list,
 def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
     if not 512 <= notes <= 20_000 or not 1 <= repeats <= 30:
         raise ValueError('notes must be 512..20000 and repeats 1..30')
-    with sqlite3.connect(':memory:') as connection:
+    with closing(sqlite3.connect(':memory:')) as connection, connection:
         start = time.perf_counter()
         topic_labels = build_synthetic_index(connection, notes)
         more_labels = build_synthetic_embeddings(connection, notes, topic_labels)

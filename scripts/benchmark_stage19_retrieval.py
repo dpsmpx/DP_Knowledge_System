@@ -12,6 +12,7 @@ import json
 import sqlite3
 import statistics
 import time
+from contextlib import closing
 
 
 TOPICS = (
@@ -237,7 +238,7 @@ def search_production_lexical_mirror(
 
 def synthetic_title_promotion_probe() -> dict:
     """Small adversarial fixture with a title-relevant hit inside the scan cap."""
-    with sqlite3.connect(':memory:') as connection:
+    with closing(sqlite3.connect(':memory:')) as connection, connection:
         connection.executescript("""
             CREATE TABLE notes (id INTEGER PRIMARY KEY, path TEXT, title TEXT,
                                 generation TEXT, oversized INTEGER);
@@ -305,7 +306,7 @@ def synthetic_diverse_query_probe() -> dict:
         ('synonym_without_expansion', 'sofa', {'k-synonym.md'}),
         ('no_relevant_document', 'phosphor titanium', set()),
     )
-    with sqlite3.connect(':memory:') as connection:
+    with closing(sqlite3.connect(':memory:')) as connection, connection:
         connection.executescript("""
             CREATE TABLE notes (id INTEGER PRIMARY KEY, path TEXT, title TEXT,
                                 generation TEXT, oversized INTEGER);
@@ -340,7 +341,7 @@ def synthetic_diverse_query_probe() -> dict:
 def benchmark(notes: int = 20_000, repeats: int = 5) -> dict:
     if not 512 <= notes <= 20_000 or not 1 <= repeats <= 30:
         raise ValueError("notes must be 512..20000 and repeats 1..30")
-    with sqlite3.connect(":memory:") as connection:
+    with closing(sqlite3.connect(":memory:")) as connection, connection:
         start = time.perf_counter()
         expected = build_synthetic_index(connection, notes)
         index_ms = (time.perf_counter() - start) * 1000

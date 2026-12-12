@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -57,7 +58,7 @@ class RelationTests(unittest.TestCase):
         self.assertTrue(all(s["locator"] for s in group["other_sources"]))
 
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             # A new candidate interpretation/fragment in the *same* file
             # must never be counted as another independent source.
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='b.md'").fetchone()
@@ -77,7 +78,7 @@ class RelationTests(unittest.TestCase):
         self.assertTrue(first["excerpt_available"])
         self.assertIn("Алекс является разработчиком", first["excerpt"])
         self.assertFalse(first["excerpt_truncated"])
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT id, locator, text_hash FROM fragments "
                               "WHERE doc='b.md' ORDER BY ordinal LIMIT 1").fetchone()
             original = con.execute("SELECT * FROM candidate_atoms WHERE doc='b.md'").fetchone()
@@ -92,7 +93,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual(row[1], matched["locator"])
         self.assertEqual(row[2], matched["excerpt_hash"])
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("UPDATE fragments SET plain=? WHERE id=?", ("X" * 600, row[0]))
         clipped = next(x for x in self._relations()["evidence_groups"][0]["other_sources"]
                        if x["path"] == "b.md")
@@ -102,7 +103,7 @@ class RelationTests(unittest.TestCase):
     def test_wrong_document_fragment_cannot_be_presented_as_its_excerpt(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='b.md'").fetchone()
             con.execute("INSERT INTO documents(path,sha256,size,status,kind) "
                         "VALUES('ghost.md',?,20,'PARSED','markdown')", ("0" * 64,))
@@ -118,7 +119,7 @@ class RelationTests(unittest.TestCase):
     def test_excerpt_batch_uses_one_ranked_sql_query_per_evidence_group(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             queries = []
             con.set_trace_callback(queries.append)
             groups, _ = indexed_source_evidence(con, "a.md")
@@ -138,7 +139,7 @@ class RelationTests(unittest.TestCase):
                     for name in self.notes}
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             indexed_rows = sorted(con.iterdump())
         result = self._relations(verified=True)
         group = result["evidence_groups"][0]
@@ -170,7 +171,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual("unapproved_candidates", group["authority"])
         self.assertEqual(original, {name: hashlib.sha256((self.vault / name).read_bytes()).hexdigest()
                                     for name in self.notes})
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             self.assertEqual(indexed_rows, sorted(con.iterdump()))
         self.assertFalse((self.workspace / "data").exists())
 
@@ -214,7 +215,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual(3, wrong["evidence_groups"][0]["unchecked_files"])
 
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='b.md'").fetchone()
             for i in range(35):
                 path = f"many/note{i:02}.md"
@@ -282,7 +283,7 @@ class RelationTests(unittest.TestCase):
     def test_mixed_polarity_in_one_file_never_double_votes(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='b.md'").fetchone()
             altered = list(row)
             altered[6] = 1
@@ -294,7 +295,7 @@ class RelationTests(unittest.TestCase):
         mixed = next(s for s in evidence["other_sources"] if s["path"] == "b.md")
         self.assertEqual("mixed", mixed["relation"])
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='a.md'").fetchone()
             altered = list(row)
             altered[6] = 1
@@ -318,7 +319,7 @@ class RelationTests(unittest.TestCase):
     def test_evidence_document_cap_is_labeled_incomplete(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='b.md'").fetchone()
             for i in range(35):
                 path = f"many/note{i:02}.md"
@@ -338,7 +339,7 @@ class RelationTests(unittest.TestCase):
         self._import()
         db = self.workspace / "var/ks.sqlite"
         from ksys.core.ids import canonical_json
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='a.md'").fetchone()
             for i in range(18):
                 synthetic = list(row)
@@ -381,7 +382,7 @@ class RelationTests(unittest.TestCase):
                                              str(self.vault) if verified else None))
 
     def _atoms(self):
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             return con.execute(
                 "SELECT doc, atom_key, negated FROM candidate_atoms ORDER BY doc").fetchall()
 
@@ -401,7 +402,7 @@ class RelationTests(unittest.TestCase):
         original = {name: hashlib.sha256((self.vault / name).read_bytes()).hexdigest()
                     for name in ("a.md", "b.md")}
         self._import()
-        with sqlite3.connect(self.workspace / "var/ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var/ks.sqlite")) as con, con:
             qualifiers = con.execute(
                 "SELECT doc, valid_from, valid_to, negated FROM candidate_atoms "
                 "WHERE doc IN ('a.md', 'b.md') ORDER BY doc").fetchall()
@@ -440,7 +441,7 @@ class RelationTests(unittest.TestCase):
         self._import()
         db = self.workspace / "var/ks.sqlite"
         atom = {"p": "is_a", "args": [{"k": "sym", "v": "алекс"}]}
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             for path, start, end, negative in (
                     ("a.md", "2024-01-01", "2024-12-31", False),
                     ("b.md", "2025-01-01", "2025-12-31", True)):
@@ -532,7 +533,7 @@ class RelationTests(unittest.TestCase):
                 {"type": "claim", "assertion": assertion}]},
                 path, "F:synthetic", "synthetic:1")[0]
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("DELETE FROM candidate_atoms")
             con.execute("DELETE FROM candidate_modal_atoms")
             con.execute("INSERT INTO candidate_atoms VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -598,7 +599,7 @@ class RelationTests(unittest.TestCase):
     def test_exact_claim_pairs_require_both_live_markdown_hashes(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             before = sorted(con.iterdump())
         unchecked = self._relations("a.md")
         self.assertTrue(unchecked["relation_checks_limited"])
@@ -616,7 +617,7 @@ class RelationTests(unittest.TestCase):
         self.assertTrue(all(m["source_verification"] == "current"
                             and m["other_verification"] == "current"
                             and m["live_source_pair"] for m in verified["matches"]))
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             self.assertEqual(before, sorted(con.iterdump()))
         editor = json.loads(editor_note_context(str(self.workspace), "a.md",
                             self.notes["a.md"], str(self.vault)))
@@ -659,7 +660,7 @@ class RelationTests(unittest.TestCase):
     def test_relation_pair_previews_are_batched_bounded_and_owner_matched(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             matches = indexed_related_claims(con, "a.md")["matches"]
             query_log = []
             con.set_trace_callback(query_log.append)
@@ -730,7 +731,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual([decision.id], a["alias_evidence"]["journal_ids"])
         (self.vault / "a.md").write_text(self.notes["a.md"], encoding="utf-8")
         # An alias never creates an exact-key conflict in the source audit.
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             self.assertEqual(1, _source_conflict_count(con))  # existing Алекс vs not Алекс
         from_a = {r["path"]: r["kind"] for r in self._relations("a.md")["matches"]}
         self.assertEqual("possible_conflict", from_a["c.md"])
@@ -755,7 +756,7 @@ class RelationTests(unittest.TestCase):
             checked_paths.append(path)
             return hash_file(root, path)
 
-        with sqlite3.connect(self.workspace / "var/ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var/ks.sqlite")) as con, con:
             with patch.object(bridge, "_entity_live_hash", side_effect=counted_hash):
                 evidence, modal, temporal, relation = bridge._verify_evidence_freshness(
                     con, str(self.vault), "d.md", [], matches)
@@ -836,7 +837,7 @@ class RelationTests(unittest.TestCase):
         journal = Journal(Workspace(self.workspace).journal_path, FixedClock())
         journal.append("alias", {"alias": "борис", "canonical": "алекс"})
         db = self.workspace / "var" / "ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT atom_key FROM candidate_atoms WHERE doc='d.md'").fetchone()
             key = json.loads(row[0])
             key["ctx"] = "только-в-организации-а"
@@ -937,7 +938,7 @@ class RelationTests(unittest.TestCase):
                     for path in self.notes}
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             rows = con.execute("SELECT doc, modality, node_kind FROM candidate_modal_atoms "
                                "WHERE doc IN ('b.md','c.md') ORDER BY doc").fetchall()
             self.assertTrue(any(path == "b.md" and mode == "possible"
@@ -968,7 +969,7 @@ class RelationTests(unittest.TestCase):
         self.assertFalse(editor["modal_search_limited"])
         self.assertTrue(any(x["kind"] == "modal_contrast"
                             for x in editor["candidate_relations"]))
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("UPDATE candidate_modal_atoms SET negated=1 WHERE doc='b.md'")
             self.assertEqual(0, _source_conflict_count(con))
         polarity = [row for row in self._relations("a.md")["matches"]
@@ -1043,7 +1044,7 @@ class RelationTests(unittest.TestCase):
         (self.vault / "b.md").write_text(self.notes["b.md"], encoding="utf-8")
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             row = con.execute("SELECT * FROM candidate_atoms WHERE doc='sub/e.markdown'").fetchone()
             for i in range(25):
                 path = f"00-extra-{i:02}.md"
@@ -1075,7 +1076,7 @@ class RelationTests(unittest.TestCase):
         (self.vault / "b.md").write_text(self.notes["b.md"], encoding="utf-8")
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             self.assertTrue(con.execute("SELECT 1 FROM candidate_modal_atoms "
                                         "WHERE doc='b.md' LIMIT 1").fetchone())
             con.execute("UPDATE candidate_modal_atoms SET atom_key=? WHERE doc='b.md'",
@@ -1090,7 +1091,7 @@ class RelationTests(unittest.TestCase):
         (self.vault / "b.md").write_text("# B\nАлекс является разработчиком.\n",
                                           encoding="utf-8")
         self._import()
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             self.assertFalse(con.execute("SELECT 1 FROM candidate_modal_atoms "
                                          "WHERE doc='b.md' LIMIT 1").fetchone())
         self.assertFalse(any(row["kind"] == "modal_contrast" and row["path"] == "b.md"
@@ -1099,7 +1100,7 @@ class RelationTests(unittest.TestCase):
     def test_missing_modal_table_reports_incompleteness_without_crash(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("DROP TABLE candidate_modal_atoms")
             result = indexed_related_claims(con, "a.md")
         self.assertTrue(result["modal_search_limited"])
@@ -1130,7 +1131,7 @@ class RelationTests(unittest.TestCase):
 
         self._import()
         db = self.workspace / "var" / "ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             self.assertEqual(1, con.execute(
                 "SELECT COUNT(*) FROM candidate_atoms WHERE doc='a.md' "
                 "AND atom_key LIKE '%\"ctx\":null%'"
@@ -1146,7 +1147,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual({"from": "2024-01-01", "to": "2024-12-31"},
                          timed["b.md"]["interval"])
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("UPDATE candidate_atoms SET atom_key=? WHERE doc='c.md'", (period_a,))
             self.assertEqual(1, _source_conflict_count(con))
             conflict = _source_conflict_page(con, 0)[0]
@@ -1155,7 +1156,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual("possible_conflict", {
             m["path"]: m for m in self._relations()["matches"]}["c.md"]["kind"])
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("UPDATE candidate_atoms SET atom_key=? WHERE doc='a.md'", (context_a,))
             con.execute("UPDATE candidate_atoms SET atom_key=? WHERE doc='b.md'", (context_a,))
             con.execute("UPDATE candidate_atoms SET atom_key=? WHERE doc='c.md'", (context_b,))
@@ -1211,7 +1212,7 @@ class RelationTests(unittest.TestCase):
                         "valid_from=?, valid_to=? WHERE doc=?",
                         (row[4], row[7], row[8], row[9], path))
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "a.md", "2024-01-01", "2024-12-31")
             assign(con, "b.md", "2024-05-01", "2025-02-01")
             assign(con, "c.md", "2025-02-02", "2025-12-31")
@@ -1232,7 +1233,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual({"from": "2024-05-01", "to": "2024-12-31"},
                          overlap["overlap_interval"])
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             # A different polarity still only merits a temporal hint. It must
             # never enter the exact-key contradiction audit by date overlap.
             con.execute("UPDATE candidate_atoms SET negated=1 WHERE doc='b.md'")
@@ -1243,7 +1244,7 @@ class RelationTests(unittest.TestCase):
         self.assertTrue(next(x for x in boundary if x["path"] == "b.md")["opposing_polarity"])
         self.assertEqual({"from": "2024-12-31", "to": "2024-12-31"},
                          next(x for x in boundary if x["path"] == "b.md")["overlap_interval"])
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "b.md", "2024-12-31", "2025-02-01", context="проект-б")
         final = self._relations()["matches"]
         self.assertEqual(["c.md"], [x["path"] for x in final])
@@ -1270,7 +1271,7 @@ class RelationTests(unittest.TestCase):
                         "valid_from=?, valid_to=?, negated=? WHERE doc=?",
                         (row[4], row[7], row[8], row[9], row[6], path))
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "a.md", "2025-02-01", "2025-02-28")
             assign(con, "b.md", "2024-01-01", "2024-12-31")
             assign(con, "c.md", "2025-03-01", "2025-03-31", negated=True)
@@ -1303,7 +1304,7 @@ class RelationTests(unittest.TestCase):
 
         # A distinct context and an open endpoint never qualify as two
         # complete, date-separated historical versions.
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "b.md", "2024-01-01", "2024-12-31", context="проект-б")
             assign(con, "c.md", "2025-03-01", None, negated=True)
         self.assertFalse(any(m["kind"] == "temporal_separation"
@@ -1317,13 +1318,13 @@ class RelationTests(unittest.TestCase):
         self.assertEqual("unapproved_parser_hint", uncertain[0]["authority"])
 
         # The inclusive shared endpoint belongs to overlap, not separation.
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "c.md", "2025-02-28", "2025-03-31", negated=True)
         touching = [m for m in self._relations("a.md")["matches"] if m["path"] == "c.md"]
         self.assertEqual(["temporal_overlap"], [m["kind"] for m in touching])
         # An open future endpoint can still have a proven shared date. Do
         # not duplicate that overlap as an uncertainty warning.
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "c.md", "2025-02-20", None, negated=True)
         overlapping_open = [m for m in self._relations("a.md")["matches"]
                             if m["path"] == "c.md"]
@@ -1331,7 +1332,7 @@ class RelationTests(unittest.TestCase):
         self.assertEqual({"from": "2025-02-28", "to": "2025-02-28"},
                          touching[0]["overlap_interval"])
 
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             assign(con, "b.md", "2024-01-01", "2024-12-31")
             con.execute("UPDATE candidate_atoms SET valid_to='2024-12-30' WHERE doc='b.md'")
         self.assertFalse(any(m["kind"] == "temporal_separation" and m["path"] == "b.md"
@@ -1344,7 +1345,7 @@ class RelationTests(unittest.TestCase):
         self._import()
         db = self.workspace / "var/ks.sqlite"
         atom = {"p": "is_a", "args": [{"k": "sym", "v": "алекс"}]}
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             for path, start, end in (("a.md", "2024-01-01", "2024-12-31"),
                                      ("b.md", "2024-06-01", "2025-02-01"),
                                      ("c.md", "2025-02-02", "2025-12-31")):
@@ -1403,7 +1404,7 @@ class RelationTests(unittest.TestCase):
     def test_time_and_modal_hints_share_existing_evidence_sha_budget(self):
         self._import()
         db = self.workspace / "var/ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             original = self._relations("a.md")["evidence_groups"]
             self.assertEqual(1, len(original))
             matches = [{"kind": "modal_contrast", "path": "b.md"}]
@@ -1446,7 +1447,7 @@ class RelationTests(unittest.TestCase):
 
         start_only = rows("2024-06-01", None)
         end_only = rows(None, "2024-06-01")
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             for path, row in (("a.md", start_only), ("b.md", end_only)):
                 con.execute("UPDATE candidate_atoms SET atom_key=?, scope_key=?, "
                             "valid_from=?, valid_to=? WHERE doc=?",
@@ -1463,11 +1464,11 @@ class RelationTests(unittest.TestCase):
     def test_projection_version_change_rebuilds_unchanged_derived_notes(self):
         self._import()
         db = self.workspace / "var" / "ks.sqlite"
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             con.execute("UPDATE documents SET versions='legacy-relations-v1' WHERE path='a.md'")
             con.execute("UPDATE candidate_atoms SET atom_key='legacy-key' WHERE doc='a.md'")
         self._import()
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             version = con.execute("SELECT versions FROM documents WHERE path='a.md'").fetchone()[0]
             restored = con.execute("SELECT atom_key FROM candidate_atoms WHERE doc='a.md'").fetchone()[0]
         self.assertEqual(RELATIONS_VERSION, json.loads(version)["relations"])
@@ -1485,10 +1486,31 @@ class RelationTests(unittest.TestCase):
         self.assertEqual(1, len(result["matches"]))
         self.assertTrue(result["truncated"])
 
+    def test_relationship_lookup_never_migrates_or_replaces_older_index(self):
+        self._import()
+        db = Workspace(self.workspace).db_path
+        with closing(sqlite3.connect(db)) as con, con:
+            con.execute("UPDATE meta SET value='3' WHERE key='db_schema'")
+        before = db.read_bytes()
+        with self.assertRaisesRegex(ValueError, "Analyze the notebook again"):
+            self._relations()
+        self.assertEqual(before, db.read_bytes())
+
+    def test_relationship_reads_handle_uri_delimiters_and_reject_writes(self):
+        self.workspace = self.base / "workspace ?#%41"
+        self._import()
+        db = Workspace(self.workspace).db_path
+        before = db.read_bytes()
+        self.assertTrue(self._relations(verified=True)["matches"])
+        self.assertEqual(before, db.read_bytes())
+        with closing(bridge._decision_index(self.workspace)) as con:
+            with self.assertRaises(sqlite3.OperationalError):
+                con.execute("UPDATE meta SET value=value")
+
     def test_disposable_schema_upgrade_preserves_private_journal(self):
         old_index = self.workspace / "var" / "ks.sqlite"
         old_index.parent.mkdir(parents=True)
-        with sqlite3.connect(old_index) as con:
+        with closing(sqlite3.connect(old_index)) as con, con:
             con.execute("CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)")
             con.execute("INSERT INTO meta VALUES('db_schema', '3')")
         journal = self.workspace / "data" / "formal" / "journal.jsonl"
@@ -1497,7 +1519,7 @@ class RelationTests(unittest.TestCase):
         journal.write_text(fixture, encoding="utf-8")
         self._import()
         self.assertEqual(fixture, journal.read_text(encoding="utf-8"))
-        with sqlite3.connect(old_index) as con:
+        with closing(sqlite3.connect(old_index)) as con, con:
             self.assertEqual("6", con.execute(
                 "SELECT value FROM meta WHERE key='db_schema'").fetchone()[0])
         self.assertTrue(self._atoms())
