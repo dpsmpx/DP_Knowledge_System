@@ -813,6 +813,8 @@ public final class KnowledgeDeviceQaRunner {
                             : "index relationships inconsistent; rebuild requires explicit approval");
         }
         return "quick_check=" + ("ok".equals(health.quickCheck) ? "ok" : "not-ok")
+                + ", baseTablesQuickCheck=" + health.baseTablesQuickCheck
+                + ", ftsStorageQuickCheck=" + health.ftsStorageQuickCheck
                 + ", sqliteVersion=" + safeVersion(health.sqliteVersion)
                 + ", quickCheckNotesReadOnly=" + scopedQuickStatus(health.notesQuickCheck)
                 + ", quickCheckFtsReadOnly=" + scopedQuickStatus(health.ftsQuickCheck)
@@ -1571,6 +1573,8 @@ public final class KnowledgeDeviceQaRunner {
                     + ", missingFts=" + readOnlyHealth.missingTextRows
                     + ", orphanFts=" + readOnlyHealth.orphanTextRows
                     + ", structuralHealthy=" + readOnlyHealth.isStructurallyHealthy()
+                    + ", baseTablesQuickCheck=" + readOnlyHealth.baseTablesQuickCheck
+                    + ", ftsStorageQuickCheck=" + readOnlyHealth.ftsStorageQuickCheck
                     + ", sqliteVersion=" + safeVersion(readOnlyHealth.sqliteVersion)
                     + ", quickCheckReadOnly=" + quickStatus(readOnlyHealth.quickCheck)
                     + ", quickCheckNotesReadOnly="
