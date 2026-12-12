@@ -26,14 +26,15 @@ final class KnowledgePortableRestorePolicy {
             case "pref_key__enable_line_numbers":
             case "pref_key__editor_tab_to_indent":
                 return "bool".equals(type) && value instanceof Boolean;
+            // Match the AndroidX SeekBarPreference bounds in preferences_master.xml.
             case "pref_key__editor_font_size":
-                return boundedInt(type, value, 6, 96);
+                return boundedInt(type, value, 5, 36);
             case "pref_key__view_font_size":
-                return boundedInt(type, value, 6, 96) || boundedInt(type, value, -1, -1);
+                return boundedInt(type, value, -1, 36);
             case "pref_key__editor_line_spacing":
-                return boundedInt(type, value, 50, 300);
+                return boundedInt(type, value, 50, 250);
             case "pref_key__tab_width_v2":
-                return boundedInt(type, value, 1, 16);
+                return boundedInt(type, value, 1, 12);
             case "pref_key__basic_color_scheme__bg_light":
             case "pref_key__basic_color_scheme__fg_light":
             case "pref_key__basic_color_scheme__bg_dark":

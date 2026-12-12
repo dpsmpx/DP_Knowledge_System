@@ -22,10 +22,14 @@ public final class KnowledgeSafeSettings {
 
     public static byte[] exportJson(final Context context) throws JSONException, IOException {
         final AppSettings settings = AppSettings.get(context);
+        return encode(settings.getFontSize(), settings.getLanguage());
+    }
+
+    static byte[] encode(final int fontSize, final String language) throws JSONException, IOException {
         final JSONObject data = new JSONObject();
         data.put("format", FORMAT);
-        data.put("editorFontSize", settings.getFontSize());
-        data.put("language", settings.getLanguage());
+        data.put("editorFontSize", fontSize);
+        data.put("language", language);
         final byte[] result = data.toString(2).getBytes(StandardCharsets.UTF_8);
         // Export can only contain the two explicitly reviewed UI properties.
         validate(result);
@@ -39,7 +43,7 @@ public final class KnowledgeSafeSettings {
         KnowledgeNotesArchive.ensureUtf8(data);
         try {
             final JSONObject object = new JSONObject(new String(data, StandardCharsets.UTF_8));
-            if (!FORMAT.equals(object.getString("format"))) {
+            if (!FORMAT.equals(object.get("format"))) {
                 throw new IOException("Unsupported settings version");
             }
             final Iterator<String> fields = object.keys();
@@ -50,13 +54,20 @@ public final class KnowledgeSafeSettings {
                     throw new IOException("Unknown settings field");
                 }
             }
-            final int fontSize = object.getInt("editorFontSize");
-            final String language = object.getString("language");
-            if (fontSize < 8 || fontSize > 40 || language.length() > 32
+            // JSONObject.getInt/getString coerce strings, fractions and nulls on Android.
+            final Object fontSize = object.get("editorFontSize");
+            final Object rawLanguage = object.get("language");
+            if (!KnowledgePortableRestorePolicy.portablePreference(
+                    "app", "pref_key__editor_font_size", "int", fontSize)
+                    || !(rawLanguage instanceof String)) {
+                throw new IOException("Invalid UI settings types or font size");
+            }
+            final String language = (String) rawLanguage;
+            if (language.length() > 32
                     || !language.matches("(?:|[a-z]{2,3}(?:[-_][A-Za-z0-9]{2,8}){0,3})")) {
                 throw new IOException("Invalid UI settings values");
             }
-            return new Selection(fontSize, language);
+            return new Selection((Integer) fontSize, language);
         } catch (JSONException failure) {
             throw new IOException("Malformed UI settings", failure);
         }
@@ -64,8 +75,10 @@ public final class KnowledgeSafeSettings {
 
     public static void apply(final Context context, final Selection settings) {
         final AppSettings app = AppSettings.get(context);
-        app.setInt(R.string.pref_key__editor_font_size, settings.fontSize);
-        app.setString(R.string.pref_key__language, settings.language);
+        app.getDefaultPreferencesEditor()
+                .putInt(app.rstr(R.string.pref_key__editor_font_size), settings.fontSize)
+                .putString(app.rstr(R.string.pref_key__language), settings.language)
+                .apply();
     }
 
     public static final class Selection {

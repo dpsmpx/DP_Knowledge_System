@@ -34,6 +34,7 @@ import net.gsantner.markor.util.MarkorContextUtils;
 import net.gsantner.markor.util.ShortcutUtils;
 import net.gsantner.opoc.format.GsTextUtils;
 import net.gsantner.opoc.frontend.filebrowser.GsFileBrowserListAdapter;
+import net.gsantner.opoc.model.GsPreferenceWriteBarrier;
 import net.gsantner.opoc.model.GsSharedPreferencesPropertyBackend;
 import net.gsantner.opoc.util.GsCollectionUtils;
 import net.gsantner.opoc.util.GsContextUtils;
@@ -78,10 +79,18 @@ public class AppSettings extends GsSharedPreferencesPropertyBackend {
         _cu = new MarkorContextUtils(context);
         _isDeviceGoodHardware = _cu.isDeviceGoodHardware(context);
 
-        if (getInt(R.string.pref_key__basic_color_scheme__bg_light, -999) == -999) {
-            setEditorBasicColor(true, R.color.white, R.color.dark_grey);
-            setEditorBasicColor(false, R.color.dark_grey, R.color.light__background);
+        // A restore may select any subset of the four colors. Every int,
+        // including -999 (0xFFFFFC19), is a valid ARGB value.
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            ensureEditorColor(R.string.pref_key__basic_color_scheme__fg_dark, R.color.white);
+            ensureEditorColor(R.string.pref_key__basic_color_scheme__bg_dark, R.color.dark_grey);
+            ensureEditorColor(R.string.pref_key__basic_color_scheme__fg_light, R.color.dark_grey);
+            ensureEditorColor(R.string.pref_key__basic_color_scheme__bg_light, R.color.light__background);
         }
+    }
+
+    private void ensureEditorColor(@StringRes int key, @ColorRes int color) {
+        if (!isPrefSet(key)) setInt(key, rcolor(color));
     }
 
     public boolean isLoadLastDirectoryAtStartup() {
