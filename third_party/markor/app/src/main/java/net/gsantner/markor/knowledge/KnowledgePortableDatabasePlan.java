@@ -17,7 +17,7 @@ import java.util.TreeMap;
 /** Diagnostic only. A plausible SQLite header is NOT a consistent snapshot.
  * No SQL is executed, no staged or live database is opened by SQLite. */
 final class KnowledgePortableDatabasePlan {
-    enum Header { OTHER, MALFORMED, ROLLBACK_MODE, WAL_MODE }
+    enum Header { OTHER, JOURNAL, MALFORMED, ROLLBACK_MODE, WAL_MODE }
     enum Status { DERIVED, ORPHAN_SIDECARS, RECOVERY_REQUIRED, UNKNOWN_FORMAT, OFFLINE_CHECK_REQUIRED }
 
     static final class Family {
@@ -72,7 +72,7 @@ final class KnowledgePortableDatabasePlan {
     static Header header(File file, long length) throws IOException {
         final byte[] magic = "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII);
         final byte[] bytes = new byte[100];
-        if (length < magic.length) return Header.OTHER;
+        if (length < 8) return Header.OTHER;
         int n = 0;
         try (FileInputStream in = new FileInputStream(file)) {
             while (n < bytes.length) {
@@ -81,7 +81,9 @@ final class KnowledgePortableDatabasePlan {
                 n += count;
             }
         }
-        if (n < magic.length) throw new IOException("Staged database header changed");
+        if (n != Math.min(length, bytes.length)) throw new IOException("Staged database header changed");
+        if (KnowledgePortableRestorePolicy.sqliteJournalHeader(bytes, n)) return Header.JOURNAL;
+        if (n < magic.length) return Header.OTHER;
         for (int k = 0; k < magic.length; k++) if (bytes[k] != magic[k]) return Header.OTHER;
         if (n < bytes.length) return Header.MALFORMED;
         int page = ((bytes[16] & 255) << 8) | (bytes[17] & 255);
@@ -110,7 +112,7 @@ final class KnowledgePortableDatabasePlan {
             }
             final Status status;
             if ("nobackup/knowledge_index_v1.sqlite".equals(path)) status = Status.DERIVED;
-            else if (main == null) status = Status.ORPHAN_SIDECARS;
+            else if (main == null || main.databaseHeader == Header.JOURNAL) status = Status.ORPHAN_SIDECARS;
             else if (paths.size() > 1 || main.databaseHeader == Header.WAL_MODE) status = Status.RECOVERY_REQUIRED;
             else if (main.databaseHeader != Header.ROLLBACK_MODE) status = Status.UNKNOWN_FORMAT;
             else status = Status.OFFLINE_CHECK_REQUIRED;

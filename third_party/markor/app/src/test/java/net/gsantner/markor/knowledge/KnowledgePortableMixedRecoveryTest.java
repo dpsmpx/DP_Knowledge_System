@@ -44,8 +44,11 @@ public class KnowledgePortableMixedRecoveryTest {
     };
 
     private void add(String path, String kind, String data) throws IOException {
+        addBytes(path, kind, data.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void addBytes(String path, String kind, byte[] bytes) throws IOException {
         File file = temp.newFile();
-        byte[] bytes = data.getBytes(StandardCharsets.UTF_8);
         Files.write(file.toPath(), bytes);
         sourceBytes.put(path, bytes);
         sources.add(new KnowledgeMigrationPackage.Source(path, file, kind));
@@ -128,6 +131,31 @@ public class KnowledgePortableMixedRecoveryTest {
     private interface Checked { void run() throws Exception; }
     private static void refuses(Checked work) throws Exception {
         try { work.run(); fail("Expected refusal"); } catch (IOException expected) { }
+    }
+
+    @Test public void detachedSqliteJournalsStayDeferredAcrossReauthentication() throws Exception {
+        addBytes("files/part1", "open", java.nio.ByteBuffer.allocate(32)
+                .putInt(0x377f0682).putInt(3007000).putInt(4096).array());
+        addBytes("files/part2.bin", "open", java.nio.ByteBuffer.allocate(512)
+                .putLong(0xd9d505f920a163d7L).array());
+        KnowledgeMigrationPackage.Verified first = fixture();
+        KnowledgePortableRestoreFiles.Result result = install(first, WRITER);
+        assertEquals(4, result.written);
+        assertEquals(3, result.deferredDatabaseFiles);
+        assertArrayEquals(sourceBytes.get("notebook/a.md"), Files.readAllBytes(new File(root, "a.md").toPath()));
+        assertArrayEquals(sourceBytes.get("files/config.bin"),
+                Files.readAllBytes(new File(roots.get("files"), "config.bin").toPath()));
+        KnowledgeMigrationPackage.Verified retry = stage("stage-two");
+        KnowledgePortableRestoreFiles.Result again = install(retry,
+                (target, copy) -> fail("No journal or repeated copy allowed"));
+        assertEquals(0, again.written);
+        assertEquals(4, again.retained);
+        assertEquals(3, again.deferredDatabaseFiles);
+        assertFalse(new File(roots.get("files"), "part1").exists());
+        assertFalse(new File(roots.get("files"), "part2.bin").exists());
+        refuses(() -> complete(retry, false));
+        complete(retry, true);
+        pending(retry);
     }
 
     @Test public void authenticatedMixedPackageSurvivesPartialWriteAndExplicitRetry() throws Exception {
