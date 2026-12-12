@@ -48,3 +48,34 @@ class InstrumentationEvidenceTests(unittest.TestCase):
                 self.assertEqual("FAIL", result["verdict"])
                 self.assertNotIn("private text", str(result))
                 self.assertNotIn("#unknown", str(result))
+
+    def test_gradle_failure_records_only_fixed_signals(self):
+        import contextlib
+        import io
+        import json
+        from scripts.ci_instrumentation_evidence import main
+        log = self.results / "gradle.log"
+        report = self.results / "evidence.json"
+        log.write_text("Could not resolve private-dependency\n"
+                       "Received status code 429 from server: private-url\n")
+        args = ["runner", "a" * 40, "35", "x86_64", str(self.src),
+                str(self.results), str(report), "7", str(log)]
+        stdout = io.StringIO()
+        with contextlib.redirect_stdout(stdout):
+            self.assertEqual(main(args), 1)
+        result = json.loads(report.read_text())
+        self.assertEqual(result["verdict"], "FAIL")
+        self.assertEqual(result["executed_count"], 0)
+        self.assertEqual(result["gradle_exit_code"], 7)
+        self.assertEqual(result["gradle_failure_signals"],
+                         ["dependency_rate_limit", "dependency_resolution"])
+        self.assertNotIn("private", report.read_text() + stdout.getvalue())
+
+    def test_gradle_failure_cannot_override_failed_status_or_leak_details(self):
+        from scripts.ci_instrumentation_evidence import failure_signals
+        self.assertEqual(["unclassified"], failure_signals(["private diagnostic"]))
+        self.assertEqual(["disk_space", "install"],
+                         failure_signals(["INSTALL_FAILED: No space left on device"]))
+        self.assertEqual(["daemon_lost", "heap"], failure_signals(
+            ["Gradle daemon disappeared", "OutOfMemoryError: Java heap space"]))
+        self.assertEqual("FAIL", self.run_evidence(self.case("one") + self.case("two"), 9)["verdict"])

@@ -52,6 +52,14 @@ jobs:
           distribution: temurin
           java-version: '21'
           problem-matcher: true
+          cache: gradle
+          cache-dependency-path: |
+            third_party/markor/**/*.gradle
+            third_party/markor/**/*.gradle.kts
+            third_party/markor/**/gradle.properties
+            third_party/markor/gradle/wrapper/gradle-wrapper.properties
+            third_party/markor/**/libs.versions.toml
+            third_party/markor/**/gradle.lockfile
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
@@ -59,6 +67,9 @@ jobs:
         with:
           python-version: '3.10'
       - uses: android-actions/setup-android@v4
+      # The compile SDK is independent of the selected runtime image.
+      - name: Install pinned compile SDK and build tools
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - name: Prepare emulator acceleration
         run: |
           test -e /dev/kvm
