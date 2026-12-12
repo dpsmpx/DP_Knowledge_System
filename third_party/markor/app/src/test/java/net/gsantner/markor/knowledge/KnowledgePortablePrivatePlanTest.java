@@ -211,6 +211,43 @@ public class KnowledgePortablePrivatePlanTest {
         assertFalse(roots.get("nobackup").exists());
     }
 
+    @Test public void detachedJournalsAreOrphansEvenWithNonstandardNames() throws Exception {
+        setup();
+        addBytes("files/first", "open", java.nio.ByteBuffer.allocate(8)
+                .putInt(0x377f0682).putInt(3007000).array());
+        addBytes("files/second.bin", "open", java.nio.ByteBuffer.allocate(32)
+                .putInt(0x377f0683).putInt(3007000).array());
+        addBytes("files/third", "open", java.nio.ByteBuffer.allocate(8)
+                .putLong(0xd9d505f920a163d7L).array());
+        addBytes("files/short", "open", java.nio.ByteBuffer.allocate(7).putInt(0x377f0682).array());
+        addBytes("files/different", "open", java.nio.ByteBuffer.allocate(100)
+                .putInt(0x377f0682).putInt(0).array());
+        addBytes("files/unrelated", "open", java.nio.ByteBuffer.allocate(8)
+                .putLong(0xd9d505f920a163d6L).array());
+        KnowledgePortablePrivatePlan plan = inspect();
+        assertEquals(3, plan.databaseFiles);
+        assertEquals(3, plan.databasePlan.orphan);
+        assertEquals(0, plan.databasePlan.recovery);
+        assertEquals(0, plan.databasePlan.offlineCheck);
+        assertEquals(6, plan.items.size());
+        for (KnowledgePortablePrivatePlan.Item item : plan.items) {
+            assertEquals(item.entry.path, item.databaseDeferred,
+                    item.databaseHeader == KnowledgePortableDatabasePlan.Header.JOURNAL);
+        }
+    }
+
+    @Test public void matchingWalNameStillGroupsWithMainAndRequiresCheckedRecovery() throws Exception {
+        setup();
+        addBytes("files/index", "open", sqliteHeader(2));
+        addBytes("files/index-wal", "open", java.nio.ByteBuffer.allocate(32)
+                .putInt(0x377f0682).putInt(3007000).array());
+        KnowledgePortablePrivatePlan plan = inspect();
+        assertEquals(2, plan.databaseFiles);
+        assertEquals(1, plan.databasePlan.families.size());
+        assertEquals(1, plan.databasePlan.recovery);
+        assertEquals(0, plan.databasePlan.orphan);
+    }
+
     @Test public void malformedSqliteMagicIsDeferredEvenWithoutExtension() throws Exception {
         setup();
         addBytes("files/raw", "open", "SQLite format 3\0".getBytes(StandardCharsets.US_ASCII));
