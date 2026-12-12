@@ -17,7 +17,7 @@ from datetime import date
 from ..core.errors import KSError
 from ..core.ids import canonical_json
 from ..ir.terms import Interval
-from ..store.db import connect
+from ..store.db import DB_SCHEMA_VERSION, get_meta
 from ..store.workspace import Workspace
 from .aliases import (AliasSnapshot, MAX_SOURCE_ATOMS, MAX_VARIANTS,
                       one_symbol_variants)
@@ -171,8 +171,13 @@ def related_claims(workspace: Workspace, source_path: str, limit: int = 60,
         return {"matches": [], "truncated": False, "alias_search_limited": False,
                 "modal_search_limited": True,
                 "evidence_groups": [], "evidence_limited": False}
-    con = connect(workspace.db_path)
+    # The writable connection initializes metadata and can rebuild an old
+    # index. Only an explicit import may do that during relation discovery.
+    con = sqlite3.connect(workspace.db_path.resolve().as_uri() + "?mode=ro", uri=True)
     try:
+        con.execute("PRAGMA query_only=ON")
+        if get_meta(con, "db_schema") != DB_SCHEMA_VERSION:
+            raise ValueError("Analyze the notebook again before reviewing relationships")
         return indexed_related_claims(con, source_path, limit, aliases)
     finally:
         con.close()

@@ -10,6 +10,7 @@ import json
 import os
 import shutil
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from ..core.clock import clock_from_env
@@ -77,7 +78,8 @@ def _do_import(args, force: bool) -> dict:
     kb.persist()
     if not args.no_reports:
         from ..export.reports import Reporter
-        Reporter(kb, res.manifest).write_all(ws.reports_dir)
+        with closing(Reporter(kb, res.manifest)) as reporter:
+            reporter.write_all(ws.reports_dir)
     return res.manifest
 
 
@@ -148,8 +150,9 @@ def cmd_formalize(args) -> int:
     origin = None
     if args.fragment:
         from ..store.db import connect
-        row = connect(kb.ws.db_path).execute("SELECT id, plain FROM fragments WHERE id=? OR locator=?",
-                                             (args.fragment, args.fragment)).fetchone()
+        with closing(connect(kb.ws.db_path)) as con:
+            row = con.execute("SELECT id, plain FROM fragments WHERE id=? OR locator=?",
+                              (args.fragment, args.fragment)).fetchone()
         if not row:
             raise KSError(ErrorKind.QUERY_ERROR, f"fragment {args.fragment} not found")
         origin, text = row
@@ -208,7 +211,8 @@ def cmd_journal_recovery(args) -> int:
 def cmd_stats(args) -> int:
     kb = open_kb(args)
     from ..export.reports import Reporter
-    print(Reporter(kb, load_manifest(kb.ws)).knowledge_stats())
+    with closing(Reporter(kb, load_manifest(kb.ws))) as reporter:
+        print(reporter.knowledge_stats())
     return 0
 
 
@@ -319,7 +323,8 @@ def cmd_reports(args) -> int:
     from ..export.reports import Reporter
     kb = open_kb(args)
     kb.persist()
-    files = Reporter(kb, load_manifest(kb.ws)).write_all(kb.ws.reports_dir)
+    with closing(Reporter(kb, load_manifest(kb.ws))) as reporter:
+        files = reporter.write_all(kb.ws.reports_dir)
     out(args, files, "\n".join(str(kb.ws.reports_dir / f) for f in files))
     return 0
 
@@ -353,7 +358,6 @@ def cmd_review(args) -> int:
     kb = open_kb(args)
     st = kb.state
     if args.action == "list":
-        con = connect(kb.ws.db_path)
         q = ("SELECT c.id, f.locator, f.kind, f.formalization, c.paraphrase FROM candidates c JOIN fragments f "
              "ON f.id=c.origin WHERE 1=1")
         params: list = []
@@ -367,8 +371,9 @@ def cmd_review(args) -> int:
             q += " AND f.doc LIKE ?"
             params.append(args.doc + "%")
         q += " ORDER BY f.doc, f.ordinal, c.id"
-        rows = [r for r in con.execute(q, params)
-                if r[0] not in st.accepted_candidates and r[0] not in st.rejected_candidates and r[0] not in st.deferred]
+        with closing(connect(kb.ws.db_path)) as con:
+            rows = [r for r in con.execute(q, params)
+                    if r[0] not in st.accepted_candidates and r[0] not in st.rejected_candidates and r[0] not in st.deferred]
         rows = rows[: args.limit]
         out(args, [dict(zip(("id", "locator", "kind", "formalization", "paraphrase"), r)) for r in rows],
             "\n".join(f"{r[0][:21]} {r[3]:9} {r[2]:10} {r[1]}\n    {r[4][:150]}" for r in rows) or "нет кандидатов")

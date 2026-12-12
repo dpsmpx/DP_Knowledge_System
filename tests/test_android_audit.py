@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -134,14 +135,14 @@ class FullAuditTests(unittest.TestCase):
         switched = json.loads(full_library_audit(str(self.workspace), str(other)))["summary"]
         self.assertEqual(1, switched["indexed_documents"])
         self.assertEqual(0, switched["counts"]["source_conflicts"])
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             self.assertEqual([("fresh.md",)], con.execute(
                 "SELECT path FROM documents").fetchall())
         self.assertEqual(original, journal.read_bytes())
 
     def test_cancellation_preserves_previous_audit_projection(self):
         self._audit()
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             before = con.execute("SELECT path, sha256 FROM documents ORDER BY path").fetchall()
         (self.vault / "a.md").write_text("# Updated\nБорис является дизайнером.\n",
                                          encoding="utf-8")
@@ -152,7 +153,7 @@ class FullAuditTests(unittest.TestCase):
 
         with self.assertRaises(InterruptedError):
             self._audit(Cancel())
-        with sqlite3.connect(self.workspace / "var" / "ks.sqlite") as con:
+        with closing(sqlite3.connect(self.workspace / "var" / "ks.sqlite")) as con, con:
             self.assertEqual(before, con.execute(
                 "SELECT path, sha256 FROM documents ORDER BY path").fetchall())
 

@@ -7,6 +7,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -234,7 +235,7 @@ class EditorContextTests(unittest.TestCase):
         key = projected_atoms({"id": "synthetic", "nodes": [
             {"type": "claim", "assertion": assertion}
         ]}, "a.md", "F:syn", "a:2")[0][4]
-        with sqlite3.connect(Workspace(self.workspace).db_path) as con:
+        with closing(sqlite3.connect(Workspace(self.workspace).db_path)) as con, con:
             for path in ("a.md", "b.md"):
                 con.execute("UPDATE candidate_atoms SET atom_key=? WHERE doc=?", (key, path))
         related = {r["path"]: r for r in self.context()["candidate_relations"]}
@@ -255,7 +256,7 @@ class EditorContextTests(unittest.TestCase):
         before = {p: hashlib.sha256((self.vault / p).read_bytes()).hexdigest()
                   for p in self.notes}
         atom = {"p": "is_a", "args": [{"k": "sym", "v": "алекс"}]}
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             for path, start, end in (("a.md", "2023-01-01", "2024-01-01"),
                                      ("b.md", "2024-01-01", "2025-01-01")):
                 assertion = {"mod": "asserted", "neg": False, "atom": atom,
@@ -285,7 +286,7 @@ class EditorContextTests(unittest.TestCase):
         analyze_vault(str(self.workspace), str(self.vault))
         db = Workspace(self.workspace).db_path
         atom = {"p": "is_a", "args": [{"k": "sym", "v": "алекс"}]}
-        with sqlite3.connect(db) as con:
+        with closing(sqlite3.connect(db)) as con, con:
             for path, start, end in (("a.md", "2023-01-01", "2023-12-31"),
                                      ("b.md", "2024-01-01", "2024-12-31")):
                 assertion = {"mod": "asserted", "neg": path == "b.md", "atom": atom,

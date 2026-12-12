@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import sqlite3
 import unittest
+from contextlib import closing
 
 from scripts.benchmark_stage19_retrieval import (
     MAX_EVIDENCE_QUESTION_CHARS,
@@ -109,7 +110,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 benchmark(count, repeats)
 
     def test_uses_sqlite_fts4_not_substring_matching(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -124,7 +125,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 connection, 'cobalt willow', 24))
 
     def test_current_generation_and_oversized_notes_never_occupy_evidence_slots(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -144,7 +145,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 connection, 'amber violet', 24))
 
     def test_equal_casefold_paths_keep_a_stable_binary_tiebreaker(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -161,7 +162,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                                      connection, 'amber violet', 24))
 
     def test_partial_or_fallback_retains_matches_without_inventing_evidence(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -176,7 +177,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 connection, 'amber violet', 6))
 
     def test_conjunction_is_ranked_before_alphabetically_earlier_partial_hit(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -193,7 +194,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 connection, 'amber violet', 2))
 
     def test_adjacent_phrase_beats_earlier_separated_terms_without_hiding_conflicts(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -215,7 +216,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 connection, 'cobalt willow', 2))
 
     def test_no_unjustified_synonym_expansion(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -245,7 +246,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
             'amberlight', ['amber', 'amberl']))
 
     def test_late_title_promoted_within_pass_without_overriding_phrase_priority(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -270,7 +271,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
                 connection, 'amber violet', 2))
 
     def test_title_promotion_never_exceeds_two_times_the_requested_scan_window(self):
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'
@@ -290,7 +291,7 @@ class Stage19RetrievalBenchmarkTests(unittest.TestCase):
     def test_device_qa_late_english_and_russian_titles_survive_path_decoys(self):
         # Exact artificial adversary from the Android LEX-PHRASE-19 failure:
         # each title is beyond a six-result (12-candidate) body-only window.
-        with sqlite3.connect(':memory:') as connection:
+        with closing(sqlite3.connect(':memory:')) as connection, connection:
             connection.execute('CREATE TABLE notes (id INTEGER, path TEXT, title TEXT,'
                                ' generation TEXT, oversized INTEGER)')
             connection.execute('CREATE VIRTUAL TABLE documents_fts'

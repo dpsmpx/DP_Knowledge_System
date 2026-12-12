@@ -226,6 +226,16 @@ reranker or personal model. Those remain M4–M8; next block after green CI
 moves to R6 (control acceptance), with additional model runtime work retained
 for the next development pass rather than repeated diagnostic micro-slices.
 
+### R2 · чтение связей в SQLite · 12.12.2026
+
+После закрытия соединения, подготовившего тестовые данные, два сценария
+временных связей воспроизвели изменение индекса при просмотре. Причиной
+была инициализация схемы при открытии БД. Просмотр теперь читает существующий
+индекс в режиме `mode=ro` и отклоняет несовместимую версию до повторного
+анализа. [Проверки SQLite](TESTING.md#sqlite-при-просмотре-связей-и-работе-cli)
+также охватывают освобождение соединений в CLI. Результаты CI привязаны
+к коммиту в PR. Телефон не проверялся. QA-77 остаётся открытой.
+
 ### R6 backup and migration acceptance checkpoint — 05.12.2026
 
 R5 HEAD 0fc5839: Python 47530161129 / Android 47530161162 SUCCESS;

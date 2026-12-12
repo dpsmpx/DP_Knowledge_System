@@ -2,6 +2,7 @@
 import random
 import sqlite3
 import unittest
+from contextlib import closing
 
 from ksys.core.clock import FixedClock
 from ksys.core.enums import FragmentKind, Formalization
@@ -53,8 +54,8 @@ class Invariants(unittest.TestCase):
 
     def test_2_every_fragment_has_processing_status(self):
         import_vault(self.t.ws, DEMO_VAULT, FixedClock(), LanguageAnalyzer())
-        con = sqlite3.connect(self.t.ws.db_path)
-        rows = con.execute("SELECT kind, formalization FROM fragments").fetchall()
+        with closing(sqlite3.connect(self.t.ws.db_path)) as con:
+            rows = con.execute("SELECT kind, formalization FROM fragments").fetchall()
         self.assertTrue(rows)
         for kind, form in rows:
             FragmentKind(kind)
@@ -93,12 +94,12 @@ class Invariants(unittest.TestCase):
 
     def test_7_reimport_creates_no_duplicates(self):
         m1 = import_vault(self.t.ws, DEMO_VAULT, FixedClock(), LanguageAnalyzer()).manifest
-        con = sqlite3.connect(self.t.ws.db_path)
-        n1 = con.execute("SELECT COUNT(*), COUNT(DISTINCT id) FROM fragments").fetchone()
-        c1 = con.execute("SELECT COUNT(*) FROM candidates").fetchone()[0]
-        m2 = import_vault(self.t.ws, DEMO_VAULT, FixedClock(), LanguageAnalyzer(), force=True).manifest
-        n2 = con.execute("SELECT COUNT(*), COUNT(DISTINCT id) FROM fragments").fetchone()
-        c2 = con.execute("SELECT COUNT(*) FROM candidates").fetchone()[0]
+        with closing(sqlite3.connect(self.t.ws.db_path)) as con:
+            n1 = con.execute("SELECT COUNT(*), COUNT(DISTINCT id) FROM fragments").fetchone()
+            c1 = con.execute("SELECT COUNT(*) FROM candidates").fetchone()[0]
+            m2 = import_vault(self.t.ws, DEMO_VAULT, FixedClock(), LanguageAnalyzer(), force=True).manifest
+            n2 = con.execute("SELECT COUNT(*), COUNT(DISTINCT id) FROM fragments").fetchone()
+            c2 = con.execute("SELECT COUNT(*) FROM candidates").fetchone()[0]
         self.assertEqual((n1, c1, m1["import_id"]), (n2, c2, m2["import_id"]))
         self.assertEqual(n1[0], n1[1])
 
@@ -115,9 +116,9 @@ class Invariants(unittest.TestCase):
 
     def test_9_formal_representation_has_source_mapping(self):
         import_vault(self.t.ws, DEMO_VAULT, FixedClock(), LanguageAnalyzer())
-        con = sqlite3.connect(self.t.ws.db_path)
-        rows = con.execute("SELECT c.id, f.locator, f.start, f.end, f.text, f.doc FROM candidates c "
-                           "JOIN fragments f ON f.id=c.origin").fetchall()
+        with closing(sqlite3.connect(self.t.ws.db_path)) as con:
+            rows = con.execute("SELECT c.id, f.locator, f.start, f.end, f.text, f.doc FROM candidates c "
+                               "JOIN fragments f ON f.id=c.origin").fetchall()
         self.assertTrue(rows)
         for cid, loc, s, e, text, doc in rows:
             src = (DEMO_VAULT / doc).read_text(encoding="utf-8")
