@@ -15,5 +15,7 @@
         domain="sharedpref"
         path="pirate.xml"
         tools:ignore="FullBackupContent" />
+    <exclude domain="sharedpref" path="dpks_scoped_daily_backup_v1.xml" />
+    <exclude domain="sharedpref" path="dpks_scoped_peers_v1.xml" />
 </full-backup-content>
 

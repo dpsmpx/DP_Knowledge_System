@@ -1,5 +1,7 @@
 # QUERY_MODEL — диалог, операции и формат ответа
 
+Здесь описан формальный диалог [ядра](../tests/test_dialogue.py). Поисковая выдача Android использует [подбор фрагментов](STAGE19_RETRIEVAL_AND_CITATIONS.md). Ранг документа сам по себе не подтверждает утверждение.
+
 Код: `ksys/dialogue/intents.py` (классификация), `ksys/dialogue/session.py` (исполнение), `ksys/query/*` (ответы), `ksys/cli/main.py` (печать).
 
 ## 1. Классификация запроса

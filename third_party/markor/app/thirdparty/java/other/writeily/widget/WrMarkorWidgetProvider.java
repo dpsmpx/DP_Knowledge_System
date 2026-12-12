@@ -18,6 +18,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.view.View;
 import android.widget.RemoteViews;
 
 import androidx.annotation.ColorInt;
@@ -25,6 +26,7 @@ import androidx.core.content.ContextCompat;
 
 import net.gsantner.markor.ApplicationObject;
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.activity.MainActivity;
 import net.gsantner.markor.activity.openeditor.OpenFromShortcutOrWidgetActivity;
 import net.gsantner.markor.model.AppSettings;
@@ -45,6 +47,7 @@ public class WrMarkorWidgetProvider extends AppWidgetProvider {
         final int staticFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
         final int mutableFlags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
         final @ColorInt int color = ContextCompat.getColor(context, R.color.dark__primary_text);
+        final boolean protectedWidget = AppLockManager.isEnabled(context);
 
         // Perform this loop procedure for each App Widget that belongs to this provider
         for (final int appWidgetId : appWidgetIds) {
@@ -54,54 +57,72 @@ public class WrMarkorWidgetProvider extends AppWidgetProvider {
             // Get the layout for the App Widget and attach an on-click listener to the button
             final RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_layout);
 
-            views.setTextViewText(R.id.widget_header_title, GsFileUtils.getFilenameWithoutExtension(directoryF));
+            views.setTextViewText(R.id.widget_header_title, protectedWidget
+                    ? context.getString(R.string.app_lock_locked_title)
+                    : GsFileUtils.getFilenameWithoutExtension(directoryF));
 
             // ~~~Create new File~~~ Share empty text into markor, easier to access from widget than new file dialog
-            final Intent openShare = new Intent(context, OpenFromShortcutOrWidgetActivity.class)
-                    .setAction(Intent.ACTION_SEND)
-                    .putExtra(Intent.EXTRA_TEXT, "");
+            final Intent openShare = protectedWidget
+                    ? new Intent(context, MainActivity.class)
+                    : new Intent(context, OpenFromShortcutOrWidgetActivity.class)
+                            .setAction(Intent.ACTION_SEND)
+                            .putExtra(Intent.EXTRA_TEXT, "");
             views.setOnClickPendingIntent(R.id.widget_new_note, PendingIntent.getActivity(context, requestCode++, openShare, staticFlags));
             views.setInt(R.id.widget_new_note, "setColorFilter", color);
 
             // Open Folder
             final Intent goToFolder = new Intent(context, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT)
-                    .setAction(Intent.ACTION_VIEW)
-                    .putExtra(Document.EXTRA_FILE, directoryF);
+                    .addFlags(Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT);
+            if (!protectedWidget) {
+                goToFolder.setAction(Intent.ACTION_VIEW)
+                        .putExtra(Document.EXTRA_FILE, directoryF);
+            }
             views.setOnClickPendingIntent(R.id.widget_header, PendingIntent.getActivity(context, requestCode++, goToFolder, staticFlags));
 
             // Open To-do
-            final Intent openTodo = new Intent(context, OpenFromShortcutOrWidgetActivity.class)
-                    .setAction(Intent.ACTION_EDIT)
-                    .putExtra(Document.EXTRA_FILE, appSettings.getTodoFile())
-                    .putExtra(Document.EXTRA_FILE_LINE_NUMBER, -1);
+            final Intent openTodo = protectedWidget
+                    ? new Intent(context, MainActivity.class)
+                    : new Intent(context, OpenFromShortcutOrWidgetActivity.class)
+                            .setAction(Intent.ACTION_EDIT)
+                            .putExtra(Document.EXTRA_FILE, appSettings.getTodoFile())
+                            .putExtra(Document.EXTRA_FILE_LINE_NUMBER, -1);
             views.setOnClickPendingIntent(R.id.widget_todo, PendingIntent.getActivity(context, requestCode++, openTodo, staticFlags));
             views.setInt(R.id.widget_todo, "setColorFilter", color);
 
             // Open QuickNote
-            final Intent openQuickNote = new Intent(context, OpenFromShortcutOrWidgetActivity.class)
-                    .setAction(Intent.ACTION_EDIT)
-                    .putExtra(Document.EXTRA_FILE, appSettings.getQuickNoteFile())
-                    .putExtra(Document.EXTRA_FILE_LINE_NUMBER, -1);
+            final Intent openQuickNote = protectedWidget
+                    ? new Intent(context, MainActivity.class)
+                    : new Intent(context, OpenFromShortcutOrWidgetActivity.class)
+                            .setAction(Intent.ACTION_EDIT)
+                            .putExtra(Document.EXTRA_FILE, appSettings.getQuickNoteFile())
+                            .putExtra(Document.EXTRA_FILE_LINE_NUMBER, -1);
             views.setOnClickPendingIntent(R.id.widget_quicknote, PendingIntent.getActivity(context, requestCode++, openQuickNote, staticFlags));
             views.setInt(R.id.widget_quicknote, "setColorFilter", color);
 
             // Open Notebook
             final Intent goHome = new Intent(context, MainActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT)
-                    .setAction(Intent.ACTION_VIEW)
-                    .putExtra(Document.EXTRA_FILE, appSettings.getNotebookDirectory());
+                    .addFlags(Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT);
+            if (!protectedWidget) {
+                goHome.setAction(Intent.ACTION_VIEW)
+                        .putExtra(Document.EXTRA_FILE, appSettings.getNotebookDirectory());
+            }
             views.setOnClickPendingIntent(R.id.widget_main, PendingIntent.getActivity(context, requestCode++, goHome, staticFlags));
             views.setInt(R.id.widget_main, "setColorFilter", color);
 
             // ListView
             final Intent notesListIntent = new Intent(context, WrFilesWidgetService.class)
-                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                    .putExtra(Document.EXTRA_FILE, directoryF);
+                    .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+            if (!protectedWidget) notesListIntent.putExtra(Document.EXTRA_FILE, directoryF);
             notesListIntent.setData(Uri.parse(notesListIntent.toUri(Intent.URI_INTENT_SCHEME)));
 
-            views.setEmptyView(R.id.widget_list_container, R.id.widget_empty_hint);
+            views.setEmptyView(R.id.widget_notes_list, R.id.widget_empty_hint);
             views.setRemoteAdapter(R.id.widget_notes_list, notesListIntent);
+            views.setTextViewText(R.id.widget_empty_hint, protectedWidget
+                    ? context.getString(R.string.app_lock_locked_title) : "");
+            views.setViewVisibility(R.id.widget_notes_list,
+                    protectedWidget ? View.GONE : View.VISIBLE);
+            views.setViewVisibility(R.id.widget_empty_hint,
+                    protectedWidget ? View.VISIBLE : View.GONE);
 
             final Intent openNoteIntent = new Intent(context, OpenFromShortcutOrWidgetActivity.class);
             final PendingIntent openNotePendingIntent = PendingIntent.getActivity(context, requestCode++, openNoteIntent, mutableFlags);
@@ -127,6 +148,9 @@ public class WrMarkorWidgetProvider extends AppWidgetProvider {
 
         // Update List
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_notes_list);
+
+        // Replace launcher-cached filenames immediately when privacy is enabled.
+        new WrMarkorWidgetProvider().onUpdate(context, appWidgetManager, appWidgetIds);
 
         // Trigger remote views update
         context.sendBroadcast(new Intent(context, WrMarkorWidgetProvider.class)

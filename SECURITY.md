@@ -1,6 +1,17 @@
 # Publication and privacy boundary
 
-The `main` branch contains the reusable knowledge-system engine, technical documentation, synthetic fixtures, and an unchanged snapshot of the public Markor source in `third_party/markor/`. A separate public integration branch contains Android-specific modifications and must follow the same privacy rules. No branch or release must contain a personal vault, credentials, account identifiers, imported fragments, generated reports, journals, model memories, or full historical Git objects from private sources.
+## Android storage and distribution
+
+The integrated client is `com.dpsmpx.dpks`. The independent Compose prototype
+has a separate ID and no access to the integrated app's private storage.
+[Migration ZIP files](docs/DATA_RECOVERY.md) may contain plaintext sources
+and journal entries even when the manifest and preferences are protected.
+Do not publish those files, device grants, peer invitations or personal benchmarks.
+App lock protects entry to DPKS. Other apps with folder access can still
+read shared Markdown. Verify the source revision, APK digest and certificate
+before any update. A debug artifact is for isolated QA only.
+
+This repository contains the reusable knowledge-system engine, technical documentation, synthetic fixtures, and a Markor-based Android fork in `third_party/markor/`, with original authorship and upstream licenses preserved. Production acceptance is tracked in [the integration checklist](docs/INTEGRATION_ACCEPTANCE.md). No branch or release may contain a personal vault, credentials, account identifiers, imported fragments, generated reports, journals, model memories, or full historical Git objects from private sources.
 
 ## Rules for contributions
 
@@ -12,4 +23,4 @@ The `main` branch contains the reusable knowledge-system engine, technical docum
 
 ## Boundaries
 
-This is a research project. The Android integration is developed on `feature/knowledge-android` and must not be confused with the still-unintegrated `main` tree or with a device-validated production application. Automated pattern checks reduce accidental leaks but do not prove that arbitrary prose is non-sensitive. Human review remains required.
+This is a research prototype. The Android integration candidate combines the client and Python knowledge engine, but CI and synthetic fixtures cannot substitute for real-device UI/SAF, privacy, migration or recovery tests. Automated pattern checks reduce accidental leaks but cannot prove that prose contains no sensitive data. Human review and explicit owner approval remain required before release.

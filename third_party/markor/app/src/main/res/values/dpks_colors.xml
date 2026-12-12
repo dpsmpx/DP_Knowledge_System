@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DPKS semantic color roles. SPDX-License-Identifier: Apache-2.0 -->
+<resources>
+    <color name="dpks_primary">#315C87</color>
+    <color name="dpks_on_primary">#FFFFFF</color>
+    <color name="dpks_primary_container">#D5E7FA</color>
+    <color name="dpks_on_primary_container">#102F4A</color>
+    <color name="dpks_secondary">#4B6075</color>
+    <color name="dpks_on_secondary">#FFFFFF</color>
+    <color name="dpks_secondary_container">#DDE7F0</color>
+    <color name="dpks_on_secondary_container">#233849</color>
+    <color name="dpks_tertiary">#416858</color>
+    <color name="dpks_on_tertiary">#FFFFFF</color>
+    <color name="dpks_tertiary_container">#D6EEE0</color>
+    <color name="dpks_on_tertiary_container">#163D2D</color>
+    <color name="dpks_surface">#F8FAFC</color>
+    <color name="dpks_on_surface">#1A242E</color>
+    <color name="dpks_surface_variant">#E0E7EE</color>
+    <color name="dpks_on_surface_variant">#435362</color>
+    <color name="dpks_surface_container">#EDF1F5</color>
+    <color name="dpks_surface_container_low">#F2F5F8</color>
+    <color name="dpks_surface_container_high">#E5EBF1</color>
+    <color name="dpks_surface_container_highest">#DDE5ED</color>
+    <color name="dpks_surface_container_lowest">#FFFFFF</color>
+    <color name="dpks_outline">#687887</color>
+    <color name="dpks_outline_variant">#CBD5DF</color>
+    <color name="dpks_error">#B3261E</color>
+    <color name="dpks_on_error">#FFFFFF</color>
+    <color name="dpks_error_container">#F9DEDC</color>
+    <color name="dpks_on_error_container">#410E0B</color>
+</resources>

@@ -6,6 +6,7 @@ import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.format.todotxt.TodoTxtTask;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.markor.model.Document;
@@ -35,6 +36,7 @@ public class TodoWidgetRemoteViewsFactory implements RemoteViewsService.RemoteVi
     @Override
     public void onDataSetChanged() {
         _tasks.clear();
+        if (AppLockManager.isEnabled(_context)) return;
         final String content = _document.loadContent(_context);
         if (content == null) {
             return;
@@ -50,12 +52,18 @@ public class TodoWidgetRemoteViewsFactory implements RemoteViewsService.RemoteVi
 
     @Override
     public int getCount() {
-        return _tasks.size();
+        return AppLockManager.isEnabled(_context) ? 0 : _tasks.size();
     }
 
     @Override
     public RemoteViews getViewAt(int position) {
         RemoteViews views = new RemoteViews(_context.getPackageName(), R.layout.todo_widget_list_item);
+        if (AppLockManager.isEnabled(_context) || position < 0
+                || position >= _tasks.size()) {
+            views.setTextViewText(R.id.todo_widget_item_text,
+                    _context.getString(R.string.app_lock_locked_title));
+            return views;
+        }
         views.setTextViewText(R.id.todo_widget_item_text, _tasks.get(position).getDescription());
         views.setInt(R.id.todo_widget_item_text, "setTextColor", _appSettings.getEditorForegroundColor());
 

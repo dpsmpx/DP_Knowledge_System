@@ -125,6 +125,25 @@ class Engine:
             e._add_item(aid, a)
         return e
 
+    def fork(self) -> "Engine":
+        """Independent mutable graph, sharing only immutable IR/justifications.
+
+        Copy every mutable mapping and each contained set; cached attributes
+        on frozen IR values do not change their logical content. The fork can
+        be discarded after speculative additions or removals.
+        """
+        other = Engine(self.max_items)
+        other.items = self.items.copy()
+        other.rules = self.rules.copy()
+        other.just = self.just.copy()
+        other.base = {k: v.copy() for k, v in self.base.items()}
+        other.by_concl = {k: v.copy() for k, v in self.by_concl.items()}
+        other.by_prem = {k: v.copy() for k, v in self.by_prem.items()}
+        other.index = {k: v.copy() for k, v in self.index.items()}
+        other.index_a0 = {k: v.copy() for k, v in self.index_a0.items()}
+        other.index_a1 = {k: v.copy() for k, v in self.index_a1.items()}
+        return other
+
     # ------------------------------------------------------------------ index
     @staticmethod
     def _key(a: Assertion) -> tuple:
@@ -262,6 +281,22 @@ class Engine:
         self._add_item(aid, a)
         produced = self._propagate({aid})
         return Delta(added={aid} | produced)
+
+    def add_bases(self, facts) -> Delta:
+        """Register new sources, then propagate only the combined fresh delta.
+
+        Like add_base, this mutates the receiver; use an isolated fork for
+        preflight where an inference error must not affect the live graph.
+        """
+        delta: set = set()
+        for assertion, source in facts:
+            aid = assertion.id
+            self.base.setdefault(aid, set()).add(source)
+            if aid not in self.items:
+                self._add_item(aid, assertion)
+                delta.add(aid)
+        produced = self._propagate(set(delta)) if delta else set()
+        return Delta(added=delta | produced)
 
     def add_rule(self, rid: str, rule: Rule) -> Delta:
         if rid in self.rules:

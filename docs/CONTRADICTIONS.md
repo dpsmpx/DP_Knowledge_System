@@ -1,5 +1,7 @@
 # CONTRADICTIONS — паранепротиворечивость и аргументация
 
+Android показывает возможные расхождения с учётом времени, источника и контекста. Перед применением формального вердикта проверьте, относятся ли высказывания к одной сущности и версии. См. [проверку источников](STAGE18_COMPLETION_GATE.md) и [тесты вывода](../tests/test_inference.py).
+
 Код: `ksys/query/answers.py` (вердикты, противоречия), `ksys/argumentation/grounded.py`, `ksys/query/hypothesis.py`, `ksys/validation/schema.py`, `ksys/query/smt.py`.
 
 ## 1. Логика Белнапа (FOUR)

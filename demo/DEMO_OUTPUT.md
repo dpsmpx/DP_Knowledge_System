@@ -130,7 +130,7 @@ STATUS:    PROVEN
 ANSWER:    Да — доказано из принятого знания.
 
 EVIDENCE:
-  {"id": "D:6e0ea968bceae563", "ksf": "uses(алекс, python)", "kind": "DERIVED", "paraphrase": "Алекс использует Python.", "rules": ["R:50604b69803649dc"]}
+  {"id": "D:6e0ea968bceae563", "ksf": "uses(алекс, python)", "kind": "DERIVED", "paraphrase": "Алекс использует Python.", "rules": ["R:50604b69803649dc"], "source_freshness": "not_evaluated"}
 
 DERIVATION:
 D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=unrated]
@@ -139,6 +139,9 @@ D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=un
    │     ← F:7df073a6c23964d3 HUMAN_ACCEPTED решение J:8c6b184a5841aee8 human:me 2026-01-01T00:00:00Z; источник: human_input «Алекс является разработчиком.»
    └─ F:5b41e6de85db004a works_with(алекс, python)  [ASSERTED, уверенность=unrated]
          ← F:5b41e6de85db004a HUMAN_ACCEPTED решение J:4a94dc0e14f63d50 human:me 2026-01-01T00:00:01Z; источник: human_input «Алекс работает с Python.»
+
+NOTES:
+Актуальность источников выводимых утверждений пока не оценена.
 ```
 
 ## Сценарий 2. Противоречивые факты
@@ -1109,7 +1112,7 @@ MARK AS CLAIM/HYPOTHESIS: --as claim|hypothesis
 MARK AS UNKNOWN: review defer
 
 COMMITTED:
-J:b0a0ebced3ec5e4f
+J:113a8b3e69d304e6
 
 > Добавь факт: Алекс держит магазин.
 OPERATION: ASSERT (assert)
@@ -1250,7 +1253,7 @@ MARK AS CLAIM/HYPOTHESIS: --as claim|hypothesis
 MARK AS UNKNOWN: review defer
 
 COMMITTED:
-J:6968e3801a6cd869
+J:b4655460d8f8a3da
 
 > Кто использует Git?
 OPERATION: ASK (question)
@@ -1258,7 +1261,7 @@ STATUS:    PROVEN
 ANSWER:    WHO=алекс
 
 BINDINGS:
-  {"binding": {"WHO": "алекс"}, "evidence": ["F:6062fdea6d3fab7d"]}
+  {"binding": {"WHO": "алекс"}, "evidence": ["F:6062fdea6d3fab7d"], "evidence_freshness": [{"id": "F:6062fdea6d3fab7d", "source_freshness": "not_applicable", "source_freshness_by_record": {"F:6062fdea6d3fab7d": "not_applicable"}}]}
 ```
 
 ## Сценарий 8. Разные слова — одно знание
@@ -1459,6 +1462,18 @@ D:6e0ea968bceae563 uses(алекс, python)  [DERIVED, уверенность=un
    └─ F:5b41e6de85db004a works_with(алекс, python)  [ASSERTED, уверенность=high]
          ← F:5b41e6de85db004a HUMAN_ACCEPTED решение J:391f3617ff4c6a34 human:me 2026-01-01T00:00:02Z; источник: people/alex.md::b2.2 «Алекс работает с Python.»
 
+SOURCE_FRESHNESS:
+{
+  "scope": "reachable_bases_and_rules",
+  "trace_truncated": false,
+  "records": {
+    "F:5b41e6de85db004a": "unverified",
+    "F:7df073a6c23964d3": "unverified",
+    "R:50604b69803649dc": "not_applicable"
+  },
+  "needs_review": true
+}
+
 > Откуда взялся этот вывод?
 OPERATION: TRACE (trace)
 STATUS:    TRACED
@@ -1506,6 +1521,18 @@ TRACE:
       "verifier": "human:me"
     }
   ]
+}
+
+SOURCE_FRESHNESS:
+{
+  "scope": "reachable_bases_and_rules",
+  "trace_truncated": false,
+  "records": {
+    "F:5b41e6de85db004a": "unverified",
+    "F:7df073a6c23964d3": "unverified",
+    "R:50604b69803649dc": "not_applicable"
+  },
+  "needs_review": true
 }
 ```
 

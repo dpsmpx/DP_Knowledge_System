@@ -92,7 +92,9 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
 
     @SuppressLint("ApplySharedPref")
     public void resetSettings(final SharedPreferences pref) {
-        pref.edit().clear().commit();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            pref.edit().clear().commit();
+        }
     }
 
     public boolean isPrefSet(@StringRes int stringKeyResourceId) {
@@ -120,11 +122,11 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     }
 
     public SharedPreferences getDefaultPreferences() {
-        return _prefApp;
+        return GsPreferenceWriteBarrier.coordinated(_prefApp);
     }
 
     public SharedPreferences.Editor getDefaultPreferencesEditor() {
-        return _prefApp.edit();
+        return GsPreferenceWriteBarrier.editor(_prefApp.edit());
     }
 
     public String getDefaultPreferencesName() {
@@ -176,15 +178,21 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     // Getter & Setter for String
     //
     public void setString(@StringRes int keyResourceId, String value, final SharedPreferences... pref) {
-        gp(pref).edit().putString(rstr(keyResourceId), value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putString(rstr(keyResourceId), value).apply();
+        }
     }
 
     public void setString(String key, String value, final SharedPreferences... pref) {
-        gp(pref).edit().putString(key, value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putString(key, value).apply();
+        }
     }
 
     public void setString(@StringRes int keyResourceId, @StringRes int defaultValueResourceId, final SharedPreferences... pref) {
-        gp(pref).edit().putString(rstr(keyResourceId), rstr(defaultValueResourceId)).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putString(rstr(keyResourceId), rstr(defaultValueResourceId)).apply();
+        }
     }
 
     public String getString(@StringRes int keyResourceId, String defaultValue, final SharedPreferences... pref) {
@@ -266,11 +274,15 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     // Getter & Setter for integer
     //
     public void setInt(@StringRes int keyResourceId, int value, final SharedPreferences... pref) {
-        gp(pref).edit().putInt(rstr(keyResourceId), value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putInt(rstr(keyResourceId), value).apply();
+        }
     }
 
     public void setInt(String key, int value, final SharedPreferences... pref) {
-        gp(pref).edit().putInt(key, value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putInt(key, value).apply();
+        }
     }
 
     public int getInt(@StringRes int keyResourceId, int defaultValue, final SharedPreferences... pref) {
@@ -354,11 +366,15 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     // Getter & Setter for Long
     //
     public void setLong(@StringRes int keyResourceId, long value, final SharedPreferences... pref) {
-        gp(pref).edit().putLong(rstr(keyResourceId), value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putLong(rstr(keyResourceId), value).apply();
+        }
     }
 
     public void setLong(String key, long value, final SharedPreferences... pref) {
-        gp(pref).edit().putLong(key, value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putLong(key, value).apply();
+        }
     }
 
     public long getLong(@StringRes int keyResourceId, long defaultValue, final SharedPreferences... pref) {
@@ -377,11 +393,15 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     // Getter & Setter for Float
     //
     public void setFloat(@StringRes int keyResourceId, float value, final SharedPreferences... pref) {
-        gp(pref).edit().putFloat(rstr(keyResourceId), value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putFloat(rstr(keyResourceId), value).apply();
+        }
     }
 
     public void setFloat(String key, float value, final SharedPreferences... pref) {
-        gp(pref).edit().putFloat(key, value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putFloat(key, value).apply();
+        }
     }
 
     public float getFloat(@StringRes int keyResourceId, float defaultValue, final SharedPreferences... pref) {
@@ -419,11 +439,15 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     // Getter & Setter for boolean
     //
     public void setBool(@StringRes int keyResourceId, boolean value, final SharedPreferences... pref) {
-        gp(pref).edit().putBoolean(rstr(keyResourceId), value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putBoolean(rstr(keyResourceId), value).apply();
+        }
     }
 
     public void setBool(String key, boolean value, final SharedPreferences... pref) {
-        gp(pref).edit().putBoolean(key, value).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().putBoolean(key, value).apply();
+        }
     }
 
     public boolean getBool(@StringRes int keyResourceId, boolean defaultValue, final SharedPreferences... pref) {
@@ -561,11 +585,15 @@ public class GsSharedPreferencesPropertyBackend implements GsPropertyBackend<Str
     }
 
     public void remove(@StringRes int keyResourceId, final SharedPreferences... pref) {
-        gp(pref).edit().remove(rstr(keyResourceId)).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().remove(rstr(keyResourceId)).apply();
+        }
     }
 
     public void remove(final String key, final SharedPreferences... pref) {
-        gp(pref).edit().remove(key).apply();
+        synchronized (GsPreferenceWriteBarrier.LOCK) {
+            gp(pref).edit().remove(key).apply();
+        }
     }
 
     /**

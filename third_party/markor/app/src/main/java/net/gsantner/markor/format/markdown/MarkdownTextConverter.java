@@ -46,6 +46,7 @@ import com.vladsch.flexmark.util.html.MutableAttributes;
 import com.vladsch.flexmark.util.misc.Extension;
 
 import net.gsantner.markor.R;
+import net.gsantner.markor.activity.AppLockManager;
 import net.gsantner.markor.format.TextConverterBase;
 import net.gsantner.markor.model.AppSettings;
 import net.gsantner.opoc.util.GsContextUtils;
@@ -219,6 +220,13 @@ public class MarkdownTextConverter extends TextConverterBase {
                 + CSS_LIST_TASK_NO_BULLET
                 + CSS_LINK_SOFT_WRAP
                 + CSS_PARAGRAPH_SOFT_WRAP;
+
+        // DPKS preview only: fill gaps left by Markdown autolinks without rewriting source.
+        // The helper walks rendered text nodes, skipping existing anchors and code blocks.
+        if (AppLockManager.isDpks(context)) {
+            head += JS_PREFIX + "dpks/linkify-bare-urls.js" + JS_POSTFIX;
+            onLoadJs += "if(window.dpksLinkifyBareUrls){window.dpksLinkifyBareUrls(document.body);}";
+        }
 
         // Presentations
         final boolean enablePresentationBeamer = markup.contains("\nclass:beamer") || markup.contains("\nclass: beamer");

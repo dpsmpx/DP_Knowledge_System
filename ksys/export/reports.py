@@ -7,6 +7,7 @@ import_id/knowledge commit), поэтому их diff в git показывае�
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections import Counter
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from ..inference.engine import complement_support
 from ..query.answers import Answerer
 from ..query.hypothesis import HypothesisEngine
 from ..store.db import connect
+from .freshness import source_freshness
+from .relocation import IndexedRelocation
 
 REVIEW_KINDS = {K.CLAIM.value, K.RULE.value, K.DEFINITION.value, K.HYPOTHESIS.value, K.OPINION.value,
                 K.PREFERENCE.value, K.DECISION.value, K.EVENT.value, K.PLAN.value, K.PROCEDURE.value,
@@ -341,6 +344,32 @@ class Reporter:
         return "\n".join(lines) + "\n"
 
     # ------------------------------------------------------------------ PROVENANCE
+    def _indexed_citation_context(self, source):
+        """Use only the retained index row for the exact accepted revision.
+
+        The index is disposable and not authenticated; a match is a diagnostic
+        hint, not proof of historical semantic context.
+        """
+        try:
+            row = self.con.execute(
+                "SELECT f.block_type, f.unit_role, f.depth, f.heading_path "
+                "FROM fragments f JOIN documents d ON d.path=f.doc "
+                "WHERE f.id=? AND f.doc=? AND d.sha256=? AND d.status='PARSED' "
+                "AND f.start=? AND f.end=? AND f.text=? AND f.text_hash=?",
+                (source["fragment_id"], source["document"], source["document_sha"],
+                 *source["span"], source["text"], source["text_hash"])).fetchone()
+            if row is None:
+                return None
+            block, role, depth, headings = row
+            headings = json.loads(headings)
+            if (not isinstance(block, str) or not isinstance(role, str) or
+                    type(depth) is not int or depth < 0 or not isinstance(headings, list)
+                    or not all(isinstance(h, str) for h in headings)):
+                return None
+            return block, role, depth, tuple(headings)
+        except (sqlite3.Error, KeyError, TypeError, ValueError, OverflowError):
+            return None
+
     def provenance_report(self) -> str:
         kb = self.kb
         st = kb.state
@@ -364,7 +393,69 @@ class Reporter:
         no_prov = [r.id for r in st.authoritative() if not r.provenance]
         no_just = [a for a in kb.auth.items if not kb.auth.is_base(a) and not kb.auth.by_concl.get(a)]
         chain = kb.journal.verify()
+        configured = kb.ws.config().get("vault")
+        vault = kb.ws.root / configured if isinstance(configured, str) and configured else None
+        relocation = IndexedRelocation(self.con, vault)
+        freshness = source_freshness(kb, include_spans=True,
+                                     indexed_context=self._indexed_citation_context,
+                                     indexed_relocation=relocation.find)
         lines = ["# PROVENANCE_REPORT", ""] + self.header
+        lines += ["## Актуальность живых источников", "",
+                  "Проверка SHA-256 документа, независимо от индекса. "
+                  "Статус принятия не меняется; свежесть выводов не проверена.", ""]
+        lines += _table(["статус ревизии", "записей"], sorted(freshness["counts"].items()))
+        span_counts = Counter(check["span_status"]
+                              for record in freshness["records"].values()
+                              for check in record["sources"])
+        lines += ["", "## Живые координаты цитат", "",
+                  "same_span — дословный текст по прежним координатам; different_span — текст там изменён "
+                  "или смещён; unverified — нет надёжной сверки. Это не переоценка смысла или доказательства.", ""]
+        lines += _table(["статус координат", "источников"], sorted(span_counts.items()))
+        location_counts = Counter(check["location_status"]
+                                  for record in freshness["records"].values()
+                                  for check in record["sources"])
+        lines += ["", "## Буквальный поиск цитат в исходном документе", "",
+                  "unique_same_span / unique_elsewhere — одно дословное совпадение; ambiguous — несколько; "
+                  "absent — совпадений нет; unverified — проверка недоступна или исчерпан бюджет. "
+                  "Совпадение не доказывает идентичность фрагмента; координаты в журнале не меняются.", ""]
+        lines += _table(["статус поиска", "источников"], sorted(location_counts.items()))
+        fragment_counts = Counter(check["fragment_status"]
+                                  for record in freshness["records"].values()
+                                  for check in record["sources"])
+        lines += ["", "## Границы живых фрагментов", "",
+                  "same_fragment_id / different_fragment_id — уникальная цитата совпала с целым листом "
+                  "текущего парсера; not_exact_leaf — нет точного совпадения границ; "
+                  "unverified — проверка недоступна. Даже прежний ID не подтверждает прежний контекст.", ""]
+        lines += _table(["статус фрагмента", "источников"], sorted(fragment_counts.items()))
+        context_counts = Counter(check["indexed_context_status"]
+                                 for record in freshness["records"].values()
+                                 for check in record["sources"])
+        lines += ["", "## Структурный контекст относительно исторического индекса", "",
+                  "same_indexed_context / changed_indexed_context — сравнение типа блока, роли, "
+                  "глубины и пути заголовков с индексом принятой ревизии. Индекс не авторитетен; "
+                  "при отсутствии точной исторической строки — unverified. Смысл и соседние фразы не проверены.", ""]
+        lines += _table(["статус контекста", "источников"], sorted(context_counts.items()))
+        saved_counts = Counter(check["saved_context_status"]
+                               for record in freshness["records"].values()
+                               for check in record["sources"])
+        lines += ["", "## Контекст, сохранённый в provenance решения", "",
+                  "same_saved_context / changed_saved_context — сравнение структурного отпечатка "
+                  "с сохранённым при рассмотрении кандидата; unverified — нет совместимого отпечатка. "
+                  "Не является проверкой смысла или соседнего текста.", ""]
+        lines += _table(["статус сохранённого контекста", "источников"], sorted(saved_counts.items()))
+        cross_counts = Counter(check["cross_document"]["status"]
+                               for record in freshness["records"].values()
+                               for check in record["sources"])
+        limited = sum(bool(check["cross_document"].get("limited"))
+                      for record in freshness["records"].values()
+                      for check in record["sources"])
+        lines += ["", "## Междокументные кандидаты из индекса", "",
+                  "Для stale/missing: дословный span в другом индексированном документе "
+                  "с совпадающим живым SHA-256. Это ограниченный поиск, не глобальная уникальность, "
+                  "не подтверждение переноса и не разрешение навигации.",
+                  f"Неполных или недоступных проверок: {limited}.", ""]
+        lines += _table(["статус поиска в индексе", "источников"], sorted(cross_counts.items()))
+        lines += ["", "Индексные статусы ниже отражают последний импорт, а не живую ревизию.", ""]
         lines += ["## Инварианты", ""]
         lines += _table(["инвариант", "нарушений"], [
             ("авторитетная запись без provenance", len(no_prov)),
@@ -375,12 +466,26 @@ class Reporter:
         lines += ["", "## Источники provenance записей", ""] + _table(["тип / состояние", "записей provenance"],
                                                                       sorted(status.items()))
         if rows:
-            lines += ["", "## Источник изменился", ""] + [f"- {r} `{l}` — {s}" for r, l, s in rows]
+            lines += ["", "## Расхождения в индексе последнего импорта", ""] + [f"- {r} `{l}` — {s}" for r, l, s in rows]
         lines += ["", "## Записи и их происхождение", ""]
         for rec in sorted(st.records.values(), key=lambda r: r.id):
             p = rec.provenance[-1] if rec.provenance else {}
             src = p.get("locator") or p.get("document") or p.get("source_type")
-            lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] {rec.node.ksf()} ← "
+            checks = freshness["records"][rec.id]["sources"]
+            spans = ",".join(check["span_status"] for check in checks)
+            locations = ",".join(check["location_status"] for check in checks)
+            fragments = ",".join(check["fragment_status"] for check in checks)
+            contexts = ",".join(check["indexed_context_status"] for check in checks)
+            saved = ",".join(check["saved_context_status"] for check in checks)
+            cross = ",".join(check["cross_document"]["status"] for check in checks)
+            lines.append(f"- `{rec.id}` [{rec.status.value}, {rec.confidence.value}] "
+                         f"[source_freshness={freshness['records'][rec.id]['status']}] "
+                         f"[source_spans={spans or 'not_applicable'}] "
+                         f"[citation_locations={locations or 'not_applicable'}] "
+                         f"[citation_fragments={fragments or 'not_applicable'}] "
+                         f"[citation_contexts={contexts or 'not_applicable'}] "
+                         f"[saved_contexts={saved or 'not_applicable'}] "
+                         f"[cross_document={cross or 'not_applicable'}] {rec.node.ksf()} ← "
                          f"{p.get('journal_entry')} {p.get('verifier')} · {src}")
         return "\n".join(lines) + "\n"
 

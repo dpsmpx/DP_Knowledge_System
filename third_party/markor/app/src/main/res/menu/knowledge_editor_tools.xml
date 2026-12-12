@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- DPKS contributors, 2026. SPDX-License-Identifier: Apache-2.0 -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/knowledge_editor_inspect" android:title="@string/knowledge_editor_inspect" />
+    <item android:id="@+id/knowledge_editor_review_selection" android:title="@string/knowledge_editor_review_selection" />
+    <item android:id="@+id/knowledge_editor_source_inspector" android:title="@string/knowledge_editor_source_inspector" />
+    <item android:id="@+id/knowledge_editor_highlights" android:title="@string/knowledge_editor_highlights" />
+    <item android:id="@+id/knowledge_editor_backlinks" android:title="@string/knowledge_editor_backlinks" />
+</menu>

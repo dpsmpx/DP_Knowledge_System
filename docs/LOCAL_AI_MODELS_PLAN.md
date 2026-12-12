@@ -1,5 +1,21 @@
 # DPKS — четыре необязательных класса локальных моделей и их проверка
 
+## Что можно проверить в текущей версии
+
+| Этап | Реализация | Остаётся проверить |
+|---|---|---|
+| M0–M2 | Согласие на сеть, импорт, каталог, манифесты, оценка веса, микротесты | Устройство, потеря доступа, ошибки загрузки и отмены, полный жизненный цикл по каждой роли |
+| [M3](MODEL_M3_E5_TENSOR_CONTRACT.md) | Локальный E5 в изолированном ONNX CPU-процессе, индекс и тест качества | Реальные варианты весов, сравнительные замеры и устойчивость |
+| [M4](MODEL_M4_EXPERIMENTAL.md) и [M5](MODEL_M5_EXPERIMENTAL.md) | Отдельный debug ARM64 с llama.cpp, фиксированные задания генерации и оценки | Запуск с весами Qwen3, эталонные оценки, память, отмена и качество ссылок |
+| [M6](MODEL_M6_SESSION.md) | Ручные метки, логистическая модель, три локальные версии, разовый предпросмотр | Работа с Keystore на телефоне, переносимость и применение в обычном поиске |
+| [M7](MODEL_M7_COMPARATIVE.md) | 24 заметки и 14 вопросов. FTS12/M5/M6 получают общих кандидатов. E5/RRF измеряются отдельно | Повторные замеры, более крупные корпуса, реальные веса и сопоставимость нагрузок |
+| M8 | [Подготовлены проверки](INTEGRATION_ACCEPTANCE.md) | Физический прогон, работа полностью без моделей, переключение, ресурсы, лицензии и приватность |
+
+Ни один эксперимент не меняет обычное ранжирование без согласия.
+Описания ранних этапов ниже показывают развитие контрактов по датам.
+
+## Целевые требования
+
 **Решение владельца:** 24.11.2026. **Статус:** утверждённые требования и
 проверяемая программа реализации, **не готовый функционал APK**. Этот план
 дополняет [PRODUCT_REQUIREMENTS.md](PRODUCT_REQUIREMENTS.md),
@@ -66,14 +82,14 @@ redirect и длины HTTP-ответа. [PR #134](https://github.com/dpsmpx/DP
 Без эталонного хеша неполная загрузка по-прежнему не сохраняется для
 продолжения. Это не докачка многокомпонентных комплектов и не
 автоматическая авторизация в gated-репозиториях. Подробности —
-[`MODEL_M1_DOWNLOAD_RESUME.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M1_DOWNLOAD_RESUME.md).
+[`MODEL_M1_DOWNLOAD_RESUME.md`](MODEL_M1_DOWNLOAD_RESUME.md).
 **Следующий частичный MODEL-M1:**
 [PR #143](https://github.com/dpsmpx/DP_Knowledge_System/pull/143)
 ввёл диагностический `KnowledgeModelPackageContract` v1, который
 для каждой роли показывает недостающие tokenizer/config, шаблоны,
 контракт признаков, ревизию, лицензию и Android backend; все веса
 остаются `runnable=false`. Подробности —
-[`MODEL_M1_PACKAGE_CONTRACT.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M1_PACKAGE_CONTRACT.md).
+[`MODEL_M1_PACKAGE_CONTRACT.md`](MODEL_M1_PACKAGE_CONTRACT.md).
 [PR #145](https://github.com/dpsmpx/DP_Knowledge_System/pull/145)
 добавил **ручной импорт комплекта сопутствующих файлов** по
 `dpks-model-package.json` с ограниченным и строгим JSON-контрактом,
@@ -82,7 +98,7 @@ redirect и длины HTTP-ответа. [PR #134](https://github.com/dpsmpx/DP
 несовпадении и явным удалением. Это **не** готовый runtime и не
 автоматическая установка tokenizer: пользователь выбирает все
 компоненты сам. Описание формата —
-[`MODEL_M1_PACKAGE_MANIFEST.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M1_PACKAGE_MANIFEST.md).
+[`MODEL_M1_PACKAGE_MANIFEST.md`](MODEL_M1_PACKAGE_MANIFEST.md).
 [PR #147](https://github.com/dpsmpx/DP_Knowledge_System/pull/147)
 добавил **отдельную ручную повторную проверку SHA-256 всего комплекта**:
 веса и сопутствующие файлы читаются заново в отменяемом worker, поэтому
@@ -534,7 +550,7 @@ PC/Tailscale/cloud-подключений на Android. Проверки Android
 не заменяют тестов фактического трафика, доступности диалога и
 отмены на телефоне. MODEL-M0 **остаётся незакрытым** до аппаратного QA
 PC/LAN/Tailscale/cloud/offline-отказов; подробности — в
-[`MODEL_M0_NETWORK_CONSENT.md`](https://github.com/dpsmpx/DP_Knowledge_System/blob/feature/stage18-context-temporal-relations/docs/MODEL_M0_NETWORK_CONSENT.md).
+[`MODEL_M0_NETWORK_CONSENT.md`](MODEL_M0_NETWORK_CONSENT.md).
 Не реализованы криптографическая проверка происхождения ревизий,
 автоматическая поставка полных комплектов и gated-авторизация,
 возобновление загрузок без эталонного хеша, валидация model/tokenizer/engine,
@@ -733,6 +749,70 @@ off-device контекст и отказ каждого типа провайд
 с `M2–M4`, а не задним числом. `M5` разрешить только после измеренного
 эффекта на top-K; `M6` не запускать до проверенного сбора ручных меток.
 
-**Ни один из M0–M8 не считается выполненным по этому документу.**
+Полная продуктовая приёмка M0–M8 остаётся открытой. Код и ограничения перечислены в начале документа.
 Автоматический CI, synthetic benchmark и аппаратное пользовательское QA —
 разные уровни доказательств, каждый указывается в PR отдельно.
+
+## 05.12.2026 — R5/M3/M7: real E5 retrieval probe
+
+For installed pinned E5 bundles, manually launch "Test retrieval quality"
+from model details. One warm-up, 12 synthetic passages and four queries
+(RU/EN, paraphrase and cross-language retrieval); exact cosine ranks against
+fixed gold labels. Report Recall@5/@10, MRR@10, Precision@5, separate
+passage/query nearest-rank p50/p95 (tokenizer + isolated inference),
+open time, sampled worker PSS/VmHWM and corpus/weight/manifest hashes.
+No download, user-note access, index writes, saved model choice change or
+automatic acceptance. Copy report only by explicit action. Small corpus
+is not a 760/20k or full quality benchmark. No physical measurement claimed.
+Existing smoke, historical measurements and four weight-free kernel
+benchmarks remain independent. M4–M8 and device acceptance remain open.
+
+## 05.12.2026 — M4 experimental real-token CPU adapter
+First opt-in llama.cpp implementation for two existing SHA-pinned Qwen3
+0.6B GGUF variants. See [MODEL_M4_EXPERIMENTAL.md](MODEL_M4_EXPERIMENTAL.md).
+Native build is manual and separately gated, default APK remains
+unchanged. Fixed synthetic prompts only. This is not a production chat
+backend, real-weight PASS or M4 completion. M5/M6 remain independent.
+
+## 05.12.2026 — M5 experimental neural scorer
+Separate fixed-pair CPU reranker path on the M4 experimental debug-only
+native candidate. See [MODEL_M5_EXPERIMENTAL.md](MODEL_M5_EXPERIMENTAL.md).
+Native source implements actual yes/no logit scoring, not a string or
+embedding approximation; device, weights and native compiler remain
+NOT RUN. Small graded lexical comparison is not FTS/hybrid acceptance.
+No production selection enabled and no M5 completion claim.
+
+## M6 first session-only binary relevance experiment
+See [MODEL_M6_SESSION.md](MODEL_M6_SESSION.md). Explicit label collection
+from verified shared-vault excerpts and separate real Java logistic fit
+and evaluation. No persistent training, model activation, imported model,
+or automatic conversion of journal decisions. The first experiment
+uses only manual labels and four lexical features; not a completed M6.
+
+## M6 encrypted local checkpoint
+Explicit per-vault save/load/delete of one historical labelled dataset
+and optional fitted model in no-backup private storage, AES-GCM with
+AndroidKeyStore and root AAD. Schema v1 and content SHA identity.
+See MODEL_M6_SESSION.md. No silent persistence, portable export, model
+activation or multi-version rollback; native/device gates remain open.
+
+## M6 bounded encrypted history and preview
+Three distinct versions in a single authenticated file; v1 checkpoint
+read compatibility, explicit restore and promotion. One-shot same-candidate
+preview only after explicit non-regressed comparison. No production search
+activation. See MODEL_M6_SESSION.md. M6 device and portable gates remain open.
+
+## M7 same-corpus Android comparative retrieval
+See [MODEL_M7_COMPARATIVE.md](MODEL_M7_COMPARATIVE.md). Actual FTS4,
+E5/LSH and RRF with a fixed 24-note/14-query graded fixture in isolated
+cache. Existing weight-free device QA exercises plumbing with artificial
+vectors; real E5 run is separate opt-in. No actual device metrics yet;
+no activation, personalized or reranker comparison claim.
+
+## M7 paired synthetic M6 evaluation
+The comparative report now includes a distinct actual FTS12 baseline
+and real M6 fit/reranking of the same shortlist. Training uses a
+separate six-topic 24-note index (16 fit/8 internal validation), not
+user data or test labels. External 14-query metrics and paired delta,
+candidate-recall ceiling and regression warning; no activation.
+See MODEL_M7_COMPARATIVE.md. Device metrics NOT RUN.

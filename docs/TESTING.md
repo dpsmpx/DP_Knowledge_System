@@ -1,16 +1,59 @@
-# TESTING
+# Проверка ядра и Android
 
-Запуск (только stdlib, без pytest):
+## Из корня репозитория
+
+Для ядра достаточно Python 3.11+. CI на PR использует 3.11, после push в main проверяет 3.11, 3.12 и 3.13.
+При отсутствии необязательного `z3-solver` ожидается типизированный ответ `SMT_UNAVAILABLE`.
+
 ```bash
-cd KNOWLEDGE_SYSTEM
-python3 -m unittest discover -s tests -t .          # все тесты (≈110, ~2 с)
-python3 -m unittest tests.test_invariants           # инварианты раздела XL
-bin/knowledge demo                                  # 10 детерминированных сценариев
-python3 tools/bench.py 20000                        # бенчмарк ядра
+python3 -m unittest discover -s tests -t .
+python3 -m unittest tests.test_invariants tests.test_stage21_scale
+./bin/knowledge demo
+python3 scripts/benchmark_core09_import.py
+python3 scripts/benchmark_core09_import.py --memory
+python3 scripts/benchmark_stage19_hybrid.py --notes 20000 --repeats 5
 ```
-`z3-solver` необязателен: без него SMT-тест проверяет типизированный ответ `SMT_UNAVAILABLE`.
 
-## Состав
+Три последние команды проверяют искусственные данные на компьютере.
+Метка PR `qa:core09-scale` включает два запуска CORE-09 в CI. Без неё
+этот шаг пропускается. Тест журнала на 20 000 событий выполняется отдельно
+в составе unittest. Сравнение на телефоне описано в [M7](MODEL_M7_COMPARATIVE.md).
+
+## Основное приложение
+
+Нужны JDK 21, Android SDK 35 с Build Tools 35.0.0, Python 3.10 для варианта
+DPKS и 3.11 для варианта Markor. Gradle загружает зависимости при первой сборке.
+Команда воспроизводит задачи [Android CI](../.github/workflows/android-knowledge-ci.yml).
+
+```bash
+cd third_party/markor
+export GRADLE_OPTS='-Xms128m -Xmx768m'
+./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
+  :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
+  :app:dpksDependencyEvidence :app:assembleFlavorAtestDebugAndroidTest \
+  --no-daemon --no-parallel --max-workers=2 --stacktrace
+```
+
+Проверяйте `com.dpsmpx.dpks` и `SOURCE_COMMIT` в артефакте
+`dpks-integration-debug-<SHA>`. Сборка тестового APK не запускает эмулятор.
+Матрица [ONNX](../.github/workflows/android-onnx-isolated-emulator.yml)
+запускается вручную на конкретном коммите. Сценарии [M4/M5](MODEL_M4_EXPERIMENTAL.md)
+используют отдельную сборку. [Compose](../android/README.md) — самостоятельный проект.
+Перед публикацией нужны [физические испытания](INTEGRATION_ACCEPTANCE.md).
+
+## Основные группы проверок
+
+| Направление | Примеры |
+|---|---|
+| Политики и источники | `test_review_policy`, `test_android_policy_registry`, `test_android_source_lineage` |
+| Перенос и обмен | `test_android_portable_mixed_recovery`, `test_peer_integration_acceptance`, `test_stage21_scale` |
+| Поиск и обучение | `test_stage19_hybrid_benchmark`, `test_android_comparative_neural` |
+| Книги и интерфейс | `test_android_book_sequential_reader`, `test_android_ux_resources` |
+| Состав приложения | `test_ci_apk_privacy`, `test_integration_license_notice` |
+
+Ниже приведены исходные тесты логического ядра. Для полного перечня см. [tests](../tests/).
+
+## Состав тестов ядра
 | Файл | Что проверяет | Вид |
 |---|---|---|
 | `test_ir.py` | термы, интервалы, идентичность утверждений, CLAIM ≠ FACT, KSF round-trip, типизированные ошибки, безопасность правил | unit + property (300 случайных утверждений) |
@@ -40,7 +83,7 @@ python3 tools/bench.py 20000                        # бенчмарк ядра
 - Golden-демо: два прогона дают байт-идентичный вывод (временные рабочие пространства, фиксированные часы).
 - Replay журнала ≡ инкрементальное состояние ≡ состояние из кеша (`test_replay_is_deterministic_and_incremental_equals_full`, `tools/bench.py`).
 
-## Производительность (`tools/bench.py`, синтетическая персональная база, 8 правил)
+## Исторический замер производительности (`tools/bench.py`, синтетическая персональная база, 8 правил)
 | фактов | элементов auth | обоснований | холодное открытие | из кеша | +1 факт | DRed (удалено) | запрос | доказательство |
 |---|---|---|---|---|---|---|---|---|
 | 2 000 | 5 856 | 6 231 | 0,5 с | 0,1 с | 1 мс | 7 мс (341) | 0,04 мс | 1 мс |

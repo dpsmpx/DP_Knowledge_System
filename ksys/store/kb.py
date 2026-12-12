@@ -7,7 +7,7 @@
             ничего из full не становится знанием без решения человека.
 
 Любое изменение — только через журнал (append-only) и только явным вызовом
-accept/reject/defer/retract/revise/resolve/bind/label/alias. Перед записью узлы
+accept/reject/defer/retract/revise/split/merge/resolve/bind/label/alias. Перед записью узлы
 проверяются структурно (ir.validate) и по схеме (validation.schema).
 """
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .. import GRAMMAR_VERSION, IR_VERSION, KS_VERSION, PARSER_VERSION
 from ..core.clock import Clock
-from ..core.enums import EpistemicStatus, KnowledgeType
+from ..core.enums import Confidence, EpistemicStatus, KnowledgeType
 from ..core.errors import Diagnostic, ErrorKind, KSError, Severity
 from ..core.ids import canonical_json, digest
 from ..inference.engine import Delta, Engine
@@ -213,11 +213,14 @@ class KnowledgeBase:
         if self.readonly:
             raise KSError(ErrorKind.JOURNAL_ERROR, "historical snapshot is read-only")
         e = self.journal.append(op, data, note)
-        ch = self.state.apply(e)
-        if op == "schema":
-            self._load_schema()
-        da, df = self._apply_change(ch)
+        da, df = self._apply_entry(e)
         return e, da, df
+
+    def _apply_entry(self, e: Entry) -> tuple[Delta, Delta]:
+        ch = self.state.apply(e)
+        if e.op == "schema":
+            self._load_schema()
+        return self._apply_change(ch)
 
     # ------------------------------------------------------------------ language
     def formalizer(self, mode: str = "assert") -> Formalizer:
@@ -268,8 +271,34 @@ class KnowledgeBase:
     # ------------------------------------------------------------------ workflow (human decisions)
     def accept(self, nodes, *, provenance: dict | None = None, confidence: str | None = None,
                role: str | None = None, candidates=(), override_rejection: bool = False,
-               knowledge_type: str | None = None, note: str | None = None, surface: dict | None = None) -> CommitResult:
+               knowledge_type: str | None = None, note: str | None = None, surface: dict | None = None,
+               reading_choice: tuple[str, str] | None = None) -> CommitResult:
         nodes = [convert_role(n, role) for n in nodes]
+        # State replay parses confidence after journal.append(). Reject an
+        # invalid value before any event can be appended and become unreadable.
+        try:
+            Confidence(confidence or "unrated")
+        except (ValueError, TypeError) as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid confidence") from exc
+        if reading_choice is not None:
+            if (not nodes or not isinstance(reading_choice, (tuple, list))
+                    or len(reading_choice) != 2
+                    or not all(isinstance(part, str) and part for part in reading_choice)):
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid reading choice")
+        if provenance is not None and (not isinstance(provenance, dict)
+                                       or not all(isinstance(k, str) for k in provenance)):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept provenance")
+        if surface is not None and (not isinstance(surface, dict)
+                                    or not all(isinstance(k, str) and isinstance(v, str)
+                                               for k, v in surface.items())):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept surface")
+        try:
+            candidate_ids = list(candidates)
+        except TypeError as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept candidates") from exc
+        if isinstance(candidates, (str, bytes, dict)) or not all(
+                isinstance(cid, str) and cid for cid in candidate_ids):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid accept candidates")
         for n in nodes:
             errs = [d for d in check_node(n) if d.severity == Severity.ERROR]
             if errs:
@@ -278,21 +307,185 @@ class KnowledgeBase:
                 raise KSError(ErrorKind.LOGIC_ERROR,
                               f"{n.id} was rejected by human decision {self.state.rejected[n.id]}; "
                               "a new explicit decision (override_rejection) is required")
-        res = CommitResult([], Delta(), Delta())
-        for n in nodes:
+        payloads = []
+        for index, n in enumerate(nodes):
             data = {"node": n.to_dict(), "role": n.TYPE, "provenance": provenance or {"source_type": "human_input"},
-                    "confidence": confidence, "candidates": list(candidates)}
+                    "confidence": confidence, "candidates": candidate_ids}
+            if index == 0 and reading_choice is not None:
+                # The choice becomes visible only if this accept event replays.
+                # A rejected/invalid acceptance must not leave an orphan resolve.
+                data["reading_choice"] = {"origin": reading_choice[0],
+                                          "reading_id": reading_choice[1]}
             if knowledge_type:
                 data["knowledge_type"] = knowledge_type
             if surface:
                 data["surface"] = dict(sorted(surface.items()))
             if override_rejection:
                 data["override_rejection"] = True
-            e, da, df = self._commit("accept", data, note)
+            try:
+                # Match the journal's canonical JSON representation before
+                # any event can be appended, including the last node.
+                canonical_json({"data": data, "note": note})
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid accept metadata") from exc
+            payloads.append(data)
+        # Existing active nodes only gain provenance; inactive/new nodes
+        # activate in the same order as the real accept events.
+        self._preflight_transition([], [n for n in nodes if not self.state.active(n.id)])
+        res = CommitResult([], Delta(), Delta())
+        if not payloads:
+            return res
+        if self.readonly:
+            raise KSError(ErrorKind.JOURNAL_ERROR, "historical snapshot is read-only")
+        # Keep the historical per-node accept format, but never release
+        # the writer lock between members of a single human decision.
+        for e in self.journal.append_many("accept", payloads, note):
+            da, df = self._apply_entry(e)
             res.entries.append(e)
             res.auth.merge(da)
             res.full.merge(df)
         return res
+
+    def prepare_claim_batch(self, items: list[dict]) -> list[dict]:
+        """Read-only preflight for the legacy claim-only journal format."""
+        if not isinstance(items, list) or not 2 <= len(items) <= 8:
+            raise KSError(ErrorKind.LOGIC_ERROR, "batch requires 2..8 claims")
+        # Validate all inputs before the append-only journal is touched.
+        # Non-statement nodes cannot be converted to claims; malformed
+        # provenance would otherwise raise in state._accept after append.
+        for item in items:
+            if (not isinstance(item, dict)
+                    or not isinstance(item.get("node"), (Fact, Claim, Hypothesis))
+                    or not isinstance(item.get("provenance"), dict)
+                    or not all(isinstance(k, str) for k in item["provenance"])):
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid claim batch item")
+            try:
+                canonical_json(item["provenance"])
+            except (TypeError, ValueError, RecursionError) as exc:
+                raise KSError(ErrorKind.QUERY_ERROR, "invalid claim batch provenance") from exc
+        nodes = [convert_role(item["node"], "claim") for item in items]
+        if len({node.id for node in nodes}) != len(nodes):
+            raise KSError(ErrorKind.LOGIC_ERROR, "duplicate nodes in batch")
+        for node in nodes:
+            errors = [d for d in check_node(node) if d.severity == Severity.ERROR]
+            if errors or node.id in self.state.rejected or node.id in self.state.records:
+                raise KSError(ErrorKind.LOGIC_ERROR, "batch contains invalid/rejected/active claim")
+        payload = [
+            {"node": node.to_dict(), "role": "claim", "provenance": item["provenance"],
+             "confidence": None, "candidates": []}
+            for node, item in zip(nodes, items)
+        ]
+        if self.conflicts_for(nodes):
+            raise KSError(ErrorKind.LOGIC_ERROR, "claim batch conflicts with existing knowledge")
+        self._check_reviewed_batch_inference(nodes)
+        return payload
+
+    def batch_accept_claims(self, items: list[dict], *, note: str | None = None) -> CommitResult:
+        """One explicitly reviewed claim-only event, after a read-only dry-run."""
+        payload = self.prepare_claim_batch(items)
+        e, da, df = self._commit("batch_accept", {"items": payload}, note)
+        return CommitResult([e], da, df, self._decision_impact(da))
+
+    def _check_reviewed_batch_schema(self, before: Engine, after: Engine,
+                                     selected: set[str], layer: str) -> None:
+        """Reject new hard diagnostics, including ones on previously known items.
+
+        Full validation is needed: e.g. a newly inferred type can invalidate
+        the domain/range of an old relation. Compare against the old layer so
+        unrelated historical errors do not prevent new decisions.
+        """
+        def errors(engine):
+            # Stable input order keeps pair diagnostics comparable across trials.
+            items = dict(sorted(engine.items.items()))
+            diagnostics = self.validator.validate(items, engine)
+            for record in self.state.authoritative("constraint"):
+                diagnostics.extend(constraint_violations(record.node, engine))
+            return [d for d in diagnostics if d.severity == Severity.ERROR]
+
+        def key(d):
+            return (d.kind, d.location, d.message, d.details)
+
+        findings = errors(after)
+        if not findings:
+            return
+        old = {key(d) for d in errors(before)}
+        for diagnostic in findings:
+            affected = set((diagnostic.location or "").split(",")) & selected
+            if affected or key(diagnostic) not in old:
+                raise KSError(diagnostic.kind, f"reviewed batch schema violation in {layer}: "
+                              f"{diagnostic.message}", diagnostic.location)
+
+    def _check_reviewed_batch_inference(self, nodes: list[Node]) -> None:
+        """Dry-run only: reject new opposing conclusions before journal append.
+
+        Datalog is monotonic for additions. Every newly created conflicting
+        pair therefore contains at least one assertion absent from the old
+        layer. Existing unrelated contradictions need not be scanned again.
+        Hypotheses never become premises, even in the full simulation.
+        """
+        from ..inference.engine import complement_support
+        hypotheses = [n for n in nodes if isinstance(n, Hypothesis)]
+        for layer, current, eligible in (
+                ("auth", self.auth, (Fact,)),
+                ("full", self.full, (Fact, Claim))):
+            additions = [n for n in nodes if isinstance(n, eligible)]
+            if not additions and not hypotheses:
+                continue
+            trial = current.fork() if additions else current
+            added = trial.add_bases((node.assertion, node.id) for node in additions).added if additions else set()
+            for aid in sorted(added):
+                if complement_support(trial, trial.items[aid]):
+                    raise KSError(ErrorKind.LOGIC_ERROR,
+                                  f"reviewed batch creates a contradiction in {layer}")
+            for node in hypotheses:
+                if any(aid in added for aid in complement_support(trial, node.assertion)):
+                    raise KSError(ErrorKind.LOGIC_ERROR,
+                                  f"reviewed batch refutes a selected hypothesis in {layer}")
+            if additions:
+                selected = {node.assertion.id for node in additions}
+                self._check_reviewed_batch_schema(current, trial, selected, layer)
+            # Validate each hypothesis as a candidate, not as a premise.
+            # No rule firing and no joint hypothesis world are introduced.
+            for node in hypotheses:
+                assertion = node.assertion
+                overlay = Engine.from_items({**trial.items, assertion.id: assertion})
+                self._check_reviewed_batch_schema(trial, overlay, {assertion.id},
+                                                  layer + "/hypothesis")
+                del overlay
+            # Do not keep both large temporary inference engines alive.
+            del trial
+
+    def prepare_reviewed_batch(self, items: list[dict]) -> list[dict]:
+        """Read-only preflight shared by the review UI and actual commit.
+
+        Callers must validate live sources/readings; a successful preflight
+        is not human approval and never appends a journal event.
+        """
+        if not isinstance(items, list) or not 2 <= len(items) <= 8:
+            raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch requires 2..8 statements")
+        payload = []
+        for item in items:
+            if (not isinstance(item, dict)
+                    or not {"node", "role", "provenance"} <= item.keys()
+                    or item.keys() - {"node", "role", "provenance", "confidence"}
+                    or not isinstance(item["node"], (Fact, Claim, Hypothesis))
+                    or item["role"] not in ("fact", "claim", "hypothesis")):
+                raise KSError(ErrorKind.QUERY_ERROR, "explicit statement role and provenance required")
+            node = convert_role(item["node"], item["role"])
+            payload.append({"node": node.to_dict(), "role": node.TYPE,
+                            "provenance": item["provenance"],
+                            "confidence": item.get("confidence"), "candidates": []})
+        nodes = self.state.validate_reviewed_batch(payload)
+        if self.conflicts_for(nodes):
+            raise KSError(ErrorKind.LOGIC_ERROR, "reviewed batch conflicts with existing knowledge")
+        self._check_reviewed_batch_inference(nodes)
+        return payload
+
+    def batch_accept_reviewed(self, items: list[dict], *, note: str | None = None) -> CommitResult:
+        """Atomic 2–8 statements, requiring explicit human approval by caller."""
+        payload = self.prepare_reviewed_batch(items)
+        e, da, df = self._commit("batch_accept", {"version": 2, "items": payload}, note)
+        return CommitResult([e], da, df, self._decision_impact(da))
 
     def accept_text(self, text: str, *, reading: str | None = None, role: str | None = None,
                     confidence: str | None = None, origin: str | None = None, note: str | None = None,
@@ -308,18 +501,22 @@ class KnowledgeBase:
         if f.status == "AMBIGUOUS" and reading is None:
             raise KSError(ErrorKind.SEMANTIC_AMBIGUITY, "несколько прочтений: " +
                           " | ".join(f"{o['reading_id']}: {o['paraphrase']}" for o in pv.options))
-        opt = pv.options[0] if reading is None else next(
-            (o for o in pv.options if o["reading_id"].startswith(reading)), None)
-        if opt is None:
-            raise KSError(ErrorKind.QUERY_ERROR, f"no reading {reading!r}")
-        if f.status == "AMBIGUOUS":
-            self._commit("resolve", {"origin": f.origin, "reading_id": opt["reading_id"]})
+        if reading is None:
+            opt = pv.options[0]
+        else:
+            matches = [o for o in pv.options if o["reading_id"].startswith(reading)]
+            if len(matches) != 1:
+                raise KSError(ErrorKind.QUERY_ERROR,
+                              f"reading prefix must match exactly one option: {len(matches)} matches")
+            opt = matches[0]
         prov = {"source_type": "human_input", "text": text, "input_hash": f.input_hash,
                 "extraction": {"method": f.syntax, "grammar_version": GRAMMAR_VERSION,
                                "parser_version": PARSER_VERSION, "reading_id": opt["reading_id"]}}
         interp = next(i for i in f.interpretations if i.reading_id == opt["reading_id"])
         return self.accept(opt["nodes"], provenance=prov, confidence=confidence, role=role, note=note,
-                           override_rejection=override_rejection, surface=interp.surface)
+                           override_rejection=override_rejection, surface=interp.surface,
+                           reading_choice=(f.origin, opt["reading_id"])
+                           if f.status == "AMBIGUOUS" else None)
 
     def candidate(self, cand_id: str) -> dict:
         con = connect(self.ws.db_path)
@@ -336,13 +533,19 @@ class KnowledgeBase:
             surface = self.formalizer("import").formalize(text.strip(), origin).interpretations[0].surface
         except (KSError, IndexError):
             surface = {}
+        provenance = {
+            "source_type": "vault_note", "document": doc, "document_sha": sha, "fragment_id": origin,
+            "locator": loc, "span": [s, e], "text": text, "text_hash": th,
+            "extraction": {"method": "cnl", "grammar_version": GRAMMAR_VERSION,
+                           "parser_version": PARSER_VERSION, "reading_id": rid}}
+        configured = self.ws.config().get("vault")
+        if isinstance(configured, str) and configured:
+            from ..source.context import capture_context
+            snapshot = capture_context(self.ws.root / configured, provenance)
+            if snapshot is not None:
+                provenance["context_snapshot"] = snapshot
         return {"id": cid, "origin": origin, "reading_id": rid, "nodes": [node_from_dict(n) for n in json.loads(nodes)],
-                "surface": surface,
-                "paraphrase": para, "provenance": {
-                    "source_type": "vault_note", "document": doc, "document_sha": sha, "fragment_id": origin,
-                    "locator": loc, "span": [s, e], "text": text, "text_hash": th,
-                    "extraction": {"method": "cnl", "grammar_version": GRAMMAR_VERSION,
-                                   "parser_version": PARSER_VERSION, "reading_id": rid}}}
+                "surface": surface, "paraphrase": para, "provenance": provenance}
 
     def accept_candidate(self, cand_id: str, *, role: str | None = None, confidence: str | None = None,
                          edited: list | None = None, note: str | None = None, select=None) -> CommitResult:
@@ -386,17 +589,119 @@ class KnowledgeBase:
         e, da, df = self._commit("retract", {"target": target, "reason": reason})
         return CommitResult([e], da, df, self._decision_impact(da))
 
+    def _prepare_replacement(self, targets: list[str], nodes: list[Node],
+                             provenance: dict | None) -> dict:
+        """Check replacement metadata and inference execution before append.
+
+        Preserve the existing human conflict policy: revision may explicitly
+        correct an old assertion. Remove old supports before adding successors,
+        in the same order as _apply_change, on isolated engines only.
+        """
+        if provenance is not None and (not isinstance(provenance, dict)
+                                       or not all(isinstance(k, str) for k in provenance)):
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid replacement provenance")
+        prov = provenance or {"source_type": "human_input"}
+        try:
+            canonical_json(prov)
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid replacement provenance") from exc
+
+        self._preflight_transition(targets, nodes)
+        return prov
+
+    def _preflight_transition(self, targets: list[str], nodes: list[Node]) -> None:
+        """Simulate removals and ordered activations without changing live engines."""
+        old = [self.state.records[target].node for target in targets]
+        if not any(isinstance(node, (Rule, Fact, Claim)) for node in old + nodes):
+            return
+        # A lazy full layer must be checked too, but do not materialize it
+        # permanently just because a replacement was attempted.
+        previous_full = self._full
+        try:
+            for current, eligible in ((self.auth, (Rule, Fact)),
+                                      (self.full, (Rule, Fact, Claim))):
+                if not any(isinstance(node, eligible) for node in old + nodes):
+                    continue
+                trial = current.fork()
+                for target, node in zip(targets, old):
+                    if isinstance(node, Rule):
+                        trial.remove_rule(target)
+                    elif isinstance(node, eligible):
+                        trial.remove_base(node.assertion.id, target)
+                for node in nodes:
+                    if isinstance(node, Rule):
+                        trial.add_rule(node.id, node)
+                    elif isinstance(node, eligible):
+                        trial.add_base(node.assertion, node.id)
+                del trial
+        finally:
+            self._full = previous_full
+
     def revise(self, target: str, new_node: Node, reason: str | None = None, provenance: dict | None = None,
                confidence: str | None = None) -> CommitResult:
         target = self.resolve_id(target)
         if not self.state.active(target):
             raise KSError(ErrorKind.LOGIC_ERROR, f"{target} is not active")
+        # A revision creates a new successor, not a self-loop, an implicit
+        # merge with an existing record, or an override of a human rejection.
+        if new_node.id in self.state.records or new_node.id in self.state.rejected:
+            raise KSError(ErrorKind.LOGIC_ERROR, "revision successor must be new and unrejected")
+        try:
+            Confidence(confidence or "unrated")
+        except (ValueError, TypeError) as exc:
+            raise KSError(ErrorKind.QUERY_ERROR, "invalid confidence") from exc
         errs = [d for d in check_node(new_node) if d.severity == Severity.ERROR]
         if errs:
             raise KSError(errs[0].kind, errs[0].message)
+        prov = self._prepare_replacement([target], [new_node], provenance)
         e, da, df = self._commit("revise", {"target": target, "node": new_node.to_dict(), "reason": reason,
-                                            "provenance": provenance or {"source_type": "human_input"},
-                                            "confidence": confidence})
+                                            "provenance": prov, "confidence": confidence})
+        return CommitResult([e], da, df, self._decision_impact(da))
+
+    def split(self, target: str, new_nodes: list[Node], reason: str | None = None,
+              provenance: dict | None = None) -> CommitResult:
+        """One atomic, explicit journal transition: old active record → two successors."""
+        target = self.resolve_id(target)
+        old = self.state.records[target]
+        if not self.state.active(target) or old.role not in ("fact", "claim", "hypothesis"):
+            raise KSError(ErrorKind.LOGIC_ERROR, "split requires an active human-reviewed statement")
+        if len(new_nodes) != 2 or len({node.id for node in new_nodes}) != 2:
+            raise KSError(ErrorKind.LOGIC_ERROR, "split requires two distinct successors")
+        for node in new_nodes:
+            if node.TYPE != old.role or node.id in self.state.records or node.id in self.state.rejected:
+                raise KSError(ErrorKind.LOGIC_ERROR, "split successor is not new and role-matched")
+            errors = [d for d in check_node(node) if d.severity == Severity.ERROR]
+            if errors:
+                raise KSError(errors[0].kind, errors[0].message)
+        prov = self._prepare_replacement([target], new_nodes, provenance)
+        e, da, df = self._commit("split", {
+            "target": target, "nodes": [node.to_dict() for node in new_nodes],
+            "reason": reason, "provenance": prov,
+        })
+        return CommitResult([e], da, df, self._decision_impact(da))
+
+    def merge_records(self, targets: list[str], new_node: Node, reason: str | None = None,
+                      provenance: dict | None = None) -> CommitResult:
+        """Two separately approved records → one explicitly human-reviewed successor."""
+        if len(targets) != 2 or targets[0] == targets[1]:
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge requires two different records")
+        targets = [self.resolve_id(target) for target in targets]
+        if targets[0] == targets[1] or not all(self.state.active(target) for target in targets):
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge requires two active records")
+        roles = {self.state.records[target].role for target in targets}
+        if len(roles) != 1 or roles.pop() not in ("fact", "claim", "hypothesis") \
+                or new_node.TYPE != self.state.records[targets[0]].role:
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge requires one human-selected role")
+        if new_node.id in self.state.records or new_node.id in self.state.rejected:
+            raise KSError(ErrorKind.LOGIC_ERROR, "merge successor must be new and unrejected")
+        errors = [d for d in check_node(new_node) if d.severity == Severity.ERROR]
+        if errors:
+            raise KSError(errors[0].kind, errors[0].message)
+        prov = self._prepare_replacement(targets, [new_node], provenance)
+        e, da, df = self._commit("merge", {
+            "targets": targets, "node": new_node.to_dict(), "reason": reason,
+            "provenance": prov,
+        })
         return CommitResult([e], da, df, self._decision_impact(da))
 
     def resolve(self, origin: str, reading_id: str) -> Entry:
@@ -410,6 +715,18 @@ class KnowledgeBase:
 
     def alias(self, alias: str, canonical: str) -> Entry:
         return self._commit("alias", {"alias": alias, "canonical": canonical})[0]
+
+    def alias_reviewed(self, alias: str, canonical: str, evidence: list[dict],
+                       reason: str) -> Entry:
+        return self._commit("alias", {"alias": alias, "canonical": canonical,
+                                      "evidence": evidence, "review": "android_manual_v1"},
+                            note=reason or "Explicit Android entity match")[0]
+
+    def unalias(self, alias: str, canonical: str, decision_id: str) -> Entry:
+        if self.state.alias_decisions.get(alias) != (canonical, decision_id, self.journal.actor):
+            raise KSError(ErrorKind.JOURNAL_ERROR, "alias decision is no longer active")
+        return self._commit("unalias", {"alias": alias, "canonical": canonical,
+                                        "decision_id": decision_id})[0]
 
     def add_schema(self, schema: dict) -> Entry:
         return self._commit("schema", {"schema": schema})[0]

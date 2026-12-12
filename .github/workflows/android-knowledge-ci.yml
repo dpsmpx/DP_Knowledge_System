@@ -1,0 +1,258 @@
+name: Android knowledge integration checks
+
+on:
+  push:
+    branches:
+      - 'feature/knowledge-android*'
+  pull_request:
+    paths:
+      - '.github/workflows/android-knowledge-ci.yml'
+      - 'third_party/markor/**'
+      - 'ksys/**'
+      - 'schemas/**'
+      - 'scripts/ci_verify_apk_privacy.py'
+      - 'scripts/ci_verify_apk_packaging.py'
+      - 'scripts/ci_apk_evidence_inventory.py'
+      - 'scripts/ci_dependency_evidence.py'
+      - 'scripts/ci_instrumentation_evidence.py'
+      - 'scripts/ci-onnx-emulator-gradle.sh'
+      - 'scripts/build_experimental_llama_android.sh'
+      - 'scripts/ci_verify_experimental_llama.py'
+  workflow_dispatch:
+    inputs:
+      experimental_llama:
+        description: 'Also compile and verify the experimental ARM64 M4/M5 debug APK (no weights)'
+        type: boolean
+        default: false
+
+# Keep only the latest unmerged candidate running when the PR changes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # A pull_request's github.sha is a synthetic merge commit. The APK
+          # handed to physical QA must identify the exact integration HEAD.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 2
+      - name: Confirm exact source commit for QA build
+        env:
+          DPKS_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DPKS_SOURCE_SHA"
+          echo "Building exact source commit $DPKS_SOURCE_SHA"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          problem-matcher: true
+          # Reuse Gradle dependency/wrapper caches across compatible PR runs.
+          # The official action scopes caches to GitHub's branch/PR rules.
+          cache: gradle
+          cache-dependency-path: |
+            third_party/markor/**/*.gradle
+            third_party/markor/**/*.gradle.kts
+            third_party/markor/**/gradle.properties
+            third_party/markor/gradle/wrapper/gradle-wrapper.properties
+            third_party/markor/**/libs.versions.toml
+            third_party/markor/**/gradle.lockfile
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-python@v7
+        with:
+          # DPKS SentencePiece Android wheel is available for CPython 3.10;
+          # the upstream Markor flavor still uses the preceding Python 3.11.
+          python-version: '3.10'
+      - uses: android-actions/setup-android@v4
+      - name: Android SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Unit tests and unsigned debug build
+        working-directory: third_party/markor
+        env:
+          # gradlew defaults to a 64 MiB launcher heap; the Gradle protocol
+          # response for this multi-flavor build can exhaust that heap.
+          GRADLE_OPTS: -Xms128m -Xmx768m
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          # Keep job logs compact enough for offline/mobile troubleshooting.
+          # Preserve the full Gradle log only on the ephemeral CI runner.
+          log="$RUNNER_TEMP/dpks-gradle-ci.log"
+          run_gradle() {
+            ./gradlew :app:testFlavorDefaultDebugUnitTest :app:testFlavorAtestDebugUnitTest \
+              :app:assembleFlavorDefaultDebug :app:assembleFlavorAtestDebug \
+              :app:dpksDependencyEvidence :app:assembleFlavorAtestDebugAndroidTest \
+              --no-daemon --no-parallel --max-workers=2 --stacktrace > "$log" 2>&1
+          }
+          result=0
+          run_gradle || result=$?
+          # One bounded retry only for a repository HTTP 429. Never retry
+          # compiler or test failures, and never turn a failed retry green.
+          if [ "$result" -ne 0 ] && grep -q 'Received status code 429 from server' "$log" \
+              && ! grep -qE '^> Task .*FAILED|Compilation failed|[[:space:]]error:' "$log"; then
+            echo '::warning::Dependency repository rate limit (HTTP 429); retrying once after 30 seconds'
+            sleep 30
+            result=0
+            run_gradle || result=$?
+          fi
+          if [ "$result" -ne 0 ]; then
+            echo '::group::Compiler errors and failing Gradle tasks'
+            grep -nE 'error:|Compilation failed|FAILURE:|What went wrong|Execution failed|^> Task .*FAILED' \
+              "$log" | tail -n 90 || true
+            echo '::endgroup::'
+            echo '::group::Failing JVM test names (synthetic tests; no fixtures)'
+            python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          import re
+          for path in sorted(glob.glob('app/build/test-results/test*UnitTest/TEST-*.xml')):
+              try:
+                  suite = ET.parse(path).getroot()
+              except ET.ParseError:
+                  continue
+              for case in suite.iter('testcase'):
+                  if case.find('failure') is not None or case.find('error') is not None:
+                      print(f"{case.get('classname', '?')}#{case.get('name', '?')}")
+                      issue = case.find('failure')
+                      if issue is None:
+                          issue = case.find('error')
+                      line = re.search(r'([A-Za-z0-9_]+Test\.java):(\d+)',
+                                       issue.text or '') if issue is not None else None
+                      if line is not None:
+                          print(f"  JUnit assertion at {line.group(1)}:{line.group(2)}")
+          PY
+            echo '::endgroup::'
+            echo '::group::Final Gradle lines'
+            tail -n 40 "$log"
+            echo '::endgroup::'
+            exit 1
+          fi
+          tail -n 24 "$log"
+      - name: Confirm standalone DP Knowledge package ID
+        run: |
+          set -euo pipefail
+          apk=$(find third_party/markor/app/build/outputs/apk/flavorAtest/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          package_name="$("${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}/build-tools/35.0.0/aapt" \
+            dump badging "$apk" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)"
+          test "$package_name" = 'com.dpsmpx.dpks'
+      - name: Reject user data, secret keys and downloaded models in debug APK
+        run: python3 scripts/ci_verify_apk_privacy.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
+      - name: Verify compressed APK size and every supported native ABI
+        run: python3 scripts/ci_verify_apk_packaging.py third_party/markor/app/build/outputs/apk/flavorAtest/debug
+      - name: Verify embedded Python runtime payload
+        run: |
+          apk=$(find third_party/markor/app/build/outputs/apk/flavorDefault/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -Z1 "$apk" | grep -q '^assets/chaquopy/'
+      - name: Package verified integration debug APK for device QA
+        run: |
+          set -euo pipefail
+          apk_dir=third_party/markor/app/build/outputs/apk/flavorAtest/debug
+          mapfile -d '' apks < <(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 1
+          output="$RUNNER_TEMP/dpks-integration-device-qa"
+          mkdir -p "$output"
+          cp -- "${apks[0]}" "$output/dpks-integration-debug.apk"
+          (cd "$output" && sha256sum dpks-integration-debug.apk > SHA256SUMS)
+          printf '%s\n' "$(git rev-parse HEAD)" > "$output/SOURCE_COMMIT"
+          python3 scripts/ci_verify_experimental_llama.py --ordinary-apk "$output/dpks-integration-debug.apk"
+          python3 scripts/ci_apk_evidence_inventory.py "$output/dpks-integration-debug.apk" \
+            "$(git rev-parse HEAD)" > "$output/APK_INVENTORY.json"
+          python3 scripts/ci_dependency_evidence.py \
+            third_party/markor/app/build/reports/dpks-dependency-evidence.json \
+            "$output/APK_INVENTORY.json" "$output/DEPENDENCY_EVIDENCE.json"
+      - name: Upload verified debug QA candidate (not a release)
+        uses: actions/upload-artifact@v7
+        with:
+          name: dpks-integration-debug-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/dpks-integration-device-qa/
+          if-no-files-found: error
+          retention-days: 7
+
+      # Same workflow, after uploading the ordinary verified APK. A native
+      # source-changing HEAD commit gets one extra compile/package smoke;
+      # subsequent unrelated commits do not repeat it. Manual dispatch is
+      # required for a full acceptance run after multi-commit integration.
+      - name: Select optional native smoke
+        id: llama_gate
+        env:
+          REQUESTED: ${{ inputs.experimental_llama || false }}
+        run: |
+          set -euo pipefail
+          run=false
+          if [ "$REQUESTED" = true ]; then
+            run=true
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            if ! git diff --quiet HEAD^ HEAD -- \
+              third_party/markor/app/src/flavorAtest/cpp/llama \
+              scripts/build_experimental_llama_android.sh scripts/ci_verify_experimental_llama.py \
+              third_party/markor/app/build.gradle; then
+              run=true
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Compile pinned ARM64 llama.cpp and verify ELF
+        if: steps.llama_gate.outputs.run == 'true'
+        timeout-minutes: 35
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;28.2.13676358"
+          src="$RUNNER_TEMP/dpks-pinned-llama"
+          git init "$src"
+          git -C "$src" remote add origin https://github.com/ggml-org/llama.cpp.git
+          git -C "$src" fetch --depth=1 origin d3146f2b56c2db4711ac8391871c9e529d1946d7
+          git -C "$src" checkout --detach FETCH_HEAD
+          bash scripts/build_experimental_llama_android.sh "$src" "${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358"
+      - name: Verify separate experimental debug APK
+        if: steps.llama_gate.outputs.run == 'true'
+        timeout-minutes: 20
+        working-directory: third_party/markor
+        env:
+          GRADLE_OPTS: -Xms128m -Xmx768m
+        run: |
+          set -euo pipefail
+          # Ordinary APK already copied/uploaded; remove it so a stale package cannot pass.
+          rm -f app/build/outputs/apk/flavorAtest/debug/*.apk
+          ./gradlew :app:assembleFlavorAtestDebug -PdpksLocalGeneration=true \
+            --no-daemon --no-parallel --max-workers=2 --stacktrace
+          apk_dir=app/build/outputs/apk/flavorAtest/debug
+          mapfile -d '' apks < <(find "$apk_dir" -maxdepth 1 -type f -name '*.apk' -print0)
+          test "${#apks[@]}" -eq 1
+          apk="${apks[0]}"
+          python3 ../../scripts/ci_verify_apk_privacy.py "$apk"
+          readelf="${ANDROID_SDK_ROOT:-${ANDROID_HOME}}/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          out="$RUNNER_TEMP/dpks-experimental-llama"
+          mkdir -p "$out"
+          python3 ../../scripts/ci_verify_experimental_llama.py --apk "$apk" --readelf "$readelf" > "$out/APK_NATIVE_EVIDENCE.json"
+          cp app/build/dpks-llama/NATIVE_EVIDENCE.json "$out/"
+          python3 - "$out" <<'PY'
+          import json, pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          before = json.loads((root / "NATIVE_EVIDENCE.json").read_text())
+          after = json.loads((root / "APK_NATIVE_EVIDENCE.json").read_text())
+          if before["sha256"] != after["input_elf_sha256"] or before["sha256"] != after["sha256"]:
+              raise SystemExit("Packaged input stamp does not match native evidence")
+          PY
+          cp "$apk" "$out/dpks-experimental-arm64-debug.apk"
+          (cd "$out" && sha256sum dpks-experimental-arm64-debug.apk > SHA256SUMS)
+          printf '%s\n' "$(git rev-parse HEAD)" > "$out/SOURCE_COMMIT"
+      - name: Upload experimental candidate (not a release)
+        if: steps.llama_gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dpks-experimental-llama-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/dpks-experimental-llama/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,5 +1,7 @@
 # LANGUAGE_MODEL — естественный язык → формальное представление
 
+Раздел описывает детерминированный разбор ядра. Нейросетевые модели Android и условия их запуска собраны в [M0–M8](LOCAL_AI_MODELS_PLAN.md). Примеры разбора проверяются в [test_language.py](../tests/test_language.py).
+
 Код: `ksys/language/` (токенизация, стеммер, лексикон, маркеры, сегментация), `ksys/parser/` (грамматика CNL → LF), `ksys/semantics/` (LF → IR, пересказ, фасад формализации); адаптер импорта — `ksys/importer/language_analyzer.py`.
 
 ## 1. Принцип

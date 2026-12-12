@@ -19,25 +19,30 @@ from pathlib import Path
 from .. import IR_VERSION, KS_VERSION
 from ..core.ids import canonical_json, digest
 from ..ir.terms import DATE, NUM, STR, SYM, Const
+from .freshness import source_freshness
 
 
 def basis(kb) -> list:
     return sorted(kb.auth.items)
 
 
-def manifest(kb, kind: str, files: list) -> dict:
+def manifest(kb, kind: str, files: list, freshness: dict | None = None) -> dict:
     b = basis(kb)
     return {"kind": kind, "ks_version": KS_VERSION, "ir_version": IR_VERSION,
             "knowledge_commit": kb.state.head, "basis": b, "basis_hash": digest(canonical_json(b)),
             "records": len(kb.state.records), "authoritative": len(kb.state.authoritative()),
-            "derived": sum(1 for a in kb.auth.items if not kb.auth.is_base(a)), "files": files}
+            "derived": sum(1 for a in kb.auth.items if not kb.auth.is_base(a)), "files": files,
+            "source_freshness": source_freshness(kb) if freshness is None else freshness}
 
 
-def export_jsonl(kb, out: Path) -> dict:
+def export_jsonl(kb, out: Path, vault: Path | None = None) -> dict:
+    freshness = source_freshness(kb, vault)
     out.mkdir(parents=True, exist_ok=True)
     with (out / "records.jsonl").open("w", encoding="utf-8") as fh:
         for rid in sorted(kb.state.records):
-            fh.write(canonical_json(kb.state.records[rid].to_dict()) + "\n")
+            record = kb.state.records[rid].to_dict()
+            record["source_freshness"] = freshness["records"][rid]["status"]
+            fh.write(canonical_json(record) + "\n")
     with (out / "derived.jsonl").open("w", encoding="utf-8") as fh:
         for aid in sorted(kb.auth.items):
             if kb.auth.is_base(aid):
@@ -47,7 +52,7 @@ def export_jsonl(kb, out: Path) -> dict:
                                      "status": "DERIVED",
                                      "justifications": [{"id": j.id, "rule": j.rule, "premises": list(j.premises)}
                                                         for j in kb.auth.justifications(aid)]}) + "\n")
-    m = manifest(kb, "jsonl", ["records.jsonl", "derived.jsonl"])
+    m = manifest(kb, "jsonl", ["records.jsonl", "derived.jsonl"], freshness)
     (out / "manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return m
 
@@ -68,7 +73,8 @@ def _lit(c: Const) -> str:
     return f'"{c.value}"^^xsd:boolean'
 
 
-def export_turtle(kb, out: Path) -> dict:
+def export_turtle(kb, out: Path, vault: Path | None = None) -> dict:
+    freshness = source_freshness(kb, vault)
     out.mkdir(parents=True, exist_ok=True)
     lines = ["@prefix ks: <urn:ks:> .", "@prefix ksp: <urn:ks:pred:> .",
              "@prefix prov: <http://www.w3.org/ns/prov#> .", "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .",
@@ -82,6 +88,7 @@ def export_turtle(kb, out: Path) -> dict:
                 rec = kb.state.records.get(src)
                 if rec:
                     ann.append(f'ks:confidence "{rec.confidence.value}"')
+                    ann.append(f'ks:sourceFreshness "{freshness["records"][src]["status"]}"')
                     for p in rec.provenance:
                         if p.get("journal_entry"):
                             ann.append(f"prov:wasGeneratedBy {_iri(p['journal_entry'])}")
@@ -109,13 +116,14 @@ def export_turtle(kb, out: Path) -> dict:
             lines.append(f"{node} ks:predicate {p} ; " + " ; ".join(f"ks:arg{i} {v}" for i, v in enumerate(args))
                          + f" ; ks:polarity \"{'negative' if a.negated else 'positive'}\" ; {' ; '.join(ann)} .")
     (out / "knowledge.ttl").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    m = manifest(kb, "turtle", ["knowledge.ttl"])
+    m = manifest(kb, "turtle", ["knowledge.ttl"], freshness)
     (out / "manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return m
 
 
-def export_obsidian(kb, out: Path) -> dict:
+def export_obsidian(kb, out: Path, vault: Path | None = None) -> dict:
     """Страницы понятий: факты о понятии + обратные ссылки на заметки-источники."""
+    freshness = source_freshness(kb, vault)
     out.mkdir(parents=True, exist_ok=True)
     by_key: dict = {}
     for aid, a in sorted(kb.auth.items.items()):
@@ -132,6 +140,10 @@ def export_obsidian(kb, out: Path) -> dict:
             base = kb.auth.is_base(aid)
             lines.append(f"- `{('F:' if base else 'D:') + aid[2:]}` {a.key()} — "
                          f"{'принято человеком' if base else 'выведено'}")
+            if base:
+                states = sorted({freshness["records"][src]["status"]
+                                 for src in kb.auth.base.get(aid, ()) if src in freshness["records"]})
+                lines[-1] += " · source_freshness: " + ", ".join(states)
             for src in sorted(kb.auth.base.get(aid, ())):
                 for p in kb.state.records[src].provenance if src in kb.state.records else []:
                     if p.get("document"):
@@ -141,14 +153,20 @@ def export_obsidian(kb, out: Path) -> dict:
         name = "KS - " + re.sub(r"[^\w-]", "_", key) + ".md"
         (out / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
         files.append(name)
-    m = manifest(kb, "obsidian", files)
+    m = manifest(kb, "obsidian", files, freshness)
     (out / "manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     return m
 
 
-def stale(kb, manifest_path: Path) -> dict:
+def stale(kb, manifest_path: Path, vault: Path | None = None) -> dict:
     """Устарел ли производный артефакт: изменились ли основания с момента экспорта."""
     m = json.loads(manifest_path.read_text(encoding="utf-8"))
     old, new = set(m["basis"]), set(basis(kb))
-    return {"stale": old != new, "exported_at_commit": m["knowledge_commit"], "current_commit": kb.state.head,
-            "removed_basis": sorted(old - new), "added_basis": sorted(new - old)}
+    freshness = source_freshness(kb, vault)
+    source_changed = m.get("source_freshness") != freshness
+    commit_changed = m["knowledge_commit"] != kb.state.head
+    return {"stale": old != new or commit_changed or source_changed,
+            "exported_at_commit": m["knowledge_commit"], "current_commit": kb.state.head,
+            "removed_basis": sorted(old - new), "added_basis": sorted(new - old),
+            "source_snapshot_changed": source_changed, "commit_changed": commit_changed,
+            "sources_need_review": freshness["needs_review"], "source_counts": freshness["counts"]}
